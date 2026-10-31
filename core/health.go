@@ -75,6 +75,17 @@ func metrics(c *gin.Context) {
 	fmt.Fprintf(&b, "# HELP jiying_app_connections_configured 已配置应用连接数\n")
 	fmt.Fprintf(&b, "# TYPE jiying_app_connections_configured gauge\n")
 	fmt.Fprintf(&b, "jiying_app_connections_configured %d\n", len(loadAppConns()))
+	fmt.Fprintf(&b, "# HELP jiying_instance_info 当前实例职责信息，固定为 1\n")
+	fmt.Fprintf(&b, "# TYPE jiying_instance_info gauge\n")
+	shard := "all"
+	if appShardingActive() {
+		shard = "sharded"
+	}
+	fmt.Fprintf(&b, "jiying_instance_info{instance=%q,app_shard=%q,account=%q,cron=%q,dingtalk=%q} 1\n",
+		instanceID(), shard,
+		enabledLabel(accountChannelEnabled()),
+		enabledLabel(cronSchedulerEnabled()),
+		enabledLabel(dingTalkChannelEnabled()))
 	fmt.Fprintf(&b, "# HELP jiying_features_enabled 已启用功能数\n")
 	fmt.Fprintf(&b, "# TYPE jiying_features_enabled gauge\n")
 	fmt.Fprintf(&b, "jiying_features_enabled %d\n", enabled)

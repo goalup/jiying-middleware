@@ -51,6 +51,9 @@ func safeContentType(raw string) string {
 
 // UserUploadFile 以账号身份把字节上传为临时文件，返回 file_id。
 func UserUploadFile(ctx context.Context, name string, data []byte, contentType string) (string, error) {
+	if !accountChannelEnabled() {
+		return "", errAccountChannelDisabled
+	}
 	if len(data) == 0 {
 		return "", fmt.Errorf("上传内容为空")
 	}
@@ -124,6 +127,9 @@ func UserUploadFile(ctx context.Context, name string, data []byte, contentType s
 func accountReadTemporaryURL(ctx context.Context, fileID string) (string, error) {
 	if fileID == "" {
 		return "", fmt.Errorf("缺少临时文件 ID")
+	}
+	if !accountChannelEnabled() {
+		return "", errAccountChannelDisabled
 	}
 	if !userLoggedIn() {
 		cfg := CurrentAccountConfig()

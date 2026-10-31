@@ -34,6 +34,7 @@ func maskSecret(s string) string {
 
 func connectStatus(c *gin.Context) {
 	apps := AppPoolSnapshot()
+	configured := len(loadAppConns())
 	acctConn := CurrentAccountConn()
 	acctCfg := UserLogin{BaseURL: acctConn.BaseURL, Email: acctConn.Email, Password: acctConn.Secret}
 	profile := cachedAccountProfile(c.Request.Context())
@@ -54,11 +55,14 @@ func connectStatus(c *gin.Context) {
 			"description": def.Description,
 			"connected":   def.Online,
 			"count":       len(apps),
+			"assigned":    len(apps),
+			"total":       configured,
 		},
 		"apps":     apps,
 		"accounts": AccountPoolSnapshot(),
 		"account": gin.H{
 			"configured":    acctConn.configured(),
+			"enabled":       accountChannelEnabled(),
 			"code_login":    acctConn.CodeLogin,
 			"base_url":      maskURL(acctCfg.BaseURL),
 			"email":         firstNonEmpty(profile.Email, acctCfg.Email),
@@ -70,8 +74,9 @@ func connectStatus(c *gin.Context) {
 			"health":        accountHealthSnapshot(),
 		},
 		"runtime": gin.H{
-			"uptime": JiyingUptime(),
-			"time":   time.Now().Format("2006-01-02 15:04:05"),
+			"uptime":   JiyingUptime(),
+			"time":     time.Now().Format("2006-01-02 15:04:05"),
+			"instance": instanceSnapshot(),
 		},
 		"readiness": connectionReadiness(),
 	})
@@ -241,6 +246,10 @@ func connectTestApp(c *gin.Context) {
 }
 
 func connectAccount(c *gin.Context) {
+	if !accountChannelEnabled() {
+		jiyingErr(c, errAccountChannelDisabled.Error())
+		return
+	}
 	email := strings.TrimSpace(c.PostForm("email"))
 	secret := c.PostForm("password")
 	submittedBase := c.PostForm("base_url")
@@ -330,12 +339,20 @@ func connectAccountHealth(c *gin.Context) {
 }
 
 func connectAccountHealthCheck(c *gin.Context) {
+	if !accountChannelEnabled() {
+		jiyingErr(c, errAccountChannelDisabled.Error())
+		return
+	}
 	health := checkAccountHealth(c.Request.Context())
 	RecordAudit(consoleUser(c), "account.health", health.Email, health.Status, health.Message)
 	jiyingJSON(c, health)
 }
 
 func connectRequestCode(c *gin.Context) {
+	if !accountChannelEnabled() {
+		jiyingErr(c, errAccountChannelDisabled.Error())
+		return
+	}
 	email := strings.TrimSpace(c.PostForm("email"))
 	base := resolveAccountBaseURL(c.PostForm("base_url"))
 	if base == "" || email == "" {
@@ -358,6 +375,10 @@ func connectRequestCode(c *gin.Context) {
 }
 
 func connectLoginCode(c *gin.Context) {
+	if !accountChannelEnabled() {
+		jiyingErr(c, errAccountChannelDisabled.Error())
+		return
+	}
 	email := strings.TrimSpace(c.PostForm("email"))
 	code := strings.TrimSpace(c.PostForm("code"))
 	base := resolveAccountBaseURL(c.PostForm("base_url"))

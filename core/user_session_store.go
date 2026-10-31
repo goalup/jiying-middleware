@@ -14,6 +14,9 @@ import (
 
 var errAccountNeedsCode = errors.New("账号使用邮箱验证码登录，请重新获取验证码")
 
+// errAccountChannelDisabled 表示本实例按 JIYING_ACCOUNT_ENABLED 停用了账号通道。
+var errAccountChannelDisabled = errors.New("账号通道已在本实例停用")
+
 type savedUserSession struct {
 	Token   string `json:"token"`
 	SavedAt string `json:"saved_at"`
@@ -203,6 +206,12 @@ func accountHealthSnapshot() AccountHealth {
 }
 
 func checkAccountHealth(ctx context.Context) AccountHealth {
+	if !accountChannelEnabled() {
+		out := accountHealthSnapshot()
+		out.Status = "disabled"
+		out.Message = "账号通道已在本实例停用"
+		return out
+	}
 	email := UserSessionEmail()
 	if email == "" {
 		email = CurrentAccountConn().Email
@@ -237,16 +246,10 @@ func checkAccountHealth(ctx context.Context) AccountHealth {
 // initUserSessionHealth 启动时恢复落盘 token，并每小时做一次轻量健康检查。
 func initUserSessionHealth() {
 	loadSavedSessions()
+	restoreUserSessionFromStore()
 	email := CurrentAccountConn().Email
 	if email == "" {
 		return
-	}
-	if token, item, ok := loadUserToken(email); ok {
-		SetUserSession(email, token)
-		accountHealth.Lock()
-		accountHealth.Status = "unknown"
-		accountHealth.LastOK = item.LastOK
-		accountHealth.Unlock()
 	}
 	if !userLoggedIn() {
 		setAccountHealth("expired", "", "", "账号未登录")
@@ -264,4 +267,19 @@ func initUserSessionHealth() {
 			}
 		}
 	}()
+}
+
+// restoreUserSessionFromStore 只恢复展示与判权所需的登录态，不触发自动登录或健康检查。
+func restoreUserSessionFromStore() {
+	email := CurrentAccountConn().Email
+	if email == "" {
+		return
+	}
+	if token, item, ok := loadUserToken(email); ok {
+		SetUserSession(email, token)
+		accountHealth.Lock()
+		accountHealth.Status = "unknown"
+		accountHealth.LastOK = item.LastOK
+		accountHealth.Unlock()
+	}
 }

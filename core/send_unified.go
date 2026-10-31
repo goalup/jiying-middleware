@@ -71,7 +71,10 @@ func conversationCapabilities(conversationID string) ConversationCapabilities {
 	userOK := userLoggedIn()
 	userReason := "账号通道可用"
 	accountEmail := ""
-	if !userOK {
+	if !accountChannelEnabled() {
+		userOK = false
+		userReason = "账号通道已在本实例停用"
+	} else if !userOK {
 		userReason = "账号通道未登录"
 	} else {
 		accountEmail = UserSessionEmail()

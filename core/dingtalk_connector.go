@@ -68,6 +68,9 @@ type dingTalkConnector struct {
 
 var dingTalk = &dingTalkConnector{seen: map[string]time.Time{}}
 
+// errDingTalkChannelDisabled 表示本实例按 JIYING_DINGTALK_ENABLED 停用了钉钉连接器。
+var errDingTalkChannelDisabled = fmt.Errorf("钉钉连接器已在本实例停用")
+
 func loadDingTalkConfig() DingTalkConfig {
 	cfg := DingTalkConfig{Bin: "dws"}
 	raw := ""
@@ -128,6 +131,11 @@ func initDingTalkConnector() {
 
 // dingTalkActive 报告连接器是否已启用并持有运行上下文，用于决定是否暴露工具。
 func dingTalkActive() bool {
+	// 分片实例未启用钉钉连接器时，Agent 不应看到任何钉钉工具，
+	// 否则工具调用会落到没有登录态与事件消费的副本上。
+	if !dingTalkChannelEnabled() {
+		return false
+	}
 	dingTalk.mu.Lock()
 	defer dingTalk.mu.Unlock()
 	return dingTalk.cfg.Enabled
@@ -519,8 +527,10 @@ func formatDingTalkPush(ev DingTalkEvent) string {
 
 // DingTalkStatus 是连接器对外状态快照。
 type DingTalkStatus struct {
-	Config     DingTalkConfig  `json:"config"`
-	Running    bool            `json:"running"`
+	Config  DingTalkConfig `json:"config"`
+	Running bool           `json:"running"`
+	// Enabled 是本实例是否具备钉钉职责；false 时面板应提示到其他副本操作。
+	Enabled    bool            `json:"enabled"`
 	PID        int             `json:"pid,omitempty"`
 	StartedAt  string          `json:"started_at,omitempty"`
 	LastError  string          `json:"last_error,omitempty"`
@@ -545,6 +555,7 @@ func dingTalkStatusSnapshot(limit int) DingTalkStatus {
 	out := DingTalkStatus{
 		Config:     dingTalk.cfg,
 		Running:    dingTalk.running,
+		Enabled:    dingTalkChannelEnabled(),
 		PID:        dingTalk.pid,
 		LastError:  dingTalk.lastError,
 		LastExit:   dingTalk.lastExit,

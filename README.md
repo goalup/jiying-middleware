@@ -255,6 +255,11 @@ dws auth login
 | `JIYING_PPROF` | `0` | 开启 pprof 调试端点，仅限受信任环境 |
 | `JIYING_DEBUG` | `0` | 开启 Gin 调试日志 |
 | `JIYING_RANK3_KEY` / `JIYING_RANK4_KEY` | 无 | rank 编码密钥，未配置时相关编码失败关闭 |
+| `JIYING_INSTANCE_ID` | 主机名 | 实例标识，用于日志、状态接口与指标区分副本 |
+| `JIYING_APP_IDS` | 全部应用 | 本实例负责的应用 ID，逗号或空格分隔；多实例部署时按应用分片 |
+| `JIYING_ACCOUNT_ENABLED` | `1` | 是否运行个人账号通道；`0` 时仍可查看登录态与授权 |
+| `JIYING_CRON_ENABLED` | `1` | 是否运行定时调度；`0` 时仍可查看与手动执行定时任务 |
+| `JIYING_DINGTALK_ENABLED` | `1` | 是否运行钉钉连接器；`0` 时对 Agent 隐藏钉钉工具 |
 
 连接密钥在 bbolt 中以 `enc:v1:` 前缀密文存储。本地加密密钥优先读取 `JIYING_SECRET_KEY`，否则使用 `<数据目录>/.relay_secret_key`（0600，首次自动生成）。丢失该密钥会导致已存连接密钥无法解密，需要重新配置。
 

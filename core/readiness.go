@@ -100,33 +100,67 @@ func agentReadiness(cfg AgentConfig) readinessCheck {
 }
 
 func connectionReadiness() map[string]any {
-	apps := loadAppConns()
+	configured := loadAppConns()
 	app := readinessCheck{Status: "missing", Issues: []readinessIssue{{Code: "missing_app", Message: "尚未配置应用通道", Hint: "先添加一个 MagicChat 应用连接"}}}
-	if len(apps) > 0 {
-		app = appReadiness(apps[0])
+	var assigned *AppConn
+	for i := range configured {
+		if appShardAllowed(configured[i].AppID) {
+			assigned = &configured[i]
+			break
+		}
+	}
+	switch {
+	case len(configured) == 0:
+		// 保留上面“尚未配置”的提示。
+	case assigned == nil:
+		app = readinessCheck{Status: "missing", Issues: []readinessIssue{{
+			Code:    "app_not_assigned",
+			Message: "已配置的应用均未分配给本实例",
+			Hint:    "调整 JIYING_APP_IDS，或由已分配该应用的实例承载连接",
+		}}}
+	default:
+		app = appReadiness(*assigned)
 		if app.Status == "configured" {
-			if AppChannelConnected() {
-				app.Status = "connected"
-			} else if msg := AppChannelLastError(); msg != "" {
-				app.Issues = append(app.Issues, readinessIssue{
-					Code:    "app_connect_failed",
-					Message: msg,
-					Hint:    "核对应用地址、ID、连接密钥，并确认应用已启用且未重置密钥",
-				})
+			for _, item := range AppPoolSnapshot() {
+				if item.AppID != assigned.AppID {
+					continue
+				}
+				if item.Online {
+					app.Status = "connected"
+				} else if item.LastError != "" {
+					app.Issues = append(app.Issues, readinessIssue{
+						Code:    "app_connect_failed",
+						Message: item.LastError,
+						Hint:    "核对应用地址、ID、连接密钥，并确认应用已启用且未重置密钥",
+					})
+				}
+				break
+			}
+			if app.Status != "connected" && len(app.Issues) == 0 {
+				if msg := AppChannelLastError(); msg != "" {
+					app.Issues = append(app.Issues, readinessIssue{
+						Code:    "app_connect_failed",
+						Message: msg,
+						Hint:    "核对应用地址、ID、连接密钥，并确认应用已启用且未重置密钥",
+					})
+				}
 			}
 		}
 	}
 	account := accountReadiness(CurrentAccountConfig())
-	// 验证码登录的账号没有保存密码，登录态有效即视为连接正常；
-	// 未登录时按配置完整性判断，避免把可用的验证码账号误报为 invalid。
-	if userLoggedIn() {
+	if !accountChannelEnabled() {
+		account = readinessCheck{Status: "ready"}
+	} else if userLoggedIn() {
+		// 验证码登录的账号没有保存密码，登录态有效即视为连接正常；
+		// 未登录时按配置完整性判断，避免把可用的验证码账号误报为 invalid。
 		account = readinessCheck{Status: "connected"}
 	}
 	return map[string]any{
-		"storage": map[string]any{"status": map[bool]string{true: "ready", false: "blocked"}[BucketApp != nil]},
-		"app":     app,
-		"account": account,
-		"agent":   agentReadiness(LoadAgentConfig()),
+		"storage":  map[string]any{"status": map[bool]string{true: "ready", false: "blocked"}[BucketApp != nil]},
+		"app":      app,
+		"account":  account,
+		"agent":    agentReadiness(LoadAgentConfig()),
+		"instance": instanceSnapshot(),
 	}
 }
 

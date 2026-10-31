@@ -178,6 +178,9 @@ func RequestLoginCode(ctx context.Context, base, email string) (int, int, error)
 }
 
 func UserCall(ctx context.Context, method, path string, body any) ([]byte, error) {
+	if !accountChannelEnabled() {
+		return nil, errAccountChannelDisabled
+	}
 	if !userLoggedIn() {
 		account := CurrentAccountConn()
 		if account.CodeLogin {

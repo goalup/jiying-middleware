@@ -280,6 +280,7 @@ func aiManifest(c *gin.Context) {
 			"account_logged": userLoggedIn(),
 			"readiness":      connectionReadiness(),
 			"uptime_seconds": JiyingUptimeSeconds(),
+			"instance":       instanceSnapshot(),
 		},
 		"features":  features,
 		"crons":     crons,

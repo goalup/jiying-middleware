@@ -90,8 +90,15 @@ func CurrentAccountConfig() UserLogin {
 
 func initAppChannelFromConfig() {
 	applyAppConns(loadAppConns())
-	initUserSessionHealth()
-	initUserChannel()
+	if accountChannelEnabled() {
+		initUserSessionHealth()
+		initUserChannel()
+	} else {
+		// 停用账号通道时只恢复落盘登录态供控制台展示，不自动登录、不启动健康检查。
+		loadSavedSessions()
+		restoreUserSessionFromStore()
+		GetMyLog().Info("个人账号通道已按实例配置停用")
+	}
 }
 
 var connMu sync.Mutex

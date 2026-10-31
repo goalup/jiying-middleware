@@ -32,6 +32,10 @@ func dingTalkAPIEvents(c *gin.Context) {
 }
 
 func dingTalkAPIConfig(c *gin.Context) {
+	if !dingTalkChannelEnabled() {
+		jiyingErr(c, errDingTalkChannelDisabled.Error())
+		return
+	}
 	old := loadDingTalkConfig()
 	cfg := loadDingTalkConfig()
 	cfg.Enabled = c.PostForm("enabled") == "true" || c.PostForm("enabled") == "1"
@@ -68,6 +72,10 @@ func dingTalkAPIConfig(c *gin.Context) {
 }
 
 func dingTalkAPIStart(c *gin.Context) {
+	if !dingTalkChannelEnabled() {
+		jiyingErr(c, errDingTalkChannelDisabled.Error())
+		return
+	}
 	cfg := loadDingTalkConfig()
 	cfg.Enabled = true
 	if err := saveDingTalkConfig(cfg); err != nil {
@@ -95,6 +103,10 @@ func dingTalkAPIStop(c *gin.Context) {
 }
 
 func dingTalkAPIProbe(c *gin.Context) {
+	if !dingTalkChannelEnabled() {
+		jiyingErr(c, errDingTalkChannelDisabled.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
 	out, err := runDwsCommand(ctx, "auth", "status")
@@ -106,6 +118,10 @@ func dingTalkAPIProbe(c *gin.Context) {
 }
 
 func dingTalkAPITool(c *gin.Context) {
+	if !dingTalkChannelEnabled() {
+		jiyingErr(c, errDingTalkChannelDisabled.Error())
+		return
+	}
 	name := strings.TrimSpace(c.PostForm("name"))
 	args := strings.TrimSpace(c.PostForm("args"))
 	if name == "" {

@@ -65,6 +65,10 @@ func connectionsAccountSelect(c *gin.Context) {
 	defer cancel()
 	if token, _, ok := loadUserToken(account.Email); ok {
 		SetUserSession(account.Email, token)
+	} else if !accountChannelEnabled() {
+		// 停用账号通道时允许切换展示账号，但不能在这里发起登录。
+		jiyingErr(c, errAccountChannelDisabled.Error())
+		return
 	} else if account.CodeLogin {
 		jiyingErr(c, "该账号使用邮箱验证码登录，请重新获取验证码")
 		return

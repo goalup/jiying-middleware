@@ -1819,6 +1819,16 @@
     var s = (check && check.status) || "missing";
     return s === "ready" || s === "connected";
   }
+  // 多实例分片时把当前副本承担的职责显示在接入页，便于确认应用是否连在该副本上。
+  function instanceLine(info) {
+    if (!info || !info.id) return "";
+    var parts = [];
+    parts.push(info.all_apps ? "全部应用" : ("应用分片 " + (info.app_ids || []).length + " 个"));
+    parts.push("账号 " + (info.account_enabled ? "启用" : "停用"));
+    parts.push("定时 " + (info.cron_enabled ? "启用" : "停用"));
+    parts.push("钉钉 " + (info.dingtalk_enabled ? "启用" : "停用"));
+    return '<div class="kv"><span class="k">实例职责</span><span class="v"><code>' + esc(info.id) + "</code> · " + esc(parts.join(" · ")) + "</span></div>";
+  }
   function readinessPanel(r, opts) {
     opts = opts || {};
     r = r || {};
@@ -2015,11 +2025,14 @@
     valid: { label: "会话有效", cls: "badge-ok" },
     expired: { label: "会话已失效", cls: "badge-err" },
     unknown: { label: "状态未知", cls: "badge-warn" },
-    unconfigured: { label: "未配置账号", cls: "badge-off" }
+    unconfigured: { label: "未配置账号", cls: "badge-off" },
+    disabled: { label: "本实例已停用", cls: "badge-off" }
   };
   function accountHealthView(h, acct) {
     var key = h.status || (acct.logged_in ? "valid" : "unconfigured");
-    if (!acct.configured) key = "unconfigured";
+    if (key === "disabled") {
+      // 分片实例主动停用账号通道时，保留“已停用”而不是误报为未配置。
+    } else if (!acct.configured) key = "unconfigured";
     else if (!acct.logged_in && key === "valid") key = "expired";
     var meta = ACCOUNT_HEALTH[key] || ACCOUNT_HEALTH.unknown;
     var bits = [];
@@ -2079,10 +2092,10 @@
         + "</span>";
     }).join("") + "</div>";
   }
-  function connAccountList(accounts, activeEmail) {
+  function connAccountList(accounts, activeEmail, enabled) {
     accounts = accounts || [];
     if (!accounts.length) {
-      return '<div class="muted" style="font-size:12px">还没有账号，先在右侧用密码或邮箱验证码登录。</div>';
+      return '<div class="muted" style="font-size:12px">' + (enabled === false ? "本实例未启用账号通道。" : "还没有账号，先在右侧用密码或邮箱验证码登录。") + "</div>";
     }
     return '<div class="conn-acct-list" id="connAccounts">' + accounts.map(function (a) {
       var nm = a.nickname || a.email;
@@ -2093,7 +2106,7 @@
         + '<span class="badge ' + (a.logged_in ? "badge-ok" : "badge-off") + '">' + (a.logged_in ? "已登录" : "未登录") + "</span>"
         + (active ? '<span class="badge badge-info">当前</span>'
           : '<button type="button" class="btn btn-ghost btn-sm" data-acct-switch="' + esc(a.email) + '">切换</button>'
-          + '<button type="button" class="btn btn-outline-danger btn-sm" data-acct-del="' + esc(a.email) + '">移除</button>')
+          + (enabled === false ? "" : '<button type="button" class="btn btn-outline-danger btn-sm" data-acct-del="' + esc(a.email) + '">移除</button>'))
         + "</div>";
     }).join("") + "</div>";
   }
@@ -2126,7 +2139,7 @@
     refreshConnUI(d);
     var apps = d.apps || [];
     var accounts = d.accounts || [];
-    var appOn = d.app.connected, acctOn = d.account.logged_in;
+    var appOn = d.app.connected, acctOn = d.account.logged_in, acctEnabled = d.account.enabled !== false;
     var readiness = d.readiness || {};
     // 接入页两个通道都可直接编辑：仅在存在待处理项时提示，且不重复给出跳转按钮。
     var readyBlock = readinessPanel(readiness, { noFix: true, onlyIssues: true });
@@ -2145,22 +2158,23 @@
       + '<div class="conn-state mt-8 ' + (acctOn ? "on" : "off") + '"><span class="dot ' + (acctOn ? "on" : "off") + '"></span><div class="conn-main"><div class="conn-account-head"><b>账号通道</b>'
       + (accounts.length ? '<span class="badge badge-off">' + accounts.length + " 个账号</span>" : "")
       + "</div>"
-      + '<div class="muted" style="font-size:12px">' + esc(acctOn ? (d.account.nickname ? d.account.nickname + " · " + d.account.email : d.account.email) : d.account.status || "未登录") + "</div>"
-      + connAccountList(accounts, d.account.email)
+      + '<div class="muted" style="font-size:12px">' + esc(!acctEnabled ? "本实例已停用账号通道" : (acctOn ? (d.account.nickname ? d.account.nickname + " · " + d.account.email : d.account.email) : d.account.status || "未登录")) + "</div>"
+      + connAccountList(accounts, d.account.email, acctEnabled)
       + "</div></div>"
       + '<div class="health-card mt-12"><div class="health-head"><b>账号会话</b>' + health.badge + '</div>'
       + '<div class="muted" style="font-size:12px">' + esc(health.detail) + "</div>"
       + (h.message && health.key !== "unconfigured" ? '<div class="muted clamp2" style="font-size:12px;color:var(--err);margin-top:4px" title="' + esc(h.message) + '">' + esc(h.message) + "</div>" : "")
       + '<div class="input-row mt-8">'
-      + '<button class="btn btn-ghost btn-sm" id="acctHealthCheck"' + (d.account.configured ? "" : " disabled") + '>立即检查</button>'
-      + (d.account.configured ? '<button class="btn btn-ghost btn-sm" id="acctRelogin">重新登录</button>' : "")
+      + '<button class="btn btn-ghost btn-sm" id="acctHealthCheck"' + (d.account.configured && acctEnabled ? "" : " disabled") + '>立即检查</button>'
+      + (d.account.configured && acctEnabled ? '<button class="btn btn-ghost btn-sm" id="acctRelogin">重新登录</button>' : "")
       + (acctOn ? '<button class="btn btn-outline-danger btn-sm" id="acctLogout">退出账号</button>' : "")
       + "</div></div>"
       + readinessHTML
       + '<div class="kv mt-16"><span class="k">应用 ID</span><span class="v"><code>' + esc(d.app.app_id || "-") + "</code></span></div>"
       + '<div class="kv"><span class="k">接入状态</span><span class="v">' + esc(d.account.status || "未登录") + "</span></div>"
       + '<div class="kv"><span class="k">运行时长</span><span class="v">' + esc(d.runtime.uptime) + "</span></div>"
-      + '<div class="kv"><span class="k">服务器时间</span><span class="v">' + esc(d.runtime.time) + "</span></div>";
+      + '<div class="kv"><span class="k">服务器时间</span><span class="v">' + esc(d.runtime.time) + "</span></div>"
+      + instanceLine(d.runtime.instance);
     var hc = $("#acctHealthCheck");
     if (hc) hc.addEventListener("click", checkAccountHealth);
     var rl = $("#acctRelogin");
@@ -4460,9 +4474,19 @@
   function renderDingTalkStatus(st) {
     state.dingtalk = st;
     var cfg = st.config || {};
-    var badge = st.running ? '<span class="badge badge-ok">运行中</span>' : '<span class="badge badge-err">已停止</span>';
+    var enabled = st.enabled !== false;
+    var badge = !enabled ? '<span class="badge badge-off">本实例已停用</span>'
+      : (st.running ? '<span class="badge badge-ok">运行中</span>' : '<span class="badge badge-err">已停止</span>');
     var toggle = $("#dtToggle");
-    if (toggle) { toggle.textContent = cfg.enabled ? "停止" : "启动"; toggle.className = "btn " + (cfg.enabled ? "btn-outline-danger" : "btn-primary"); }
+    if (toggle) {
+      toggle.textContent = cfg.enabled ? "停止" : "启动";
+      toggle.className = "btn " + (cfg.enabled ? "btn-outline-danger" : "btn-primary");
+      toggle.disabled = !enabled;
+    }
+    var cfgBtn = $("#dtConfig");
+    if (cfgBtn) cfgBtn.disabled = !enabled;
+    var probeBtn = $("#dtProbe");
+    if (probeBtn) probeBtn.disabled = !enabled;
     var rows = '<div class="kv"><span class="k">状态</span><span class="v">' + badge + (st.pid ? ' <span class="muted mono">PID ' + Number(st.pid) + "</span>" : "") + "</span></div>"
       + '<div class="kv"><span class="k">dws</span><span class="v">' + (st.bin_found ? '<span class="badge badge-ok">已找到</span>' : '<span class="badge badge-err">未找到</span>') + ' <span class="mono">' + esc(cfg.bin || "dws") + "</span></span></div>"
       + '<div class="kv"><span class="k">自动推送</span><span class="v">' + (cfg.auto_push ? (cfg.topic_mode ? "已开启 · 按会话分话题" : "已开启 · 推送到指定会话") : "未开启") + (cfg.push_conversation_id ? ' · <span class="mono">' + esc(cfg.push_conversation_id) + "</span>" : "") + "</span></div>"

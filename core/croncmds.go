@@ -76,16 +76,26 @@ func initCronCmds() {
 	ccs.MaxId = utils.NewIDGenerator(0)
 	ccs.Position = utils.NewPositionGenerator()
 	ccs.cronSched = cron.New(cron.WithParser(cronSpecParser))
-	ccs.cronSched.Start()
+	// 多实例部署时只让一个实例运行调度器，避免同一任务在每个副本各触发一次。
+	// 未启用调度的实例仍保留配置读写与手动执行能力。
+	if cronSchedulerEnabled() {
+		ccs.cronSched.Start()
+	} else {
+		GetMyLog().Info("定时调度已按实例配置停用（仍可查看和执行定时任务）")
+	}
 	ccs.afterLoad()
-	ccs.each(func(c *CronCmd) {
-		ccs.schedule(c)
-	})
+	if cronSchedulerEnabled() {
+		ccs.each(func(c *CronCmd) {
+			ccs.schedule(c)
+		})
+	}
 	registerSysCommand("定时任务管理", "cron_manage", 5, func() {
 		ccs.reportAll()
 	})
 	if ccs.cronSched != nil {
-		_, _ = ccs.cronSched.AddFunc("0 */10 * * * *", ccs.cleanOnceTasks)
+		if cronSchedulerEnabled() {
+			_, _ = ccs.cronSched.AddFunc("0 */10 * * * *", ccs.cleanOnceTasks)
+		}
 	}
 }
 
@@ -127,7 +137,7 @@ func (c *cronCmdContainer) save(cmd *CronCmd) {
 }
 
 func (c *cronCmdContainer) schedule(cmd *CronCmd) {
-	if cmd == nil || !cmd.Status || cmd.Cron == "" {
+	if cmd == nil || !cmd.Status || cmd.Cron == "" || !cronSchedulerEnabled() {
 		return
 	}
 	if c.cronSched == nil {
@@ -571,7 +581,7 @@ func SetCronCmdStatus(id string, on bool, actor, role string) bool {
 		}
 		p.Status = on
 		p.UpdateOn = time.Now().Format("2006-01-02 15:04:05")
-		if ccs.cronSched != nil {
+		if ccs.cronSched != nil && cronSchedulerEnabled() {
 			if p.CronEntityId > 0 {
 				ccs.cronSched.Remove(p.CronEntityId)
 				p.CronEntityId = 0

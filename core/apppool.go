@@ -291,6 +291,11 @@ func applyAppConns(list []AppConn) {
 		if c.AppID == "" || c.WSURL == "" || c.AppSecret == "" {
 			continue
 		}
+		// 多实例按应用分片：未分配到本实例的应用不建立连接，
+		// 避免同一 appID 在多个副本各自消费事件、各自执行业务。
+		if !appShardAllowed(c.AppID) {
+			continue
+		}
 		want[c.AppID] = c
 		order = append(order, c.AppID)
 	}

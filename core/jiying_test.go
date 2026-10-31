@@ -161,7 +161,8 @@ func TestJiyingMessageRoundTrip(t *testing.T) {
 	}
 }
 
-func TestStatusIgnoresAck(t *testing.T) {
+// 无 cursor 的瞬态事件无事可确认，处理路径必须保持无副作用。
+func TestStatusWithoutCursorIsNoop(t *testing.T) {
 	client := NewJiyingClient(JiyingConfig{AppID: "app"}, nil)
 	err := client.HandleInbound(context.Background(), jiyingEnvelope{Kind: "event", Event: "conversation.status"})
 	if err != nil {

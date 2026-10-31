@@ -110,7 +110,13 @@ type JiyingClient struct {
 	acked map[int64]bool
 	// ackWatermark 是已确认水位；ACK 某个 cursor 会同时确认不大于它的所有事件。
 	ackWatermark int64
-	serial       chan struct{}
+	// ackMu 串行化水位计算与 events.ack 调用，避免并发完成时重复确认或跳号。
+	ackMu sync.Mutex
+	// ackBase 是本轮连接中最早待处理 cursor 的前一个 cursor。
+	// 首个事件可能不是 1，用它作为连续推进的起点；有持久化水位时直接复用水位。
+	ackBase    int64
+	ackBaseSet bool
+	serial     chan struct{}
 	// eventSem 限制事件处理 goroutine 的并发排队上限，避免突发流量无限堆积。
 	eventSem chan struct{}
 	// lastErr 记录最近一次连接失败的原因，供就绪面板与排障读取。
@@ -616,22 +622,46 @@ func (c *JiyingClient) SendChoice(ctx context.Context, conversationID, content s
 }
 
 func (c *JiyingClient) Ack(ctx context.Context, cursor int64) error {
+	if cursor <= 0 {
+		return nil
+	}
+	// 水位是累积语义：只有 cursor 之前的连续事件都完成，才能把水位推进到 cursor。
+	// 业务完成顺序与事件到达顺序可能不同，因此不能在单个事件完成时直接确认它的 cursor。
+	c.ackMu.Lock()
+	defer c.ackMu.Unlock()
 	c.mu.Lock()
 	if cursor <= c.ackWatermark || c.acked[cursor] {
 		c.mu.Unlock()
 		return nil
 	}
+	if !c.ackBaseSet {
+		c.ackBase = cursor - 1
+		c.ackBaseSet = true
+	}
+	c.acks[cursor] = true
+	next := c.ackWatermark
+	if c.ackBase > next {
+		next = c.ackBase
+	}
+	for c.acks[next+1] {
+		next++
+	}
+	if next <= c.ackWatermark {
+		// 业务已经完成，但前面仍有未完成事件；先落本地台账，等待缺口补齐。
+		c.markProcessedLocked(cursor)
+		c.mu.Unlock()
+		return nil
+	}
+	// 先落台账再发确认：确认失败时重放只补确认，不重复执行业务。
+	c.markProcessedLocked(cursor)
 	c.mu.Unlock()
-	if _, err := c.Call(ctx, "events.ack", map[string]any{"cursor": cursor}); err != nil {
-		// 业务已经成功，只是确认失败：先落台账，重放时不再重复执行业务。
-		c.markProcessed(cursor)
+	if _, err := c.Call(ctx, "events.ack", map[string]any{"cursor": next}); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.acked[cursor] = true
-	c.acks[cursor] = true
-	if cursor > c.ackWatermark {
-		c.ackWatermark = cursor
+	c.acked[next] = true
+	if next > c.ackWatermark {
+		c.ackWatermark = next
 	}
 	// 水位线以下的 cursor 已由 ackWatermark 覆盖，及时清理避免长连接内存只增不减。
 	for v := range c.acks {
@@ -644,8 +674,7 @@ func (c *JiyingClient) Ack(ctx context.Context, cursor int64) error {
 			delete(c.acked, v)
 		}
 	}
-	c.persistAck(cursor)
-	c.markProcessedLocked(cursor)
+	c.persistAck(next)
 	c.mu.Unlock()
 	return nil
 }
@@ -673,6 +702,8 @@ func (c *JiyingClient) loadAcks() {
 	c.mu.Lock()
 	if n > 0 {
 		c.ackWatermark = n
+		c.ackBase = n
+		c.ackBaseSet = true
 		c.acks[n] = true
 		c.acked[n] = true
 	}
@@ -680,6 +711,25 @@ func (c *JiyingClient) loadAcks() {
 		c.acks[cur] = true
 	}
 	c.mu.Unlock()
+}
+
+// noteAckBase 在事件到达时记录连续水位起点。读取循环按到达顺序调用，
+// 即使业务完成顺序错乱，也能保证不会把尚未到达的事件跨过去。
+func (c *JiyingClient) noteAckBase(cursor int64) {
+	if cursor <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.ackBaseSet {
+		c.ackBase = cursor - 1
+		c.ackBaseSet = true
+		return
+	}
+	// 重复连接或补发可能带来更小的 cursor；只把起点下移到水位以上，不能回退已确认水位。
+	if base := cursor - 1; base < c.ackBase && base >= c.ackWatermark {
+		c.ackBase = base
+	}
 }
 
 // markProcessed 把已成功处理的 cursor 写入本地台账，重启后据此跳过重复执行业务。
@@ -692,9 +742,6 @@ func (c *JiyingClient) markProcessed(cursor int64) {
 // markProcessedLocked 与 markProcessed 相同，但调用方必须持有 c.mu。
 func (c *JiyingClient) markProcessedLocked(cursor int64) {
 	if cursor <= 0 {
-		return
-	}
-	if c.acks[cursor] {
 		return
 	}
 	c.acks[cursor] = true
@@ -768,7 +815,13 @@ func (c *JiyingClient) HandleInbound(ctx context.Context, env jiyingEnvelope) er
 		}
 		return nil
 	case "event":
+		c.noteAckBase(env.Cursor)
 		if env.Event == "conversation.status" {
+			// 瞬态事件不做业务处理，但仍要参与确认水位；
+			// 跳过后不确认会在连续水位语义下留下永久缺口，堵住后续事件。
+			if env.Cursor > 0 {
+				return c.Ack(ctx, env.Cursor)
+			}
 			return nil
 		}
 		if env.Cursor > 0 && c.seenCursor(env.Cursor) {
@@ -1199,6 +1252,7 @@ func (c *JiyingClient) readLoop(ctx context.Context, sock jiyingSocket) error {
 		if err := sock.ReadJSON(&env); err != nil {
 			return err
 		}
+		c.noteAckBase(env.Cursor)
 		if env.Kind == "response" {
 			_ = c.HandleInbound(ctx, env)
 			continue
@@ -1431,7 +1485,11 @@ func initJiying() {
 	initFeatures()
 	registerJiyingCommands()
 	initAppChannelFromConfig()
-	initDingTalkConnector()
+	if dingTalkChannelEnabled() {
+		initDingTalkConnector()
+	} else {
+		GetMyLog().Info("钉钉连接器已按实例配置停用")
+	}
 }
 
 func PostJSON(ctx context.Context, url string, body any) ([]byte, error) {

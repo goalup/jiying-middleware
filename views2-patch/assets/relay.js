@@ -314,12 +314,18 @@
     "最近成功": "Last success",
     "检查于": "Checked",
     "该账号使用邮箱验证码登录": "This account signs in with an email code",
+    "该账号使用邮箱验证码登录，登录态失效后请重新获取验证码": "This account signs in with an email code. Request a new code after the session expires.",
     "点击「立即检查」确认会话状态": "Click \"Check now\" to verify the session",
     "配置账号后可检查登录会话": "Configure an account to check its session",
     "退出后账号通道与自动发送将停止，确认退出？": "Signing out stops the account channel and automatic sending. Continue?",
     "已退出账号": "Account signed out",
     "退出失败": "Sign-out failed",
     "请重新获取验证码并登录": "Request a new code and sign in",
+    "请先填写邮箱": "Enter an email first",
+    "发送验证码": "Send code",
+    "发送中…": "Sending…",
+    "秒后重试": "s to retry",
+    "验证码已发送，有效期 ": "Code sent. Valid for ",
     "请重新输入密码并登录": "Enter the password again to sign in",
     "正在检查可用发送身份…": "Checking available send identities…",
     "选择会话后显示可用发送身份": "Pick a conversation to see available send identities",
@@ -551,6 +557,11 @@
     "账号": "Account",
     "调用前需要用户确认": "Require user confirmation before calls",
     "应用范围": "App scope",
+    "账号身份授权应用": "Account identity app authorization",
+    "仅默认应用": "Default app only",
+    "尚未接入应用；默认仅允许默认应用使用账号身份。": "No apps connected yet. Account identity defaults to the default app only.",
+    "仅对调用身份为「账号」的功能生效；未勾选时仅默认应用可用，勾选全部应用表示允许所有应用借用账号身份。": "Applies only to features using the account identity. With no selection, only the default app is allowed; All apps lets every app use the account identity.",
+    "当前角色只读，仅展示账号身份授权范围。": "Your role is read-only; account authorization scope is shown here.",
     "尚未接入应用；接入后可为该功能指定应用范围。": "No apps connected yet. Once connected, you can scope this feature.",
     "取消「全部应用」后可勾选部分应用；保存后以手动设置为准，插件重启不会被清单覆盖。": "Clear All apps to select specific apps. Manual scope survives plugin rescans and reinstalls.",
     "功能不存在或列表未加载": "Feature not found or the list is not loaded",
@@ -1916,6 +1927,7 @@
 
   /* ---------- 接入系统 ---------- */
   var CONN_TAB = "app";
+  var codeSendTimer = null;
   function renderConnect() {
     var cont = $("#view-connect");
     cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="javascript:Relay.go(\'home\')">工作台 · 接入检查</a> 逐项确认。</p></div></div>'
@@ -2002,12 +2014,16 @@
         });
       } else if (CONN_TAB === "pw") {
         api("/jiying/api/connect/account", { method: "POST", form: { base_url: $("#cf_base").value.trim(), email: $("#cf_email").value.trim(), password: $("#cf_pw").value } }).then(function (r) {
-          if (r.code === 200) { toast("账号登录成功", "ok"); CONN_TAB = "pw"; setConnTab("pw"); }
+          if (r.code === 200) { toast("账号登录成功", "ok"); CONN_TAB = "pw"; loadConnectStatus(function (st) { renderConnStatus(st); setConnTab("pw"); }); }
           else toast(r.msg || "登录失败", "err");
         });
       } else {
         api("/jiying/api/connect/login-code", { method: "POST", form: { base_url: $("#cf_base").value.trim(), email: $("#cf_email").value.trim(), code: $("#cf_code").value.trim() } }).then(function (r) {
-          if (r.code === 200) { toast("账号验证并登录成功", "ok"); CONN_TAB = "code"; setConnTab("code"); }
+          if (r.code === 200) {
+            toast("账号验证并登录成功", "ok");
+            CONN_TAB = "code";
+            loadConnectStatus(function (st) { renderConnStatus(st); setConnTab("code"); });
+          }
           else toast(r.msg || "登录失败", "err");
         });
       }
@@ -2020,14 +2036,44 @@
       });
     });
     var send = $("#cf_sendcode");
-    if (send) send.addEventListener("click", function () {
-      var base = $("#cf_base").value.trim(), email = $("#cf_email").value.trim();
-      if (!base || !email) { toast("请先填写服务地址与邮箱", "err"); return; }
-      api("/jiying/api/connect/request-code", { method: "POST", form: { base_url: base, email: email } }).then(function (r) {
-        if (r.code === 200) { toast("验证码已发送", "ok"); var t = $("#cf_codetip"); if (t) t.textContent = "已验证码发送，有效期 " + r.data.expires_in_seconds + " 秒"; }
-        else toast(r.msg || "发送失败", "err");
+    if (send) {
+      send.addEventListener("click", function () {
+        if (send.disabled) return;
+        var base = $("#cf_base").value.trim(), email = $("#cf_email").value.trim();
+        if (!email) { toast("请先填写邮箱", "err"); return; }
+        send.disabled = true;
+        send.textContent = "发送中…";
+        api("/jiying/api/connect/request-code", { method: "POST", form: { base_url: base, email: email } }).then(function (r) {
+          if (r.code === 200) {
+            var data = r.data || {};
+            var retry = Number(data.retry_after_seconds) > 0 ? Number(data.retry_after_seconds) : 60;
+            var expires = Number(data.expires_in_seconds) > 0 ? Number(data.expires_in_seconds) : 900;
+            toast("验证码已发送", "ok");
+            var tip = $("#cf_codetip");
+            if (tip) tip.textContent = "验证码已发送，有效期 " + expires + " 秒";
+            startCodeCountdown(send, retry);
+          } else {
+            send.disabled = false;
+            send.textContent = "发送验证码";
+            toast(r.msg || "发送失败", "err");
+          }
+        });
       });
-    });
+    }
+  }
+
+  function startCodeCountdown(btn, seconds) {
+    if (codeSendTimer) clearInterval(codeSendTimer);
+    var left = Math.max(1, Math.floor(Number(seconds) || 60));
+    function paint() {
+      if (!btn || !document.body.contains(btn)) { clearInterval(codeSendTimer); codeSendTimer = null; return; }
+      btn.textContent = left > 0 ? left + " 秒后重试" : "发送验证码";
+      btn.disabled = left > 0;
+      if (left <= 0) { clearInterval(codeSendTimer); codeSendTimer = null; return; }
+      left -= 1;
+    }
+    paint();
+    codeSendTimer = setInterval(paint, 1000);
   }
 
   var ACCOUNT_HEALTH = {
@@ -2049,6 +2095,7 @@
     if (h.checked_at) bits.push("检查于 " + h.checked_at);
     if (!bits.length) {
       if (key === "unconfigured") bits.push("配置账号后可检查登录会话");
+      else if (acct.code_login && !acct.logged_in) bits.push("该账号使用邮箱验证码登录，登录态失效后请重新获取验证码");
       else bits.push(acct.code_login ? "该账号使用邮箱验证码登录" : "点击「立即检查」确认会话状态");
     }
     return { key: key, badge: '<span class="badge ' + meta.cls + '">' + meta.label + "</span>", detail: bits.join(" · ") };
@@ -2106,6 +2153,7 @@
     if (!accounts.length) {
       return '<div class="muted" style="font-size:12px">' + (enabled === false ? "本实例未启用账号通道。" : "还没有账号，先在右侧用密码或邮箱验证码登录。") + "</div>";
     }
+    var editable = roleAllowed("ops");
     return '<div class="conn-acct-list" id="connAccounts">' + accounts.map(function (a) {
       var nm = a.nickname || a.email;
       var active = a.active || a.email === activeEmail;
@@ -2113,7 +2161,7 @@
         + avatarHTML(a.avatar_url, nm, "conn-avatar")
         + '<div class="conn-acct-main"><b title="' + esc(nm) + '">' + esc(nm) + '</b><small title="' + esc(a.email) + '">' + esc(a.email) + "</small></div>"
         + '<span class="badge ' + (a.logged_in ? "badge-ok" : "badge-off") + '">' + (a.logged_in ? "已登录" : "未登录") + "</span>"
-        + (active ? '<span class="badge badge-info">当前</span>'
+        + (active || !editable ? (active ? '<span class="badge badge-info">当前</span>' : "")
           : '<button type="button" class="btn btn-ghost btn-sm" data-acct-switch="' + esc(a.email) + '">切换</button>'
           + (enabled === false ? "" : '<button type="button" class="btn btn-outline-danger btn-sm" data-acct-del="' + esc(a.email) + '">移除</button>'))
         + "</div>";
@@ -2126,7 +2174,10 @@
       if (r.code === 200) {
         toast("已切换账号", "ok");
         loadConnectStatus(function (st) { renderConnStatus(st); });
-      } else toast(r.msg || "账号切换失败", "err");
+      } else {
+        toast(r.msg || "账号切换失败", "err");
+        loadConnectStatus(function (st) { renderConnStatus(st); });
+      }
     });
   }
   function removeAccount(email) {
@@ -3214,6 +3265,37 @@
       + '<div class="app-picker" id="fa_apps">' + boxes + "</div>"
       + '<div class="hint">取消「全部应用」后可勾选部分应用；保存后以手动设置为准，插件重启不会被清单覆盖。</div></div>';
   }
+  function featureAccountAppPicker(f, editable) {
+    var selected = (f.user_apps || []).slice();
+    var all = selected.indexOf("*") >= 0;
+    var implicitDefault = !editable && !all && !selected.length;
+    var ids = [], seen = {};
+    function addApp(id) {
+      id = String(id || "");
+      if (id && id !== "*" && !seen[id]) { seen[id] = 1; ids.push(id); }
+    }
+    (state.apps || []).forEach(function (a) { addApp(a.app_id); });
+    (state.featureRows || []).forEach(function (row) { (row.user_apps || []).forEach(addApp); (row.apps || []).forEach(addApp); });
+    (SCRIPT_CACHE || []).forEach(function (row) { (row.apps || []).forEach(addApp); });
+    selected.forEach(addApp);
+    if (implicitDefault) {
+      (state.apps || []).forEach(function (a) { if (a && a.is_default) addApp(a.app_id); });
+    }
+    var boxes = ids.map(function (id) {
+      var checked = all || (implicitDefault && appLookup(id) && appLookup(id).is_default);
+      return '<label class="check app-pick"><input type="checkbox" data-user-app="' + esc(id) + '"' + (checked ? " checked" : "") + (editable ? "" : " disabled") + "> "
+        + esc(featureAppLabel(id)) + ' <span class="mono muted">' + esc(shortID(id)) + "</span></label>";
+    }).join("");
+    if (!boxes && !editable) boxes = '<div class="muted" style="font-size:12px">仅默认应用</div>';
+    if (!boxes) boxes = '<div class="muted" style="font-size:12px">尚未接入应用；默认仅允许默认应用使用账号身份。</div>';
+    return '<div class="field" id="fu_field"><label>账号身份授权应用</label>'
+      + (editable ? '<label class="check"><input type="checkbox" id="fu_all"' + (all ? " checked" : "") + "> 全部应用</label>" : "")
+      + '<div class="app-picker" id="fu_apps">' + boxes + "</div>"
+      + '<div class="hint">'
+      + (editable ? "仅对调用身份为「账号」的功能生效；未勾选时仅默认应用可用，勾选全部应用表示允许所有应用借用账号身份。"
+        : "当前角色只读，仅展示账号身份授权范围。")
+      + "</div></div>";
+  }
   function featureDetail(name) {
     var nm = String(name || "");
     var f = featureByName(nm);
@@ -3232,6 +3314,7 @@
       + '<option value="user"' + (f.identity === "user" ? " selected" : "") + '>账号</option></select></div></div>'
       + '<label class="check"><input type="checkbox" id="fd_confirm"' + (f.confirm ? " checked" : "") + "> 调用前需要用户确认</label>"
       + featureAppPicker(f)
+      + '<div id="fd_user_picker"></div>'
       + '<div class="rl-row" style="margin-top:10px">'
       + (f.kind === "script" ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_edit_plugin">编辑插件</button><button type="button" class="btn btn-ghost btn-sm" id="fd_config">插件配置</button>' : "")
       + '<button type="button" class="btn btn-ghost btn-sm" id="fd_reset_apps">' + (f.kind === "script" ? "恢复插件声明范围" : "恢复全部应用") + "</button>"
@@ -3248,6 +3331,26 @@
     }
     allEl.addEventListener("change", syncApps);
     syncApps();
+    function paintUserApps() {
+      var wrap = $("#fd_user_picker");
+      if (!wrap) return;
+      var isUser = $("#fd_identity").value === "user";
+      wrap.hidden = !isUser;
+      wrap.innerHTML = isUser ? featureAccountAppPicker(f, roleAllowed("master")) : "";
+      var fuAll = $("#fu_all"), fuBoxes = $$("#fu_apps input[type=checkbox]");
+      if (fuAll) {
+        function syncUserApps() {
+          fuBoxes.forEach(function (b) {
+            b.disabled = fuAll.checked;
+            if (fuAll.checked) b.checked = false;
+          });
+        }
+        fuAll.addEventListener("change", syncUserApps);
+        syncUserApps();
+      }
+    }
+    $("#fd_identity").addEventListener("change", paintUserApps);
+    paintUserApps();
     function refresh() {
       closeModal();
       loadFeatures();
@@ -3261,13 +3364,24 @@
         apps = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute("data-app"); });
         if (!apps.length) { toast("请选择至少一个应用，或勾选全部应用", "err"); return; }
       }
+      var identity = $("#fd_identity").value;
+      var userApps = null;
+      if (identity === "user") {
+        var fuAll = $("#fu_all"), fuBoxes = $$("#fu_apps input[type=checkbox]");
+        if (fuAll && fuAll.checked) {
+          userApps = ["*"];
+        } else {
+          userApps = fuBoxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute("data-user-app"); });
+        }
+      }
       var form = {
         name: nm,
         scope: $("#fd_scope").value,
-        identity: $("#fd_identity").value,
+        identity: identity,
         confirm: $("#fd_confirm").checked ? "true" : "false",
         apps: JSON.stringify(apps)
       };
+      if (userApps) form.user_apps = JSON.stringify(userApps);
       if (isHttp) form.target = $("#fd_target").value.trim();
       api("/jiying/api/feature/update", { method: "POST", form: form }).then(function (r) {
         if (r.code === 200) { toast("功能设置已保存", "ok"); refresh(); }
@@ -4355,7 +4469,10 @@
   function selectAccount(email) {
     api("/jiying/api/connections/account/select", { method: "POST", form: { email: email } }).then(function (r) {
       if (r.code === 200) { toast("账号已切换", "ok"); loadPool(); }
-      else toast(r.msg || "账号切换失败", "err");
+      else {
+        toast(r.msg || "账号切换失败", "err");
+        loadPool();
+      }
     });
   }
   function openAppModal() {

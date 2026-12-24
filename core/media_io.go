@@ -60,20 +60,19 @@ func UserUploadFile(ctx context.Context, name string, data []byte, contentType s
 	contentType = safeContentType(contentType)
 	if !userLoggedIn() {
 		cfg := CurrentAccountConfig()
+		if cfg.CodeLogin {
+			return "", errAccountNeedsCode
+		}
 		if err := loginUser(ctx, cfg); err != nil {
 			return "", err
 		}
 	}
-	base := CurrentAccountConfig().BaseURL
-	if base == "" {
+	snapshot := sessionSnapshot()
+	if snapshot.BaseURL == "" {
 		return "", fmt.Errorf("账号通道未配置")
 	}
-	userSession.Lock()
-	token := userSession.token
-	client := userSession.client
-	userSession.Unlock()
-	if client == nil {
-		client = http.DefaultClient
+	if snapshot.Token == "" || snapshot.Client == nil {
+		return "", fmt.Errorf("账号会话快照不完整，请重新登录")
 	}
 
 	var buf bytes.Buffer
@@ -92,13 +91,13 @@ func UserUploadFile(ctx context.Context, name string, data []byte, contentType s
 		return "", err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/api/client/temporary-files", &buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(snapshot.BaseURL, "/")+"/api/client/temporary-files", &buf)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := client.Do(req)
+	req.Header.Set("Authorization", "Bearer "+snapshot.Token)
+	resp, err := snapshot.Client.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -108,6 +107,10 @@ func UserUploadFile(ctx context.Context, name string, data []byte, contentType s
 		return "", err
 	}
 	if resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusUnauthorized {
+			invalidateUserSessionIfToken(snapshot.Email, snapshot.Token)
+			return "", fmt.Errorf("账号会话失效")
+		}
 		return "", fmt.Errorf("上传失败 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(out)))
 	}
 	var parsed struct {
@@ -133,13 +136,12 @@ func accountReadTemporaryURL(ctx context.Context, fileID string) (string, error)
 	}
 	if !userLoggedIn() {
 		cfg := CurrentAccountConfig()
+		if cfg.CodeLogin {
+			return "", errAccountNeedsCode
+		}
 		if err := loginUser(ctx, cfg); err != nil {
 			return "", err
 		}
-	}
-	base := CurrentAccountConfig().BaseURL
-	if base == "" {
-		return "", fmt.Errorf("账号通道未配置")
 	}
 	raw, err := UserCall(ctx, http.MethodPost, "/api/client/temporary-files/read-urls", map[string]any{"file_ids": []string{fileID}})
 	if err != nil {
@@ -165,43 +167,78 @@ func accountReadTemporaryURL(ctx context.Context, fileID string) (string, error)
 }
 
 // appReadTemporaryURL 优先用应用通道申请临时文件读取地址；应用通道需要会话与消息上下文授权，
-// 无法提供会话/消息上下文或调用失败时回退账号身份。
+// 会话归属决定身份；不提供跨身份回退，未知归属失败关闭。
 func appReadTemporaryURL(ctx context.Context, convID, msgID, fileID string) (string, error) {
-	// 账号会话没有创建应用，优先用账号身份解析，避免借默认应用读取其他租户的文件。
-	if convID != "" && userLoggedIn() && IsAccountConversation(convID) {
-		if url, err := accountReadTemporaryURL(ctx, fileID); err == nil {
-			return url, nil
-		} else {
-			GetMyLog().Warn("账号通道读取临时文件失败，回退应用身份: %v", err)
+	if convID != "" && IsAccountConversation(convID) {
+		if !userLoggedIn() {
+			return "", errAccountNotLoggedIn
 		}
+		return accountReadTemporaryURL(ctx, fileID)
 	}
-	if convID != "" && msgID != "" {
+	appID, _, _, known := ConvAppOwner(convID)
+	if convID != "" && known && appID != "" {
+		if msgID == "" {
+			return "", fmt.Errorf("缺少消息上下文，无法读取应用临时文件")
+		}
 		c := clientForConv(convID)
-		if c != nil {
-			raw, err := c.Call(ctx, "temporary_files.read_urls", map[string]any{
-				"conversation_id": convID,
-				"message_id":      msgID,
-				"file_ids":        []string{fileID},
-			})
-			if err == nil {
-				var parsed struct {
-					URLs []struct {
-						FileID string `json:"file_id"`
-						URL    string `json:"url"`
-					} `json:"urls"`
-				}
-				if json.Unmarshal(raw, &parsed) == nil {
-					for _, u := range parsed.URLs {
-						if u.FileID == fileID && u.URL != "" {
-							return u.URL, nil
-						}
-					}
-				}
-			}
-			GetMyLog().Warn("应用通道读取临时文件失败，回退账号身份: %v", err)
+		if c == nil {
+			return "", errJiyingNotConnected
+		}
+		raw, err := c.Call(ctx, "temporary_files.read_urls", map[string]any{
+			"conversation_id": convID,
+			"message_id":      msgID,
+			"file_ids":        []string{fileID},
+		})
+		if err != nil {
+			return "", fmt.Errorf("应用通道读取临时文件失败: %w", err)
+		}
+		return parseTemporaryReadURL(raw, fileID)
+	}
+	if convID != "" {
+		if appConnPoolCount() > 1 || strings.TrimSpace(CurrentAppConfig().AppID) == "" {
+			return "", fmt.Errorf("无法确定临时文件会话归属")
 		}
 	}
-	return accountReadTemporaryURL(ctx, fileID)
+	c := clientForConv(convID)
+	if c == nil {
+		return "", errJiyingNotConnected
+	}
+	if msgID == "" {
+		return "", fmt.Errorf("缺少消息上下文，无法读取应用临时文件")
+	}
+	raw, err := c.Call(ctx, "temporary_files.read_urls", map[string]any{
+		"conversation_id": convID,
+		"message_id":      msgID,
+		"file_ids":        []string{fileID},
+	})
+	if err != nil {
+		return "", fmt.Errorf("应用通道读取临时文件失败: %w", err)
+	}
+	return parseTemporaryReadURL(raw, fileID)
+}
+
+func parseTemporaryReadURL(raw []byte, fileID string) (string, error) {
+	var parsed struct {
+		URLs []struct {
+			FileID string `json:"file_id"`
+			URL    string `json:"url"`
+		} `json:"urls"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", err
+	}
+	for _, u := range parsed.URLs {
+		if u.FileID == fileID && u.URL != "" {
+			return u.URL, nil
+		}
+	}
+	return "", fmt.Errorf("没有可用的读取地址")
+}
+
+func appConnPoolCount() int {
+	appConnPool.mu.Lock()
+	defer appConnPool.mu.Unlock()
+	return len(appConnPool.items)
 }
 
 // ReadFileContent 下载临时文件内容，最大 20MiB。

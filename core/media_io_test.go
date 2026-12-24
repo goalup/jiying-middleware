@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ func setupMediaBucket(t *testing.T, name string) {
 
 func TestUserUploadFile(t *testing.T) {
 	setupMediaBucket(t, "media-upload")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	var gotName, gotBody, gotCT, gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/client/temporary-files" {
@@ -74,8 +76,26 @@ func TestUserUploadFileRejectsEmpty(t *testing.T) {
 	}
 }
 
+func TestAccountMediaCodeLoginRequiresCode(t *testing.T) {
+	setupMediaBucket(t, "media-code-login")
+	if err := saveAccountConns([]AccountConn{{
+		BaseURL: "https://account.example.com", Email: "account@example.com", CodeLogin: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	setActiveAccountEmail("account@example.com")
+	SetUserSession("", "")
+	if _, err := UserUploadFile(context.Background(), "a.txt", []byte("hello"), "text/plain"); err == nil || !strings.Contains(err.Error(), "重新获取验证码") {
+		t.Fatalf("验证码账号未登录时上传应要求验证码, got %v", err)
+	}
+	if _, err := accountReadTemporaryURL(context.Background(), "f1"); err == nil || !strings.Contains(err.Error(), "重新获取验证码") {
+		t.Fatalf("验证码账号未登录时读取应要求验证码, got %v", err)
+	}
+}
+
 func TestAccountReadTemporaryURL(t *testing.T) {
 	setupMediaBucket(t, "media-read")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/client/temporary-files/read-urls" {
 			w.WriteHeader(http.StatusNotFound)
@@ -123,7 +143,9 @@ func TestReadFileContent(t *testing.T) {
 	defer contentSrv.Close()
 	saveRelayConn(RelayConn{Account: AccountConn{BaseURL: readSrv.URL, Email: "e", Secret: "pw"}})
 	SetUserSession("e", "tok-3")
-	data, err := ReadFileContent(context.Background(), "", "", "f1")
+	const conv = "account-media-content"
+	rememberAccountConv(conv)
+	data, err := ReadFileContent(context.Background(), conv, "", "f1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +219,7 @@ func TestGojaArgString(t *testing.T) {
 
 func TestRegisterSendApisUploadBinds(t *testing.T) {
 	setupMediaBucket(t, "media-js-upload")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/client/temporary-files" {
 			w.WriteHeader(http.StatusNotFound)
@@ -231,14 +254,102 @@ func TestRegisterSendApisUploadBinds(t *testing.T) {
 
 func TestReadFileContentRejectsPrivateTarget(t *testing.T) {
 	setupMediaBucket(t, "media-content-ssrf")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	readSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"urls":[{"file_id":"f1","url":"http://127.0.0.1:9/secret","expires_at":"2026-09-25T00:00:00Z"}]}}`))
+		_, _ = w.Write([]byte(`{"data":{"urls":[{"file_id":"f1","url":"http://169.254.169.254/latest/meta-data/","expires_at":"2026-09-25T00:00:00Z"}]}}`))
 	}))
 	defer readSrv.Close()
 	saveRelayConn(RelayConn{Account: AccountConn{BaseURL: readSrv.URL, Email: "e", Secret: "pw"}})
 	SetUserSession("e", "tok-ssrf")
-	if _, err := ReadFileContent(context.Background(), "", "", "f1"); err == nil || !strings.Contains(err.Error(), "读取地址不可用") {
+	const conv = "account-media-ssrf"
+	rememberAccountConv(conv)
+	if _, err := ReadFileContent(context.Background(), conv, "", "f1"); err == nil || !strings.Contains(err.Error(), "读取地址不可用") {
 		t.Fatalf("private target must be rejected, got %v", err)
+	}
+}
+
+func TestAppReadTemporaryURLDoesNotFallbackAcrossIdentity(t *testing.T) {
+	setupAppPoolBucket(t, "media-read-isolation")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	const conv = "47f5c179-5d06-42fd-8a06-736866d190e0"
+
+	// 应用归属会话缺少消息上下文时，必须失败，不能转用账号通道。
+	rememberConvApp(conv, "app-a")
+	SetUserSession("account@example.com", "tok")
+	defer SetUserSession("", "")
+	accountServerHit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accountServerHit = true
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	if err := saveAccountConns([]AccountConn{{BaseURL: srv.URL, Email: "account@example.com", Secret: "pw"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !strings.Contains(err.Error(), "缺少消息上下文") {
+		t.Fatalf("应用会话不得回退账号通道, got %v", err)
+	}
+	if accountServerHit {
+		t.Fatal("应用会话失败时不应请求账号通道")
+	}
+
+	// 账号会话失败时也不得回退应用通道。
+	rememberAccountConv(conv)
+	setActiveAccountEmail("account@example.com")
+	SetUserSession("account@example.com", "tok")
+	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !accountServerHit || !strings.Contains(err.Error(), "HTTP 500") {
+		t.Fatalf("账号会话应只走账号通道, got %v hit=%v", err, accountServerHit)
+	}
+}
+
+func TestAppReadTemporaryURLUnknownMultiAppFailsClosed(t *testing.T) {
+	setupAppPoolBucket(t, "media-read-unknown")
+	const conv = "47f5c179-5d06-42fd-8a06-736866d190e0"
+	appConnPool.mu.Lock()
+	appConnPool.items["app-a"] = &appRuntime{cfg: AppConn{AppID: "app-a"}, client: NewJiyingClient(JiyingConfig{AppID: "app-a"}, nil)}
+	appConnPool.items["app-b"] = &appRuntime{cfg: AppConn{AppID: "app-b"}, client: NewJiyingClient(JiyingConfig{AppID: "app-b"}, nil)}
+	appConnPool.defaultID = "app-a"
+	appConnPool.syncDefaultLocked()
+	appConnPool.mu.Unlock()
+	if _, err := appReadTemporaryURL(context.Background(), conv, "m1", "f1"); err == nil || !strings.Contains(err.Error(), "无法确定临时文件会话归属") {
+		t.Fatalf("多应用未知会话应失败关闭, got %v", err)
+	}
+}
+
+func TestAppMediaBuilderUsesKnownConversationMessageContext(t *testing.T) {
+	setupAppPoolBucket(t, "media-app-context")
+	const conv = "47f5c179-5d06-42fd-8a06-736866d190e0"
+	client, rec := rpcTestClient(t, func(method string, _ json.RawMessage) (bool, string, json.RawMessage) {
+		if method != "temporary_files.read_urls" {
+			return false, "unexpected", nil
+		}
+		return true, "", json.RawMessage(`{"urls":[{"file_id":"f1","url":"https://cdn.example/f1"}]}`)
+	})
+	appConnPool.mu.Lock()
+	appConnPool.items["app-a"] = &appRuntime{cfg: AppConn{AppID: "app-a"}, client: client}
+	appConnPool.defaultID = "app-a"
+	appConnPool.syncDefaultLocked()
+	appConnPool.mu.Unlock()
+	rememberConvApp(conv, "app-a")
+	recordMediaCtx(conv, "m-known", []string{"f1"})
+
+	message, err := buildImageMessage(context.Background(), conv, "f1", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message["content"]; got != "https://cdn.example/f1" {
+		t.Fatalf("图片地址错误: %v", got)
+	}
+	var payload struct {
+		ConversationID string   `json:"conversation_id"`
+		MessageID      string   `json:"message_id"`
+		FileIDs        []string `json:"file_ids"`
+	}
+	if err := json.Unmarshal(rec.payload("temporary_files.read_urls"), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.ConversationID != conv || payload.MessageID != "m-known" || len(payload.FileIDs) != 1 || payload.FileIDs[0] != "f1" {
+		t.Fatalf("应用媒体读取缺少会话上下文: %+v", payload)
 	}
 }

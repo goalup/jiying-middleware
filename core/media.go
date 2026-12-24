@@ -53,7 +53,7 @@ func resolveMediaContent(ctx context.Context, conversationID, messageID, src str
 
 // buildImageMessage 解析图片来源并构造图片消息体。
 func buildImageMessage(ctx context.Context, conversationID, src, caption, captionType string) (map[string]any, error) {
-	content, err := resolveMediaContent(ctx, conversationID, "", src)
+	content, err := resolveMediaContent(ctx, conversationID, mediaMessageContext(conversationID), src)
 	if err != nil {
 		return nil, err
 	}
@@ -62,11 +62,18 @@ func buildImageMessage(ctx context.Context, conversationID, src, caption, captio
 
 // buildFileMessage 解析文件来源并构造文件消息体。
 func buildFileMessage(ctx context.Context, conversationID, src, name string, sizeBytes int64) (map[string]any, error) {
-	url, err := resolveMediaContent(ctx, conversationID, "", src)
+	url, err := resolveMediaContent(ctx, conversationID, mediaMessageContext(conversationID), src)
 	if err != nil {
 		return nil, err
 	}
 	return FileMessage(url, name, sizeBytes), nil
+}
+
+func mediaMessageContext(conversationID string) string {
+	if ref, ok := mediaRefFor(conversationID); ok {
+		return ref.MessageID
+	}
+	return ""
 }
 
 // ImageMessage 构造图片消息体，content 需为服务端可拉取的 URL。
@@ -379,11 +386,11 @@ func registerSendApis(rt *goja.Runtime, convID, replyTo string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		url := ""
+		msgID := ""
 		if ref, ok := mediaRefFor(convID); ok {
-			url, _ = appReadTemporaryURL(ctx, convID, ref.MessageID, fileID)
-		} else {
-			url, _ = accountReadTemporaryURL(ctx, fileID)
+			msgID = ref.MessageID
 		}
+		url, _ = appReadTemporaryURL(ctx, convID, msgID, fileID)
 		if url == "" {
 			GetMyLog().Warn("脚本读取临时文件地址失败 file=%s", fileID)
 		}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"sync"
 	"testing"
 )
 
@@ -51,6 +52,78 @@ func TestAccountPoolFallsBackToLegacyAccount(t *testing.T) {
 	list := loadAccountConns()
 	if len(list) != 1 || list[0].Email != "legacy@example.com" || list[0].Secret != "legacy-secret" {
 		t.Fatalf("legacy account fallback mismatch: %+v", list)
+	}
+}
+
+func TestAccountPoolMigrationPreservesLegacyAccount(t *testing.T) {
+	setupAccountPoolBucket(t, "accountpool-legacy-migrate")
+	BucketApp.Set("relay_conn", `{"account":{"base_url":"https://legacy.example","email":"legacy@example.com","secret":"legacy-secret"}}`)
+	if err := UpsertAccountConn(AccountConn{BaseURL: "https://new.example", Email: "new@example.com", Secret: "new-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	list := loadAccountConns()
+	if len(list) != 2 {
+		t.Fatalf("迁移后账号数错误: %+v", list)
+	}
+	if legacy, ok := FindAccountConn("LEGACY@example.com"); !ok || legacy.BaseURL != "https://legacy.example" || legacy.Secret != "legacy-secret" {
+		t.Fatalf("迁移丢失 legacy 账号: %+v %v", legacy, ok)
+	}
+	if current := CurrentAccountConn(); current.Email != "new@example.com" {
+		t.Fatalf("新保存账号应成为 active: %+v", current)
+	}
+}
+
+func TestSyncAccountConnDoesNotWriteLegacyAndKeepsLegacyApp(t *testing.T) {
+	setupAccountPoolBucket(t, "accountpool-single-source")
+	if err := saveRelayConn(RelayConn{App: AppConn{WSURL: "wss://relay.example/ws", AppID: "app-1", AppSecret: "app-secret"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncAccountConn(AccountConn{BaseURL: "https://chat.example", Email: "one@example.com", Secret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	legacy := loadRelayConn()
+	if legacy.Account.Email != "" || legacy.Account.Secret != "" {
+		t.Fatalf("账号配置不应再写入 relay_conn.account: %+v", legacy.Account)
+	}
+	if legacy.App.AppID != "app-1" || legacy.App.WSURL != "wss://relay.example/ws" {
+		t.Fatalf("relay_conn.app 兼容信息被破坏: %+v", legacy.App)
+	}
+	if pooled, ok := FindAccountConn(" ONE@example.com "); !ok || pooled.Email != "one@example.com" {
+		t.Fatalf("账号池精确查找失败: %+v", pooled)
+	}
+}
+
+func TestSaveAccountConnsReturnsEncryptionError(t *testing.T) {
+	setupAccountPoolBucket(t, "accountpool-seal-error")
+	t.Setenv("JIYING_SECRET_KEY", "not-a-valid-key")
+	relayKeyOnce = sync.Once{}
+	relayKey = nil
+	relayKeyErr = nil
+	if err := saveAccountConns([]AccountConn{{BaseURL: "https://chat.example", Email: "one@example.com", Secret: "secret"}}); err == nil {
+		t.Fatal("加密不可用时保存账号必须返回错误")
+	}
+	if err := saveRelayConn(RelayConn{Account: AccountConn{Secret: "secret"}}); err == nil {
+		t.Fatal("加密不可用时保存 relay_conn 必须返回错误")
+	}
+	t.Cleanup(func() {
+		relayKeyOnce = sync.Once{}
+		relayKey = nil
+		relayKeyErr = nil
+	})
+}
+
+func TestCurrentAccountConfigCodeLoginDoesNotFallbackEnv(t *testing.T) {
+	setupAccountPoolBucket(t, "accountpool-code-config")
+	t.Setenv("JIYING_HTTP_URL", "https://env.example")
+	t.Setenv("JIYING_USER_EMAIL", "env@example.com")
+	t.Setenv("JIYING_USER_PASSWORD", "env-secret")
+	if err := saveAccountConns([]AccountConn{{BaseURL: "https://code.example", Email: "code@example.com", CodeLogin: true}}); err != nil {
+		t.Fatal(err)
+	}
+	setActiveAccountEmail("code@example.com")
+	got := CurrentAccountConfig()
+	if got.Email != "code@example.com" || got.BaseURL != "https://code.example" || !got.CodeLogin || got.Password != "" {
+		t.Fatalf("验证码账号应来自账号池且不回退 env: %+v", got)
 	}
 }
 

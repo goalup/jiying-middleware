@@ -49,6 +49,7 @@ func TestCleanUploadContentType(t *testing.T) {
 
 func TestJiyingAPIUploadBase64(t *testing.T) {
 	setupMediaBucket(t, "upload-handler")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	var gotName, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mr, err := r.MultipartReader()

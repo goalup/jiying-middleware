@@ -39,25 +39,29 @@ func loadRelayConn() RelayConn {
 	return cfg
 }
 
-func saveRelayConn(cfg RelayConn) {
+func saveRelayConn(cfg RelayConn) error {
 	if BucketApp == nil {
-		return
+		return nil
 	}
 	// 调用方传入的始终是明文（load 时已解密），落库前统一加密。
 	appSecret, err := sealSecret(cfg.App.AppSecret)
 	if err != nil {
 		GetMyLog().Error("应用密钥加密失败，已取消保存: %v", err)
-		return
+		return err
 	}
 	accountSecret, err := sealSecret(cfg.Account.Secret)
 	if err != nil {
 		GetMyLog().Error("账号密钥加密失败，已取消保存: %v", err)
-		return
+		return err
 	}
 	cfg.App.AppSecret = appSecret
 	cfg.Account.Secret = accountSecret
-	raw, _ := json.Marshal(cfg)
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
 	BucketApp.Set("relay_conn", string(raw))
+	return nil
 }
 
 func (c RelayConn) effectiveApp() JiyingConfig {
@@ -68,8 +72,8 @@ func (c RelayConn) effectiveApp() JiyingConfig {
 }
 
 func (c RelayConn) effectiveAccount() UserLogin {
-	if c.Account.BaseURL != "" && c.Account.Email != "" && c.Account.Secret != "" {
-		return UserLogin{BaseURL: c.Account.BaseURL, Email: c.Account.Email, Password: c.Account.Secret}
+	if c.Account.configured() {
+		return accountUserLogin(c.Account)
 	}
 	return UserLoginFromEnv()
 }
@@ -83,13 +87,15 @@ func CurrentAppConfig() JiyingConfig {
 func CurrentAccountConfig() UserLogin {
 	account := CurrentAccountConn()
 	if account.configured() {
-		return UserLogin{BaseURL: account.BaseURL, Email: account.Email, Password: account.Secret, CodeLogin: account.CodeLogin}
+		return accountUserLogin(account)
 	}
-	return loadRelayConn().effectiveAccount()
+	return UserLoginFromEnv()
 }
 
 func initAppChannelFromConfig() {
-	applyAppConns(loadAppConns())
+	if err := applyAppConns(loadAppConns()); err != nil {
+		GetMyLog().Error("应用连接配置恢复失败: %v", err)
+	}
 	if accountChannelEnabled() {
 		initUserSessionHealth()
 		initUserChannel()
@@ -113,20 +119,15 @@ func SyncAppConn(cfg AppConn) error {
 	for i := range list {
 		if list[i].AppID == cfg.AppID {
 			list[i] = cfg
-			applyAppConns(list)
-			return nil
+			return applyAppConns(list)
 		}
 	}
 	list = append([]AppConn{cfg}, list...)
-	applyAppConns(list)
-	return nil
+	return applyAppConns(list)
 }
 
 func SyncAccountConn(cfg AccountConn) error {
 	connMu.Lock()
 	defer connMu.Unlock()
-	conn := loadRelayConn()
-	conn.Account = cfg
-	saveRelayConn(conn)
 	return UpsertAccountConn(cfg)
 }

@@ -136,6 +136,12 @@ func clearUserToken(email string) {
 	setAccountHealth("expired", "", "", "登录已失效")
 }
 
+func logoutCurrentAccount(email string) {
+	clearSessionSnapshot(email)
+	clearUserToken(email)
+	RemoveAccountProfile(email)
+}
+
 func markUserSessionOK(email string) {
 	email = strings.TrimSpace(email)
 	if email == "" {
@@ -228,9 +234,8 @@ func checkAccountHealth(ctx context.Context) AccountHealth {
 	defer cancel()
 	raw, err := UserCall(reqCtx, http.MethodGet, "/api/client/me", nil)
 	if err != nil {
-		if strings.Contains(err.Error(), "账号会话失效") {
-			clearUserToken(email)
-		} else {
+		// 401 由 UserCall 按快照 token 匹配后失效；不要把并发刷新出的新 token 删掉。
+		if !strings.Contains(err.Error(), "账号会话失效") {
 			setAccountHealth("unknown", "", "", "健康检查失败: "+err.Error())
 		}
 		return accountHealthSnapshot()
@@ -275,11 +280,18 @@ func restoreUserSessionFromStore() {
 	if email == "" {
 		return
 	}
-	if token, item, ok := loadUserToken(email); ok {
-		SetUserSession(email, token)
+	account, exists := FindAccountConn(email)
+	if !exists {
+		clearSessionSnapshot("")
+		return
+	}
+	if token, item, ok := loadUserToken(account.Email); ok {
+		setSessionSnapshot(accountSessionFor(accountUserLogin(account), token))
 		accountHealth.Lock()
 		accountHealth.Status = "unknown"
 		accountHealth.LastOK = item.LastOK
 		accountHealth.Unlock()
+		return
 	}
+	clearSessionSnapshot("")
 }

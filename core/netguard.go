@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"strings"
@@ -127,6 +128,16 @@ func endpointsEqual(a, b string) bool {
 // safeOutboundHTTPClient 构造用于下载外部内容的客户端：连接前重新校验解析结果，
 // 防止 DNS 重绑定绕过一次性 URL 校验；每次重定向也重新校验目标地址。
 func safeOutboundHTTPClient(timeout time.Duration) *http.Client {
+	return safeOutboundHTTPClientWithJar(timeout, nil)
+}
+
+// newAccountHTTPClient 构造账号通道专用安全客户端，带 cookie jar 与完整出站校验。
+func newAccountHTTPClient(timeout time.Duration) *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return safeOutboundHTTPClientWithJar(timeout, jar)
+}
+
+func safeOutboundHTTPClientWithJar(timeout time.Duration, jar http.CookieJar) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -167,6 +178,7 @@ func safeOutboundHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: transport,
+		Jar:       jar,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("跳转次数过多")

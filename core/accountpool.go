@@ -22,37 +22,40 @@ func loadAccountConns() []AccountConn {
 	var list []AccountConn
 	if raw := BucketApp.GetString(accountPoolKey); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &list)
+	} else {
+		legacy := loadRelayConn().Account
+		if legacy.configured() {
+			list = []AccountConn{legacy}
+		}
 	}
 	for i := range list {
 		list[i].Secret = openSecret(list[i].Secret)
 		list[i].BaseURL = strings.TrimRight(strings.TrimSpace(list[i].BaseURL), "/")
 		list[i].Email = strings.TrimSpace(list[i].Email)
 	}
-	if len(list) == 0 {
-		legacy := loadRelayConn().Account
-		if legacy.configured() {
-			list = []AccountConn{legacy}
-		}
-	}
 	return list
 }
 
-func saveAccountConns(list []AccountConn) {
+func saveAccountConns(list []AccountConn) error {
 	if BucketApp == nil {
-		return
+		return nil
 	}
 	sealed := make([]AccountConn, 0, len(list))
 	for _, account := range list {
 		value, err := sealSecret(account.Secret)
 		if err != nil {
 			GetMyLog().Error("账号密钥加密失败，已取消保存: %v", err)
-			return
+			return err
 		}
 		account.Secret = value
 		sealed = append(sealed, account)
 	}
-	raw, _ := json.Marshal(sealed)
+	raw, err := json.Marshal(sealed)
+	if err != nil {
+		return err
+	}
 	BucketApp.Set(accountPoolKey, string(raw))
+	return nil
 }
 
 func activeAccountEmail() string {
@@ -72,7 +75,7 @@ func CurrentAccountConn() AccountConn {
 	list := loadAccountConns()
 	active := activeAccountEmail()
 	for _, account := range list {
-		if account.Email == active {
+		if accountEmailEqual(account.Email, active) {
 			return account
 		}
 	}
@@ -80,6 +83,24 @@ func CurrentAccountConn() AccountConn {
 		return list[0]
 	}
 	return AccountConn{}
+}
+
+func accountEmailEqual(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+// FindAccountConn 按邮箱精确查找账号池配置，忽略首尾空白与大小写。
+func FindAccountConn(email string) (AccountConn, bool) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return AccountConn{}, false
+	}
+	for _, account := range loadAccountConns() {
+		if accountEmailEqual(account.Email, email) {
+			return account, true
+		}
+	}
+	return AccountConn{}, false
 }
 
 type AccountPoolItem struct {
@@ -158,6 +179,30 @@ func SavedAccountProfile(email string) AccountProfile {
 	return accountProfileStore.items[strings.TrimSpace(email)]
 }
 
+// RemoveAccountProfile 删除指定邮箱的资料缓存与持久化记录。
+func RemoveAccountProfile(email string) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return
+	}
+	accountProfileStore.Lock()
+	defer accountProfileStore.Unlock()
+	loadAccountProfilesLocked()
+	for key := range accountProfileStore.items {
+		if accountEmailEqual(key, email) {
+			delete(accountProfileStore.items, key)
+		}
+	}
+	if BucketApp == nil {
+		return
+	}
+	raw, err := json.Marshal(accountProfileStore.items)
+	if err != nil {
+		return
+	}
+	BucketApp.Set(accountProfilesKey, string(raw))
+}
+
 func AccountPoolSnapshot() []AccountPoolItem {
 	list := loadAccountConns()
 	active := CurrentAccountConn().Email
@@ -170,7 +215,7 @@ func AccountPoolSnapshot() []AccountPoolItem {
 		profile := SavedAccountProfile(account.Email)
 		out = append(out, AccountPoolItem{
 			BaseURL: stripURLCredentials(account.BaseURL), Email: account.Email, CodeLogin: account.CodeLogin,
-			Active: account.Email == active, LoggedIn: account.Email != "" && account.Email == loggedEmail,
+			Active: accountEmailEqual(account.Email, active), LoggedIn: loggedEmail != "" && accountEmailEqual(account.Email, loggedEmail),
 			Nickname: profile.Nickname, AvatarURL: profile.AvatarURL,
 		})
 	}
@@ -184,8 +229,16 @@ func AccountPoolSnapshot() []AccountPoolItem {
 }
 
 func UpsertAccountConn(cfg AccountConn) error {
-	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	cfg.Email = strings.TrimSpace(cfg.Email)
+	cfg = normalizeAccountConn(cfg)
+	if err := upsertAccountConnConfig(cfg); err != nil {
+		return err
+	}
+	setActiveAccountEmail(cfg.Email)
+	return nil
+}
+
+func upsertAccountConnConfig(cfg AccountConn) error {
+	cfg = normalizeAccountConn(cfg)
 	if !cfg.configured() {
 		return fmt.Errorf("缺少账号地址 / 邮箱 / 密码")
 	}
@@ -194,7 +247,7 @@ func UpsertAccountConn(cfg AccountConn) error {
 	list := loadAccountConns()
 	replaced := false
 	for i := range list {
-		if list[i].Email == cfg.Email {
+		if accountEmailEqual(list[i].Email, cfg.Email) {
 			list[i] = cfg
 			replaced = true
 			break
@@ -203,9 +256,13 @@ func UpsertAccountConn(cfg AccountConn) error {
 	if !replaced {
 		list = append(list, cfg)
 	}
-	saveAccountConns(list)
-	setActiveAccountEmail(cfg.Email)
-	return nil
+	return saveAccountConns(list)
+}
+
+func normalizeAccountConn(cfg AccountConn) AccountConn {
+	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	cfg.Email = strings.TrimSpace(cfg.Email)
+	return cfg
 }
 
 func SelectAccountConn(email string) (AccountConn, error) {
@@ -213,10 +270,8 @@ func SelectAccountConn(email string) (AccountConn, error) {
 	if email == "" {
 		return AccountConn{}, fmt.Errorf("缺少账号")
 	}
-	for _, account := range loadAccountConns() {
-		if account.Email == email {
-			return account, nil
-		}
+	if account, ok := FindAccountConn(email); ok {
+		return account, nil
 	}
 	return AccountConn{}, fmt.Errorf("账号不存在")
 }
@@ -229,7 +284,7 @@ func RemoveAccountConn(email string) error {
 	kept := make([]AccountConn, 0, len(list))
 	found := false
 	for _, account := range list {
-		if account.Email == email {
+		if accountEmailEqual(account.Email, email) {
 			found = true
 			continue
 		}
@@ -238,14 +293,28 @@ func RemoveAccountConn(email string) error {
 	if !found {
 		return fmt.Errorf("账号不存在")
 	}
-	saveAccountConns(kept)
-	if activeAccountEmail() == email {
+	if err := saveAccountConns(kept); err != nil {
+		return err
+	}
+	wasActive := accountEmailEqual(activeAccountEmail(), email)
+	if wasActive {
 		if len(kept) > 0 {
 			setActiveAccountEmail(kept[0].Email)
 		} else {
 			setActiveAccountEmail("")
 		}
-		SetUserSession("", "")
 	}
+	return nil
+}
+
+// RemoveAccountConnAndSession 删除账号配置并清理其会话、落盘令牌与资料。
+func RemoveAccountConnAndSession(email string) error {
+	email = strings.TrimSpace(email)
+	if err := RemoveAccountConn(email); err != nil {
+		return err
+	}
+	clearUserToken(email)
+	clearSessionSnapshot(email)
+	RemoveAccountProfile(email)
 	return nil
 }

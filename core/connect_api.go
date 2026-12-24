@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -145,13 +146,16 @@ func resolveAppWSURL(submitted, appID string) string {
 	return ""
 }
 
-// resolveAccountBaseURL 在提交值为空或掩码时回退到当前账号的已存地址。
-func resolveAccountBaseURL(submitted string) string {
+// resolveAccountBaseURL 在提交值为空或掩码时回退到提交邮箱对应的已存地址。
+func resolveAccountBaseURL(submitted, email string) string {
 	submitted = strings.TrimRight(strings.TrimSpace(submitted), "/")
 	if !maskedSentinel(submitted) {
 		return submitted
 	}
-	return strings.TrimRight(loadRelayConn().effectiveAccount().BaseURL, "/")
+	if stored, ok := FindAccountConn(email); ok {
+		return strings.TrimRight(stored.BaseURL, "/")
+	}
+	return ""
 }
 
 // findAppConn 按应用 ID 查询已保存的连接配置。
@@ -253,27 +257,26 @@ func connectAccount(c *gin.Context) {
 	email := strings.TrimSpace(c.PostForm("email"))
 	secret := c.PostForm("password")
 	submittedBase := c.PostForm("base_url")
-	base := resolveAccountBaseURL(submittedBase)
+	base := resolveAccountBaseURL(submittedBase, email)
 	if base == "" || email == "" || secret == "" {
 		RecordAudit(consoleUser(c), "connect.account", email, "", "失败: 缺少参数")
 		jiyingErr(c, "缺少服务地址 / 邮箱 / 密码")
 		return
 	}
-	conn := loadRelayConn()
-	cur := conn.effectiveAccount()
 	if secret == "****" {
-		if strings.TrimSpace(cur.Password) == "" {
+		stored, ok := FindAccountConn(email)
+		if !ok || strings.TrimSpace(stored.Secret) == "" || stored.CodeLogin {
 			RecordAudit(consoleUser(c), "connect.account", email, "", "失败: 已保存密码不存在")
 			jiyingErr(c, "账号尚未保存密码，请填写完整密码")
 			return
 		}
-		if !maskedSentinel(submittedBase) && !endpointsEqual(submittedBase, cur.BaseURL) {
+		if !maskedSentinel(submittedBase) && !endpointsEqual(submittedBase, stored.BaseURL) {
 			RecordAudit(consoleUser(c), "connect.account", email, "", "失败: 密码占位时更换地址")
 			jiyingErr(c, "使用已保存密码时不能更换服务地址")
 			return
 		}
-		base = cur.BaseURL
-		secret = cur.Password
+		base = stored.BaseURL
+		secret = stored.Secret
 	}
 	if err := validateOutboundURL(base, false); err != nil {
 		RecordAudit(consoleUser(c), "connect.account", email, "", "失败: "+err.Error())
@@ -282,27 +285,47 @@ func connectAccount(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
-	if err := loginAccount(ctx, UserLogin{BaseURL: base, Email: email, Password: secret}, false); err != nil {
+	cfg := UserLogin{BaseURL: base, Email: email, Password: secret}
+	token, err := loginAccountToken(ctx, cfg, false)
+	if err != nil {
 		RecordAudit(consoleUser(c), "connect.account", email, "", "失败: 登录失败")
 		jiyingErr(c, "登录失败: "+err.Error())
 		return
 	}
-	if err := SyncAccountConn(AccountConn{BaseURL: base, Email: email, Secret: secret, CodeLogin: false}); err != nil {
+	if err := upsertAccountConnConfig(AccountConn{BaseURL: base, Email: email, Secret: secret, CodeLogin: false}); err != nil {
+		clearSessionSnapshot(email)
 		RecordAudit(consoleUser(c), "connect.account", email, "", "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
+	setActiveAccountEmail(email)
+	setSessionSnapshot(accountSessionFor(cfg, token))
+	saveUserToken(email, token)
 	RecordAudit(consoleUser(c), "connect.account", email, "", "成功")
 	jiyingJSON(c, gin.H{"logged_in": true, "status": UserSessionStatus()})
 }
 
 func connectTestAccount(c *gin.Context) {
-	cfg := CurrentAccountConfig()
-	if base := strings.TrimSpace(c.PostForm("base_url")); base != "" && !maskedSentinel(base) {
-		cfg.BaseURL = strings.TrimRight(base, "/")
-	}
-	if email := strings.TrimSpace(c.PostForm("email")); email != "" {
+	email := strings.TrimSpace(c.PostForm("email"))
+	base := strings.TrimRight(strings.TrimSpace(c.PostForm("base_url")), "/")
+	cfg := UserLogin{}
+	if stored, ok := FindAccountConn(email); ok {
+		cfg = accountUserLogin(stored)
+	} else {
 		cfg.Email = email
+	}
+	if base != "" && !maskedSentinel(base) {
+		cfg.BaseURL = base
+	}
+	token := ""
+	if saved, _, ok := loadUserToken(cfg.Email); ok {
+		token = saved
+	} else if snapshot := sessionSnapshot(); snapshot.Token != "" && accountEmailEqual(snapshot.Email, cfg.Email) {
+		token = snapshot.Token
+	}
+	if token == "" && cfg.CodeLogin {
+		jiyingErr(c, errAccountNeedsCode.Error())
+		return
 	}
 	if err := validateOutboundURL(cfg.BaseURL, false); err != nil {
 		jiyingErr(c, "服务地址不可用: "+err.Error())
@@ -313,13 +336,21 @@ func connectTestAccount(c *gin.Context) {
 		jiyingErr(c, "账号配置无效")
 		return
 	}
-	if !userLoggedIn() {
-		jiyingErr(c, "账号通道未登录，请先完成登录")
-		return
-	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
-	if _, err := UserCall(ctx, "GET", "/api/client/me", nil); err != nil {
+	if token == "" {
+		loginCtx, loginCancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
+		defer loginCancel()
+		value, err := loginAccountToken(loginCtx, cfg, false)
+		if err != nil {
+			jiyingErr(c, "账号连接测试失败: "+err.Error())
+			return
+		}
+		token = value
+	}
+	testSnapshot := accountSessionFor(cfg, token)
+	testSnapshot.invalidateOn401 = false
+	if _, err := userCallSnapshot(ctx, testSnapshot, http.MethodGet, "/api/client/me", nil); err != nil {
 		jiyingErr(c, "账号连接测试失败: "+err.Error())
 		return
 	}
@@ -327,10 +358,9 @@ func connectTestAccount(c *gin.Context) {
 }
 
 func connectAccountLogout(c *gin.Context) {
-	email := CurrentAccountConn().Email
+	email := firstNonEmpty(UserSessionEmail(), CurrentAccountConn().Email)
 	RecordAudit(consoleUser(c), "connect.account.logout", email, "", "成功")
-	SetUserSession("", "")
-	clearUserToken(email)
+	logoutCurrentAccount(email)
 	jiyingJSON(c, "ok")
 }
 
@@ -354,7 +384,7 @@ func connectRequestCode(c *gin.Context) {
 		return
 	}
 	email := strings.TrimSpace(c.PostForm("email"))
-	base := resolveAccountBaseURL(c.PostForm("base_url"))
+	base := resolveAccountBaseURL(c.PostForm("base_url"), email)
 	if base == "" || email == "" {
 		jiyingErr(c, "缺少服务地址 / 邮箱")
 		return
@@ -368,7 +398,7 @@ func connectRequestCode(c *gin.Context) {
 	expires, retry, err := RequestLoginCode(ctx, base, email)
 	if err != nil {
 		GetMyLog().Warn("验证码请求失败 %s: %v", base, err)
-		jiyingErr(c, "验证码发送失败，请检查服务地址与邮箱")
+		jiyingErr(c, "验证码发送失败: "+err.Error())
 		return
 	}
 	jiyingJSON(c, gin.H{"expires_in_seconds": expires, "retry_after_seconds": retry})
@@ -381,7 +411,7 @@ func connectLoginCode(c *gin.Context) {
 	}
 	email := strings.TrimSpace(c.PostForm("email"))
 	code := strings.TrimSpace(c.PostForm("code"))
-	base := resolveAccountBaseURL(c.PostForm("base_url"))
+	base := resolveAccountBaseURL(c.PostForm("base_url"), email)
 	if base == "" || email == "" || code == "" {
 		jiyingErr(c, "缺少服务地址 / 邮箱 / 验证码")
 		return
@@ -392,16 +422,23 @@ func connectLoginCode(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
-	if err := loginAccount(ctx, UserLogin{BaseURL: base, Email: email, Password: code}, true); err != nil {
+	cfg := UserLogin{BaseURL: base, Email: email, Password: code, CodeLogin: true}
+	token, err := loginAccountToken(ctx, cfg, true)
+	if err != nil {
 		RecordAudit(consoleUser(c), "connect.account.code", email, "", "失败: 登录失败")
 		jiyingErr(c, "登录失败: "+err.Error())
 		return
 	}
-	if err := SyncAccountConn(AccountConn{BaseURL: base, Email: email, Secret: "", CodeLogin: true}); err != nil {
+	if err := upsertAccountConnConfig(AccountConn{BaseURL: base, Email: email, Secret: "", CodeLogin: true}); err != nil {
+		clearSessionSnapshot(email)
 		RecordAudit(consoleUser(c), "connect.account.code", email, "", "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
+	cfg.Password = ""
+	setActiveAccountEmail(email)
+	setSessionSnapshot(accountSessionFor(cfg, token))
+	saveUserToken(email, token)
 	RecordAudit(consoleUser(c), "connect.account.code", email, "", "成功")
 	jiyingJSON(c, gin.H{"logged_in": true, "status": UserSessionStatus()})
 }

@@ -64,31 +64,47 @@ func connectionsAccountSelect(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
 	if token, _, ok := loadUserToken(account.Email); ok {
-		SetUserSession(account.Email, token)
+		setActiveAccountEmail(account.Email)
+		setSessionSnapshot(accountSessionFor(accountUserLogin(account), token))
 	} else if !accountChannelEnabled() {
 		// 停用账号通道时允许切换展示账号，但不能在这里发起登录。
 		jiyingErr(c, errAccountChannelDisabled.Error())
 		return
 	} else if account.CodeLogin {
-		jiyingErr(c, "该账号使用邮箱验证码登录，请重新获取验证码")
+		jiyingErr(c, errAccountNeedsCode.Error())
 		return
-	} else if err := loginAccount(ctx, UserLogin{BaseURL: account.BaseURL, Email: account.Email, Password: account.Secret}, false); err != nil {
-		jiyingErr(c, "账号切换登录失败: "+err.Error())
-		return
+	} else {
+		cfg := accountUserLogin(account)
+		token, err := loginAccountToken(ctx, cfg, false)
+		if err != nil {
+			jiyingErr(c, "账号切换登录失败: "+err.Error())
+			return
+		}
+		setActiveAccountEmail(account.Email)
+		setSessionSnapshot(accountSessionFor(cfg, token))
+		saveUserToken(account.Email, token)
 	}
-	setActiveAccountEmail(account.Email)
 	RecordAudit(consoleUser(c), "account.select", account.Email, "", "成功")
 	jiyingJSON(c, gin.H{"email": account.Email})
 }
 
 func connectionsAccountDelete(c *gin.Context) {
 	email := strings.TrimSpace(c.PostForm("email"))
-	if err := RemoveAccountConn(email); err != nil {
+	if err := RemoveAccountConnAndSession(email); err != nil {
 		jiyingErr(c, err.Error())
 		return
 	}
 	RecordAudit(consoleUser(c), "account.delete", email, "", "成功")
 	jiyingJSON(c, "ok")
+}
+
+func accountUserLogin(account AccountConn) UserLogin {
+	return UserLogin{
+		BaseURL:   account.BaseURL,
+		Email:     account.Email,
+		Password:  account.Secret,
+		CodeLogin: account.CodeLogin,
+	}
 }
 
 // connectionsAccountProfile 拉取个人账号资料以刷新头像与昵称。
@@ -226,7 +242,7 @@ func connectionsAppMatrix(c *gin.Context) {
 			RetryAt:       app.RetryAt,
 		}
 		for _, f := range features {
-			if f != nil && f.Enabled && featureAllowedForApp(f, app.AppID) {
+			if f != nil && f.Enabled && featureAllowedForApp(f, app.AppID) && featureAllowedForAccount(f, app.AppID) {
 				item.Features = append(item.Features, f.Name)
 			}
 		}

@@ -20,9 +20,13 @@ var iconCache = struct {
 }{m: map[string][]byte{}}
 
 const (
-	iconCacheMaxBytes = 8 << 20
-	iconCacheMaxItem  = 1 << 20
+	iconCacheMaxBytes  = 8 << 20
+	iconCacheMaxItem   = 1 << 20
+	defaultIconService = "http://xiaoapi.cn/v1/ico.php"
 )
+
+var iconServiceBase = defaultIconService
+var iconServiceHTTPClient = safeOutboundHTTPClient(12 * time.Second)
 
 // cacheIcon 以 FIFO 加总字节预算的方式限制缓存规模：关键词由用户提供，
 // 不设上限的 map 会随不同关键词持续增长，单条超限的响应直接跳过缓存。
@@ -74,21 +78,37 @@ func iconProxy(c *gin.Context) {
 	}
 	iconCache.Unlock()
 
-	u := "http://xiaoapi.cn/v1/ico.php?msg=" + url.QueryEscape(kw)
+	u := iconServiceBase + "?msg=" + url.QueryEscape(kw)
 	if n != "" {
 		u += "&n=" + url.QueryEscape(n)
 	}
+	if err := validateOutboundURL(u, false); err != nil {
+		jiyingErr(c, "图标服务地址不可用")
+		return
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		jiyingErr(c, "图标服务地址不可用")
+		return
+	}
 	req.Header.Set("User-Agent", "Relay/1.0")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := iconServiceHTTPClient.Do(req)
 	if err != nil {
 		jiyingErr(c, "图标服务不可达")
 		return
 	}
 	defer resp.Body.Close()
-	out, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		jiyingErr(c, "图标服务响应异常")
+		return
+	}
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil || len(out) == 0 {
+		jiyingErr(c, "图标服务响应异常")
+		return
+	}
 	cacheIcon(cacheKey, out)
 	ct := "application/json; charset=utf-8"
 	if n != "" {

@@ -542,6 +542,7 @@ body {
 .tile .t-val { font-family: var(--mono); font-size: 22px; font-weight: 500; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .tile .t-val.t-ok { color: var(--ok); }
 .tile .t-val.t-err { color: var(--err); }
+.tile .t-val.t-warn { color: var(--warn); }
 .tile .t-sub { font-size: 11px; color: var(--muted); }
 
 /* ---------- 表格 ---------- */

@@ -65,6 +65,15 @@ func scriptConsoleToken() string {
 	return token
 }
 
+// scriptConsoleTokenForRedaction 只读取已缓存口令，避免日志脱敏与令牌生成互相等待。
+func scriptConsoleTokenForRedaction() string {
+	if !scriptConsoleTokenCache.TryLock() {
+		return ""
+	}
+	defer scriptConsoleTokenCache.Unlock()
+	return scriptConsoleTokenCache.token
+}
+
 // ValidateScriptConsolePassword 校验插件专用口令，使用常量时间比较避免时序泄漏。
 func ValidateScriptConsolePassword(password string) bool {
 	expected := scriptConsoleToken()

@@ -177,7 +177,7 @@ func (l *Loggers) writeToLoggers(level int, msg string) {
 	_, file, line, _ := runtime.Caller(3)
 	fn, _ := os.Hostname()
 	_ = fn
-	logstr := fmt.Sprintf("[[ %s ] [ %s ] [ %s : %d ] %s]", time.Now().Format("2006-01-02 15:04:05"), levelChar, file, line, sanitizeLogText(msg))
+	logstr := fmt.Sprintf("[[ %s ] [ %s ] [ %s : %d ] %s]", time.Now().Format("2006-01-02 15:04:05"), levelChar, file, line, sanitizeLogText(redactSecretText(msg)))
 
 	if logHub.subs != nil {
 		broadcastLog(logstr)

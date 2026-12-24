@@ -117,12 +117,12 @@ func RecordAudit(actor, action, target, detail, result string) {
 func RecordAuditApp(appID, actor, action, target, detail, result string) {
 	entry := AuditEntry{
 		Time:   time.Now().Format(time.RFC3339),
-		Actor:  sanitizeLogText(strings.TrimSpace(actor)),
-		AppID:  sanitizeLogText(strings.TrimSpace(appID)),
-		Action: sanitizeLogText(strings.TrimSpace(action)),
-		Target: sanitizeLogText(strings.TrimSpace(target)),
-		Detail: sanitizeLogText(truncateRunes(strings.TrimSpace(detail), 200)),
-		Result: sanitizeLogText(strings.TrimSpace(result)),
+		Actor:  sanitizeLogText(redactSecretText(strings.TrimSpace(actor))),
+		AppID:  sanitizeLogText(redactSecretText(strings.TrimSpace(appID))),
+		Action: sanitizeLogText(redactSecretText(strings.TrimSpace(action))),
+		Target: sanitizeLogText(redactSecretText(strings.TrimSpace(target))),
+		Detail: sanitizeLogText(redactSecretText(truncateRunes(strings.TrimSpace(detail), 200))),
+		Result: sanitizeLogText(redactSecretText(strings.TrimSpace(result))),
 	}
 	if entry.Actor == "" {
 		entry.Actor = "unknown"

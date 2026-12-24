@@ -1255,11 +1255,20 @@
     for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
     return h;
   }
+  // 头像地址只放行 http(s)、data:image 与站内相对路径，阻止 javascript: 等危险协议。
+  function safeAvatarURL(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) return s;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.indexOf("//") === 0) return "";
+    return s;
+  }
   function avatarInner(url, name) {
     var label = String(name || "U").trim() || "U";
     var ch = esc(label.charAt(0).toUpperCase());
+    var safe = safeAvatarURL(url);
     return '<span class="av-fb" style="--av-h:' + avatarHue(label) + '">' + ch + "</span>"
-      + (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.style.display=\'none\';this.parentNode.classList.add(\'av-fallback\');console.warn(\'头像加载失败\',this.src)">' : "");
+      + (safe ? '<img src="' + esc(safe) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.style.display=\'none\';this.parentNode.classList.add(\'av-fallback\');console.warn(\'头像加载失败\',this.src)">' : "");
   }
   function avatarHTML(url, name, cls) {
     var klass = "avatar" + (cls ? " " + cls : "");
@@ -2925,7 +2934,7 @@
 
   /* ---------- 插件配置（头部 [config: ...] 动态渲染表单） ---------- */
   function configFieldHTML(f, values, set) {
-    var id = "cfg_" + f.key;
+    var id = "cfg_" + esc(f.key);
     var val = values && values[f.key] != null ? String(values[f.key]) : "";
     var label = '<label for="' + id + '">' + esc(f.key) + (f.desc ? ' <span class="hint">' + esc(f.desc) + "</span>" : "") + "</label>";
     var control;
@@ -5148,8 +5157,17 @@
     fetch("/healthz").then(function (r) { return r.status; }).then(function (s) {
       setTile(0, s === 200 ? "正常" : "异常", s === 200 ? "GET /healthz · 200" : "GET /healthz · " + s, s === 200 ? "ok" : "err");
     }).catch(function () { });
-    fetch("/metrics").then(function (r) { return r.text(); }).then(function (txt) {
+    fetch("/metrics").then(function (r) {
+      if (r.status === 401 || r.status === 403) return { denied: true, status: r.status };
+      return r.text().then(function (txt) { return { txt: txt }; });
+    }).then(function (res) {
       var box = $("#observeRaw");
+      if (res.denied) {
+        if (box) box.textContent = "指标接口需要鉴权（HTTP " + res.status + "）。请在服务端配置 metrics.allow_anonymous: true，或为采集器配置 JIYING_METRICS_TOKEN。";
+        setTile(1, "需鉴权", "GET /metrics · " + res.status, "warn");
+        return;
+      }
+      var txt = res.txt || "";
       if (box) box.textContent = txt || "（无指标）";
       renderRpc(txt || "");
       var up = metricVal(txt, "jiying_uptime_seconds");

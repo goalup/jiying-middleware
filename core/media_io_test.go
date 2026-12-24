@@ -93,6 +93,65 @@ func TestAccountMediaCodeLoginRequiresCode(t *testing.T) {
 	}
 }
 
+func TestAppReadTemporaryURLAccountSessionAutoLogsIn(t *testing.T) {
+	setupMediaBucket(t, "media-app-account-autologin")
+	setupAccountPoolBucket(t, "media-app-account-autologin-account")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	var loginHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/client/auth/login":
+			loginHits++
+			_, _ = w.Write([]byte(`{"data":{"mobile_session":"tok-auto"}}`))
+		case "/api/client/temporary-files/read-urls":
+			if r.Header.Get("Authorization") != "Bearer tok-auto" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"urls":[{"file_id":"f1","url":"https://cdn.example.com/f1"}]}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	if err := saveAccountConns([]AccountConn{{
+		BaseURL: srv.URL, Email: "account@example.com", Secret: "pw",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	setActiveAccountEmail("account@example.com")
+	SetUserSession("", "")
+	const conv = "account-auto-login-conv"
+	rememberAccountConv(conv)
+
+	got, err := appReadTemporaryURL(context.Background(), conv, "", "f1")
+	if err != nil || got != "https://cdn.example.com/f1" {
+		t.Fatalf("密码账号会话应自动登录并读取: url=%q err=%v", got, err)
+	}
+	if loginHits != 1 {
+		t.Fatalf("应自动登录一次，got %d", loginHits)
+	}
+}
+
+func TestAppReadTemporaryURLAccountSessionCodeLoginRequiresCode(t *testing.T) {
+	setupMediaBucket(t, "media-app-account-code")
+	setupAccountPoolBucket(t, "media-app-account-code-account")
+	if err := saveAccountConns([]AccountConn{{
+		BaseURL: "https://account.example.com", Email: "code@example.com", CodeLogin: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	setActiveAccountEmail("code@example.com")
+	SetUserSession("", "")
+	const conv = "account-code-conv"
+	rememberAccountConv(conv)
+
+	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !strings.Contains(err.Error(), "重新获取验证码") {
+		t.Fatalf("验证码账号应提示重新获取验证码，got %v", err)
+	}
+}
+
 func TestAccountReadTemporaryURL(t *testing.T) {
 	setupMediaBucket(t, "media-read")
 	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")

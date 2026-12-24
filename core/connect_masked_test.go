@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -146,6 +147,109 @@ func TestConnectTestAccountProbesTargetURL(t *testing.T) {
 	after := sessionSnapshot()
 	if after.Email != before.Email || after.Token != before.Token || after.Client != before.Client {
 		t.Fatalf("测试不得改变全局会话: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestConnectTestAccountRejectsStoredTokenOnDifferentBaseWithoutPassword(t *testing.T) {
+	setupAccountPoolBucket(t, "acct-test-other-base")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	var hits int
+	srvS2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte(`{"data":{"email":"same@example.com"}}`))
+	}))
+	defer srvS2.Close()
+	if err := saveAccountConns([]AccountConn{{
+		BaseURL: "https://s1.example.com", Email: "same@example.com", Secret: "old-secret",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	SetUserSession("same@example.com", "tok-stored")
+	saveUserToken("same@example.com", "tok-stored")
+	before := sessionSnapshot()
+	c, rec := newFormContext(http.MethodPost, "/jiying/api/connect/test-account", map[string]string{
+		"email": "same@example.com", "base_url": srvS2.URL,
+	})
+	connectTestAccount(c)
+	if hits != 0 {
+		t.Fatalf("更换地址且未填密码时不得访问目标服务，hits=%d", hits)
+	}
+	if !strings.Contains(rec.Body.String(), "测试其他地址时请填写密码") {
+		t.Fatalf("应要求填写密码，body=%s", rec.Body.String())
+	}
+	after := sessionSnapshot()
+	if after.Email != before.Email || after.Token != before.Token || after.BaseURL != before.BaseURL {
+		t.Fatalf("测试失败不得改变全局会话: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestConnectTestAccountNewBaseNeverSendsStoredCredentials(t *testing.T) {
+	setupAccountPoolBucket(t, "acct-test-new-base-creds")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	var loginAuth, loginPassword, meAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/client/auth/login":
+			loginAuth = r.Header.Get("Authorization")
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			loginPassword = body["password"]
+			_, _ = w.Write([]byte(`{"data":{"mobile_session":"tok-new-base"}}`))
+		case "/api/client/me":
+			meAuth = r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(`{"data":{"email":"same@example.com"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	if err := saveAccountConns([]AccountConn{{
+		BaseURL: "https://s1.example.com", Email: "same@example.com", Secret: "old-secret",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	SetUserSession("same@example.com", "tok-stored")
+	saveUserToken("same@example.com", "tok-stored")
+	c, rec := newFormContext(http.MethodPost, "/jiying/api/connect/test-account", map[string]string{
+		"email": "same@example.com", "base_url": srv.URL, "password": "form-secret",
+	})
+	connectTestAccount(c)
+	if !strings.Contains(rec.Body.String(), `"tested":true`) {
+		t.Fatalf("显式密码测试应成功，body=%s", rec.Body.String())
+	}
+	if loginAuth != "" || meAuth != "Bearer tok-new-base" || loginPassword != "form-secret" {
+		t.Fatalf("新地址只可用表单凭据做临时登录: loginAuth=%q loginPassword=%q meAuth=%q", loginAuth, loginPassword, meAuth)
+	}
+	if strings.Contains(loginPassword, "old-secret") || meAuth == "Bearer tok-stored" {
+		t.Fatal("新地址测试不得外发已存密码或 token")
+	}
+}
+
+func TestConnectTestAccountCodeLoginOnDifferentBaseRequiresNewCode(t *testing.T) {
+	setupAccountPoolBucket(t, "acct-test-code-other-base")
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte(`{"data":{"email":"code@example.com"}}`))
+	}))
+	defer srv.Close()
+	if err := saveAccountConns([]AccountConn{{
+		BaseURL: "https://s1.example.com", Email: "code@example.com", CodeLogin: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	SetUserSession("code@example.com", "tok-code")
+	saveUserToken("code@example.com", "tok-code")
+	c, rec := newFormContext(http.MethodPost, "/jiying/api/connect/test-account", map[string]string{
+		"email": "code@example.com", "base_url": srv.URL,
+	})
+	connectTestAccount(c)
+	if hits != 0 {
+		t.Fatalf("验证码账号更换地址且未填密码时不得发起请求，hits=%d", hits)
+	}
+	if !strings.Contains(rec.Body.String(), "重新获取验证码") {
+		t.Fatalf("应提示重新获取验证码，body=%s", rec.Body.String())
 	}
 }
 

@@ -170,9 +170,6 @@ func accountReadTemporaryURL(ctx context.Context, fileID string) (string, error)
 // 会话归属决定身份；不提供跨身份回退，未知归属失败关闭。
 func appReadTemporaryURL(ctx context.Context, convID, msgID, fileID string) (string, error) {
 	if convID != "" && IsAccountConversation(convID) {
-		if !userLoggedIn() {
-			return "", errAccountNotLoggedIn
-		}
 		return accountReadTemporaryURL(ctx, fileID)
 	}
 	appID, _, _, known := ConvAppOwner(convID)

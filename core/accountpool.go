@@ -310,6 +310,9 @@ func RemoveAccountConn(email string) error {
 // RemoveAccountConnAndSession 删除账号配置并清理其会话、落盘令牌与资料。
 func RemoveAccountConnAndSession(email string) error {
 	email = strings.TrimSpace(email)
+	if account, ok := FindAccountConn(email); ok {
+		email = account.Email
+	}
 	if err := RemoveAccountConn(email); err != nil {
 		return err
 	}

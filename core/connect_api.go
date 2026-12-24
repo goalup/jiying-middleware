@@ -307,25 +307,51 @@ func connectAccount(c *gin.Context) {
 
 func connectTestAccount(c *gin.Context) {
 	email := strings.TrimSpace(c.PostForm("email"))
-	base := strings.TrimRight(strings.TrimSpace(c.PostForm("base_url")), "/")
+	submittedBase := strings.TrimRight(strings.TrimSpace(c.PostForm("base_url")), "/")
+	submittedPassword := c.PostForm("password")
+	explicitPassword := submittedPassword != "" && submittedPassword != "****"
 	cfg := UserLogin{}
-	if stored, ok := FindAccountConn(email); ok {
-		cfg = accountUserLogin(stored)
+	stored, hasStored := FindAccountConn(email)
+	sameTarget := false
+	if hasStored {
+		sameTarget = maskedSentinel(submittedBase) || endpointsEqual(submittedBase, stored.BaseURL)
+		if sameTarget {
+			cfg = accountUserLogin(stored)
+			if !maskedSentinel(submittedBase) {
+				cfg.BaseURL = submittedBase
+			}
+		} else {
+			cfg = UserLogin{BaseURL: submittedBase, Email: stored.Email, CodeLogin: stored.CodeLogin}
+		}
 	} else {
-		cfg.Email = email
+		cfg = UserLogin{BaseURL: submittedBase, Email: email}
 	}
-	if base != "" && !maskedSentinel(base) {
-		cfg.BaseURL = base
+	reuseStored := hasStored && sameTarget
+	if explicitPassword && !cfg.CodeLogin {
+		cfg.Password = submittedPassword
 	}
 	token := ""
-	if saved, _, ok := loadUserToken(cfg.Email); ok {
-		token = saved
-	} else if snapshot := sessionSnapshot(); snapshot.Token != "" && accountEmailEqual(snapshot.Email, cfg.Email) {
-		token = snapshot.Token
+	if reuseStored {
+		if saved, _, ok := loadUserToken(stored.Email); ok {
+			token = saved
+		} else if snapshot := sessionSnapshot(); snapshot.Token != "" && accountEmailEqual(snapshot.Email, stored.Email) {
+			token = snapshot.Token
+		}
 	}
+	// 验证码账号在任何地址测试前都必须重新获取验证码；显式密码只适用于密码账号。
 	if token == "" && cfg.CodeLogin {
 		jiyingErr(c, errAccountNeedsCode.Error())
 		return
+	}
+	if token == "" {
+		if strings.TrimSpace(cfg.Password) == "" || cfg.Password == "****" {
+			if hasStored && !sameTarget {
+				jiyingErr(c, "测试其他地址时请填写密码")
+			} else {
+				jiyingErr(c, "账号尚未保存密码，请填写完整密码")
+			}
+			return
+		}
 	}
 	if err := validateOutboundURL(cfg.BaseURL, false); err != nil {
 		jiyingErr(c, "服务地址不可用: "+err.Error())

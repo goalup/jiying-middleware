@@ -66,6 +66,7 @@ func connectionsAccountSelect(c *gin.Context) {
 	if token, _, ok := loadUserToken(account.Email); ok {
 		setActiveAccountEmail(account.Email)
 		setSessionSnapshot(accountSessionFor(accountUserLogin(account), token))
+		setAccountHealth("unknown", "", "", "账号已切换，待检查")
 	} else if !accountChannelEnabled() {
 		// 停用账号通道时允许切换展示账号，但不能在这里发起登录。
 		jiyingErr(c, errAccountChannelDisabled.Error())

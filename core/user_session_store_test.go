@@ -234,3 +234,56 @@ func TestRemoveAccountClearsSessionTokenAndProfile(t *testing.T) {
 		t.Fatalf("删除账号重启后不应恢复旧 token: %s", fmt.Sprint(sessionSnapshot().Email))
 	}
 }
+
+func TestConnectionsAccountSelectResetsHealthWhenSwitchingToStoredToken(t *testing.T) {
+	setupAccountPoolBucket(t, "session-select-health")
+	if err := saveAccountConns([]AccountConn{
+		{BaseURL: "https://a.example.com", Email: "a@example.com", Secret: "pa"},
+		{BaseURL: "https://b.example.com", Email: "b@example.com", Secret: "pb"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setActiveAccountEmail("a@example.com")
+	SetUserSession("a@example.com", "tok-a")
+	saveUserToken("a@example.com", "tok-a")
+	saveUserToken("b@example.com", "tok-b")
+	setAccountHealth("expired", "", "", "旧账号会话已失效")
+
+	c, rec := newFormContext(http.MethodPost, "/jiying/api/connections/account/select", map[string]string{"email": "b@example.com"})
+	connectionsAccountSelect(c)
+	if !strings.Contains(rec.Body.String(), `"code":200`) {
+		t.Fatalf("切换账号失败: %s", rec.Body.String())
+	}
+	if snapshot := sessionSnapshot(); snapshot.Email != "b@example.com" || snapshot.Token != "tok-b" || !userLoggedIn() {
+		t.Fatalf("未切换到 B 的落盘 token: %+v", snapshot)
+	}
+	health := accountHealthSnapshot()
+	if health.Status != "unknown" || health.Message != "账号已切换，待检查" {
+		t.Fatalf("切换账号后健康状态未重置为 unknown: %+v", health)
+	}
+}
+
+func TestRemoveAccountConnAndSessionNormalizesEmail(t *testing.T) {
+	setupAccountPoolBucket(t, "session-delete-case")
+	if err := saveAccountConns([]AccountConn{
+		{BaseURL: "https://a.example.com", Email: "a@example.com", Secret: "pa"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setActiveAccountEmail("a@example.com")
+	SetUserSession("a@example.com", "tok-a")
+	saveUserToken("a@example.com", "tok-a")
+
+	if err := RemoveAccountConnAndSession("A@EXAMPLE.COM"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := loadUserToken("a@example.com"); ok {
+		t.Fatal("大小写不同的邮箱删除后 token 仍残留")
+	}
+	if len(AccountPoolSnapshot()) != 0 {
+		t.Fatalf("账号未删除: %+v", AccountPoolSnapshot())
+	}
+	if snapshot := sessionSnapshot(); snapshot.Token != "" || snapshot.Email != "" || snapshot.Client != nil {
+		t.Fatalf("删除后会话未清空: %+v", snapshot)
+	}
+}

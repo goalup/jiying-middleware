@@ -2057,6 +2057,10 @@
             send.textContent = "发送验证码";
             toast(r.msg || "发送失败", "err");
           }
+        }).catch(function () {
+          send.disabled = false;
+          send.textContent = "发送验证码";
+          toast("发送失败，请检查网络后重试", "err");
         });
       });
     }
@@ -2161,9 +2165,8 @@
         + avatarHTML(a.avatar_url, nm, "conn-avatar")
         + '<div class="conn-acct-main"><b title="' + esc(nm) + '">' + esc(nm) + '</b><small title="' + esc(a.email) + '">' + esc(a.email) + "</small></div>"
         + '<span class="badge ' + (a.logged_in ? "badge-ok" : "badge-off") + '">' + (a.logged_in ? "已登录" : "未登录") + "</span>"
-        + (active || !editable ? (active ? '<span class="badge badge-info">当前</span>' : "")
-          : '<button type="button" class="btn btn-ghost btn-sm" data-acct-switch="' + esc(a.email) + '">切换</button>'
-          + (enabled === false ? "" : '<button type="button" class="btn btn-outline-danger btn-sm" data-acct-del="' + esc(a.email) + '">移除</button>'))
+        + (active ? '<span class="badge badge-info">当前</span>' : (editable ? '<button type="button" class="btn btn-ghost btn-sm" data-acct-switch="' + esc(a.email) + '">切换</button>' : ""))
+        + (editable && enabled !== false ? '<button type="button" class="btn btn-outline-danger btn-sm" data-acct-del="' + esc(a.email) + '">移除</button>' : "")
         + "</div>";
     }).join("") + "</div>";
   }
@@ -2186,6 +2189,7 @@
         if (r.code === 200) {
           toast("已移除账号", "ok");
           loadConnectStatus(function (st) { renderConnStatus(st); });
+          if (state.view === "pool") loadPool();
         } else toast(r.msg || "移除失败", "err");
       });
     });
@@ -4463,6 +4467,7 @@
     box.innerHTML = accounts.map(function (a) {
       var status = a.logged_in ? '<span class="badge badge-ok">已登录</span>' : (a.active ? '<span class="badge badge-warn">待登录</span>' : '<span class="badge badge-off">未选中</span>');
       var action = a.active ? "" : '<button class="btn btn-ghost btn-sm" onclick="Relay.selectAccount(' + jsArg(a.email) + ')">切换</button>';
+      if (roleAllowed("ops")) action += '<button class="btn btn-outline-danger btn-sm" onclick="Relay.removeAccount(' + jsArg(a.email) + ')">移除</button>';
       return '<div class="list-item"><div class="grow"><div class="name">' + esc(a.email) + (a.active ? ' <span class="badge badge-ok">当前</span>' : "") + '</div><div class="desc">' + esc(a.base_url || "") + " · " + status + '</div></div><div class="actions">' + action + '</div></div>';
     }).join("");
   }
@@ -5569,6 +5574,7 @@
     delTask: delTask,
     renderConnStatus: renderConnStatus,
     selectAccount: selectAccount,
+    removeAccount: removeAccount,
     showAppMatrix: showAppMatrix,
     renderDingTalk: renderDingTalk,
     removeMaster: removeMaster,

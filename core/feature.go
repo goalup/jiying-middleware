@@ -447,10 +447,7 @@ func executeFeatureForApp(ctx context.Context, name, args, userID, chatID, appID
 		if !cronTaskAllows(label, userID) {
 			return "", fmt.Errorf("无权限")
 		}
-		if args != "" && chatID != "" {
-			dispatchChatCommand(chatID, args, userID)
-		}
-		return "定时已触发 " + label, nil
+		return "", fmt.Errorf("定时任务请通过调度器或手动运行接口执行: %s", label)
 	}
 	f, ok := GetFeature(name)
 	if !ok {

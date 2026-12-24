@@ -94,13 +94,13 @@ func TestExecuteFeatureCronRequiresOwner(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("创建定时任务失败")
 	}
-	if _, err := executeFeature(context.Background(), "cron:巡检", "", "ops1", ""); err != nil {
-		t.Fatalf("归属用户应能触发: %v", err)
+	if _, err := executeFeature(context.Background(), "cron:巡检", "", "ops1", ""); err == nil {
+		t.Fatal("cron: 兼容分支不应再静默成功")
 	}
 	if _, err := executeFeature(context.Background(), "cron:不存在", "", "ops1", ""); err == nil {
 		t.Fatal("不存在的定时任务不应被触发")
 	}
-	if _, err := executeFeature(context.Background(), "cron:巡检", "", "system", ""); err != nil {
-		t.Fatalf("系统身份应能触发: %v", err)
+	if _, err := executeFeature(context.Background(), "cron:巡检", "", "system", ""); err == nil {
+		t.Fatal("cron: 兼容分支不应再静默成功")
 	}
 }

@@ -734,26 +734,6 @@ func failTasksForConversation(convID string) {
 	}
 }
 
-func enqueueCron(cmd *CronCmd) {
-	if cmd == nil {
-		return
-	}
-	chat := ""
-	if len(cmd.GroupManager) > 0 {
-		chat = cmd.GroupManager[0]
-	}
-	_, err := EnqueueTask(Task{
-		Feature:        "cron:" + cmd.Name,
-		Args:           cmd.Command,
-		ConversationID: chat,
-		AppID:          cmd.AppID,
-		UserID:         cronIdentity(cmd),
-	})
-	if err != nil {
-		GetMyLog().Warn("定时入队失败 %s", cmd.Name)
-	}
-}
-
 func bindChoice(choiceMessageID string, task *Task) {
 	if choiceMessageID == "" || task == nil || task.ID == "" {
 		return

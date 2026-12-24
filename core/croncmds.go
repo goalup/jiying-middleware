@@ -51,11 +51,12 @@ type CronCmd struct {
 
 type cronCmdContainer struct {
 	sync.RWMutex
-	Bucket    *a_boltdb.Store
-	MaxId     *utils.IDGenerator
-	Position  *utils.PositionGenerator
-	Pts       []*CronCmd
-	cronSched *cron.Cron
+	Bucket      *a_boltdb.Store
+	MaxId       *utils.IDGenerator
+	Position    *utils.PositionGenerator
+	Pts         []*CronCmd
+	cronSched   *cron.Cron
+	cronRunning sync.Map
 }
 
 var ccs = &cronCmdContainer{}
@@ -85,9 +86,11 @@ func initCronCmds() {
 	}
 	ccs.afterLoad()
 	if cronSchedulerEnabled() {
-		ccs.each(func(c *CronCmd) {
-			ccs.schedule(c)
-		})
+		ccs.Lock()
+		for _, c := range ccs.Pts {
+			ccs.scheduleLocked(c)
+		}
+		ccs.Unlock()
 	}
 	registerSysCommand("定时任务管理", "cron_manage", 5, func() {
 		ccs.reportAll()
@@ -124,7 +127,7 @@ func (c *cronCmdContainer) add(cmd *CronCmd) string {
 	c.Pts = append(c.Pts, cmd)
 	c.save(cmd)
 	if c.cronSched != nil {
-		c.schedule(cmd)
+		c.scheduleLocked(cmd)
 	}
 	return cmd.ID
 }
@@ -136,7 +139,15 @@ func (c *cronCmdContainer) save(cmd *CronCmd) {
 	c.Bucket.Set(cmd.ID, cmd)
 }
 
+// schedule 挂载定时任务并记录调度 ID。
 func (c *cronCmdContainer) schedule(cmd *CronCmd) {
+	c.Lock()
+	defer c.Unlock()
+	c.scheduleLocked(cmd)
+}
+
+// scheduleLocked 挂载定时任务；调用方必须持有 ccs 写锁。
+func (c *cronCmdContainer) scheduleLocked(cmd *CronCmd) {
 	if cmd == nil || !cmd.Status || cmd.Cron == "" || !cronSchedulerEnabled() {
 		return
 	}
@@ -148,9 +159,7 @@ func (c *cronCmdContainer) schedule(cmd *CronCmd) {
 		GetMyLog().Warn("定时任务 %s 表达式无效: %s", cmd.Name, spec)
 		return
 	}
-	eid, err := c.cronSched.AddFunc(spec, func() {
-		enqueueCron(cmd)
-	})
+	eid, err := c.cronSched.AddFunc(spec, func() { triggerCronCmd(cmd) })
 	if err != nil {
 		GetMyLog().Warn("定时任务 %s 挂载失败: %v", cmd.Name, err)
 		return
@@ -167,7 +176,7 @@ func (c *cronCmdContainer) rescheduleLocked(cmd *CronCmd) {
 		c.cronSched.Remove(cmd.CronEntityId)
 		cmd.CronEntityId = 0
 	}
-	c.schedule(cmd)
+	c.scheduleLocked(cmd)
 }
 
 func (c *cronCmdContainer) cleanOnceTasks() {
@@ -258,15 +267,24 @@ func (c *cronCmdContainer) reportAll() {
 }
 
 func runCronCmd(cmd *CronCmd) {
-	if cmd == nil {
+	if !acquireCronRun(cmd) {
 		return
 	}
+	defer releaseCronRun(cmd)
+	runCronCmdUnlocked(cmd)
+}
+
+func runCronCmdUnlocked(cmd *CronCmd) {
 	// 读取快照后立即释放锁，执行期间不阻塞定时任务管理操作。
 	ccs.RLock()
 	owner := strings.TrimSpace(cmd.Owner)
 	execUser := cronIdentity(cmd)
 	name, command := cmd.Name, cmd.Command
 	isOnce := cmd.IsOnce
+	chat := ""
+	if len(cmd.GroupManager) > 0 {
+		chat = strings.TrimSpace(cmd.GroupManager[0])
+	}
 	execID := beginExecution(executionKindCron, name, command, owner)
 	ccs.RUnlock()
 	status, detail, errText := executionSuccess, "", ""
@@ -274,8 +292,9 @@ func runCronCmd(cmd *CronCmd) {
 		if r := recover(); r != nil {
 			status = executionFailed
 			errText = fmt.Sprintf("执行异常: %v", r)
-			GetMyLog().Warn("定时任务 %s 执行异常: %v", cmd.ID, r)
+			GetMyLog().Warn("定时任务 %s 执行异常: %v", name, r)
 		}
+		paused := false
 		ccs.Lock()
 		cmd.LastRun = time.Now().Format("2006-01-02 15:04:05")
 		cmd.RunCount++
@@ -291,33 +310,101 @@ func runCronCmd(cmd *CronCmd) {
 			if cmd.FailCount >= 3 {
 				cmd.Status = false
 				cmd.LastError = "连续失败 3 次，已暂停: " + cmd.LastError
+				paused = true
 			}
+		}
+		if paused && cmd.CronEntityId > 0 {
+			if ccs.cronSched != nil {
+				ccs.cronSched.Remove(cmd.CronEntityId)
+			}
+			cmd.CronEntityId = 0
 		}
 		ccs.save(cmd)
 		ccs.Unlock()
 		finishExecution(execID, status, detail, errText)
 		if status != executionSuccess {
-			GetMyLog().Warn("定时任务 %s 执行失败: %s", cmd.Name, errText)
+			GetMyLog().Warn("定时任务 %s 执行失败: %s", name, errText)
+		}
+		if isOnce {
+			ccs.cleanOnceTasks()
 		}
 	}()
 	ccs.Lock()
 	cmd.LastRunningTime = time.Now().Format("2006-01-02 15:04:05")
 	ccs.Unlock()
-	if isOnce {
-		defer ccs.cleanOnceTasks()
-	}
 	if strings.TrimSpace(command) == "" {
 		status = executionSkipped
+		errText = "定时命令为空"
 		return
 	}
 	GetMyLog().Info("定时任务 %s 执行: %s", name, command)
-	out, err := dispatchLocalCommandFor(command, execUser)
+	var out string
+	var err error
+	_, structured, _ := parseCronFeatureCommand(command)
+	if chat != "" && !structured {
+		out = dispatchChatCommand(chat, command, execUser)
+	} else {
+		out, err = dispatchLocalCommandFor(command, execUser)
+	}
 	detail = out
 	if err != nil {
 		status = executionFailed
 		errText = err.Error()
 		return
 	}
+}
+
+func triggerCronCmd(cmd *CronCmd) {
+	if cmd == nil || !cronSchedulerEnabled() {
+		return
+	}
+	ccs.RLock()
+	enabled := cmd.Status
+	ccs.RUnlock()
+	if !enabled {
+		return
+	}
+	startCronCmd(cmd)
+}
+
+// startCronCmd 异步执行定时任务；同一任务正在执行时跳过并返回 false。
+func startCronCmd(cmd *CronCmd) bool {
+	if !acquireCronRun(cmd) {
+		return false
+	}
+	go func() {
+		defer releaseCronRun(cmd)
+		runCronCmdUnlocked(cmd)
+	}()
+	return true
+}
+
+func acquireCronRun(cmd *CronCmd) bool {
+	if cmd == nil {
+		return false
+	}
+	key := cronRunKey(cmd)
+	if _, busy := ccs.cronRunning.LoadOrStore(key, struct{}{}); busy {
+		GetMyLog().Warn("定时任务 %s 正在执行，跳过本次触发", cmd.Name)
+		return false
+	}
+	return true
+}
+
+func releaseCronRun(cmd *CronCmd) {
+	if cmd != nil {
+		ccs.cronRunning.Delete(cronRunKey(cmd))
+	}
+}
+
+func cronRunKey(cmd *CronCmd) string {
+	if cmd == nil {
+		return ""
+	}
+	if id := strings.TrimSpace(cmd.ID); id != "" {
+		return id
+	}
+	return fmt.Sprintf("ptr:%p", cmd)
 }
 
 func addCronCmd(label, cronSpec, command string) {
@@ -435,8 +522,7 @@ func cronTaskAllows(label, userID string) bool {
 
 func RunCronCmdsByIds(ids []string, actor, role string) int {
 	ccs.RLock()
-	defer ccs.RUnlock()
-	ran := 0
+	selected := make([]*CronCmd, 0, len(ids))
 	for _, id := range ids {
 		for _, p := range ccs.Pts {
 			if p == nil || p.ID != id {
@@ -445,9 +531,15 @@ func RunCronCmdsByIds(ids []string, actor, role string) int {
 			if !cronManageable(p, actor, role) {
 				break
 			}
-			go runCronCmd(p)
-			ran++
+			selected = append(selected, p)
 			break
+		}
+	}
+	ccs.RUnlock()
+	ran := 0
+	for _, p := range selected {
+		if startCronCmd(p) {
+			ran++
 		}
 	}
 	return ran
@@ -581,20 +673,12 @@ func SetCronCmdStatus(id string, on bool, actor, role string) bool {
 		}
 		p.Status = on
 		p.UpdateOn = time.Now().Format("2006-01-02 15:04:05")
-		if ccs.cronSched != nil && cronSchedulerEnabled() {
+		if ccs.cronSched != nil {
 			if p.CronEntityId > 0 {
 				ccs.cronSched.Remove(p.CronEntityId)
 				p.CronEntityId = 0
 			}
-			if on && p.Cron != "" {
-				cmd := p
-				eid, err := ccs.cronSched.AddFunc(p.Cron, func() {
-					enqueueCron(cmd)
-				})
-				if err == nil {
-					p.CronEntityId = eid
-				}
-			}
+			ccs.scheduleLocked(p)
 		}
 		ccs.save(p)
 		return true

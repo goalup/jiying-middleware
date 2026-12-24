@@ -442,3 +442,13 @@
 - 构建与版本：`main.go` 新增 `-version` 及可注入的 `version` / `commit` / `buildTime`；新增根目录 `Makefile`，提供 `build`、`test`、`race`、`vet`、`fmt-check`、`clean` 与 `version`，构建保留 Go module buildinfo。
 - 密钥扫描：新增 `.gitleaks.toml` 与 CI 独立 `secret-scan` job，固定使用 gitleaks v8.18.4，同时扫描完整历史与当前工作树；allowlist 仅匹配文档中的约定占位符。
 - 公开仓库约束：忽略环境文件、私钥、运行数据与备份文件；新增 PR 模板，并在 `CONTRIBUTING.md` 明确公开仓库数据边界、占位符与误提交处置流程。
+
+### 个人账号 AI 自动回复（Wave 4）
+
+- 后台轮询：个人账号通过 HTTP 轮询 `/api/client/conversations` 与消息接口，轮询器单例启动、single-flight 防重入，首轮只初始化会话水位，不回放历史消息。后台 tick 与手动检查共用同一轮互斥状态。
+- 配置与持久化：`relay_account_ai_config` 保存默认关闭的 `enabled/mode/whitelist/allow_app_conversations/prompt/daily_limit_per_conversation/burst_limit_per_minute`；`relay_account_ai_state` 按邮箱隔离保存水位、日期/分钟计数和最近回复信息。状态不含消息正文、token 或服务地址。
+- 触发护栏：默认白名单模式；群聊必须带精确 `{(@user/<selfUserID>)}` 标记；内置助手、撤回、空文本、非文本消息、系统/机器人发送者与自己的消息全部跳过；应用会话必须白名单且开启 `allow_app_conversations`，并带冷却与 `reply_to_message_id` 防回环。
+- Agent 与发送：账号自动回复读取账号接口历史构建上下文，发送者 ID 始终使用触发消息的实际发送者；模型与工具循环保持原有应用授权；回复以账号快照通过 `SendMessageAsUser` 发送，Markdown 失败回退纯文本，失败不发送错误提示并推进水位。
+- API 与文档：新增 `GET/POST /jiying/api/account-ai/config`、`GET /jiying/api/account-ai/conversations` 与 `POST /jiying/api/account-ai/poll`，分别要求 readonly/master/readonly/ops；`/jiying/ai.txt`、`/jiying/openapi.json` 与接入页控制台已同步。
+
+完整设计与边界见 `docs/account-ai-auto-reply.md`。

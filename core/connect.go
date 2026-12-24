@@ -105,6 +105,7 @@ func initAppChannelFromConfig() {
 		restoreUserSessionFromStore()
 		GetMyLog().Info("个人账号通道已按实例配置停用")
 	}
+	StartAccountAIPoller()
 }
 
 var connMu sync.Mutex

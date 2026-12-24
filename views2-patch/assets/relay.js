@@ -1928,6 +1928,230 @@
   /* ---------- 接入系统 ---------- */
   var CONN_TAB = "app";
   var codeSendTimer = null;
+  var accountAIState = { loaded: false, config: null, status: null, conversations: [], query: "", error: "" };
+  function accountAIText(key) {
+    var dict = {
+      "title": { zh: "个人账号 AI 自动回复", en: "Personal account AI auto-reply" },
+      "hint": { zh: "默认关闭 · 以本人账号名义发送", en: "Off by default · replies as the account owner" },
+      "notice": { zh: "仅主控可修改。开启后，白名单会话中的新消息会发给已配置的模型，并由账号主人身份自动回复；请先确认模型、工具授权与回复范围。", en: "Only owners can edit. When enabled, new messages in selected conversations are sent to the configured model and answered as the account owner." },
+      "disabled": { zh: "自动回复已关闭", en: "Auto-reply is off" },
+      "enabled": { zh: "自动回复已开启", en: "Auto-reply is on" },
+      "running": { zh: "轮询运行中", en: "Polling" },
+      "waiting": { zh: "等待登录", en: "Waiting for sign-in" },
+      "channel_off": { zh: "当前实例已停用账号通道", en: "Account channel is disabled on this instance" },
+      "logged_out": { zh: "账号未登录", en: "Account signed out" },
+      "last_poll": { zh: "最近轮询", en: "Last poll" },
+      "last_reply": { zh: "最近成功回复", en: "Last reply" },
+      "today": { zh: "今日回复", en: "Replies today" },
+      "total": { zh: "累计回复", en: "Total replies" },
+      "error": { zh: "最近错误", en: "Last error" },
+      "scope": { zh: "回复范围", en: "Reply scope" },
+      "scope_whitelist": { zh: "仅白名单会话", en: "Selected conversations only" },
+      "scope_all": { zh: "全部私聊（群聊仅 @ 我）", en: "All direct chats (groups only when mentioned)" },
+      "app": { zh: "允许白名单中的应用会话自测（如与机器人应用对话，回复后冷却防互刷）", en: "Allow selected app conversations for testing (replies cool down to avoid bot loops)" },
+      "prompt": { zh: "补充提示", en: "Additional prompt" },
+      "prompt_ph": { zh: "可选：补充账号专用回复风格与边界，最多 4000 字", en: "Optional: tone and boundaries for this account, up to 4000 chars" },
+      "daily": { zh: "每会话每日上限", en: "Daily limit per conversation" },
+      "burst": { zh: "每会话每分钟上限", en: "Per-minute limit per conversation" },
+      "whitelist": { zh: "白名单会话", en: "Selected conversations" },
+      "search": { zh: "搜索会话、类型或 ID", en: "Search conversations, type or ID" },
+      "empty": { zh: "当前账号暂无可用会话，或尚未加载会话列表。", en: "No conversations are available for this account yet." },
+      "no_match": { zh: "没有匹配的白名单候选会话", en: "No matching conversations" },
+      "builtin": { zh: "内置助手不可用", en: "Built-in assistant unavailable" },
+      "save": { zh: "保存设置", en: "Save settings" },
+      "check": { zh: "立即检查一次", en: "Check now" },
+      "reload": { zh: "刷新", en: "Refresh" },
+      "saved": { zh: "自动回复设置已保存", en: "Auto-reply settings saved" },
+      "save_failed": { zh: "保存失败", en: "Save failed" },
+      "checked": { zh: "已完成一次检查", en: "Check completed" },
+      "check_failed": { zh: "检查失败", en: "Check failed" },
+      "readonly": { zh: "当前角色只能查看，只有主控可编辑。", en: "Read-only for your role. Only owners can edit." },
+      "unavailable": { zh: "会话列表不可用", en: "Conversations unavailable" },
+      "direct": { zh: "私聊", en: "Direct" },
+      "group": { zh: "群聊", en: "Group" },
+      "app_type": { zh: "应用", en: "App" },
+      "ineligible": { zh: "不可用", en: "unavailable" }
+    };
+    var item = dict[key] || { zh: key, en: key };
+    return LANG === "en" ? item.en : item.zh;
+  }
+
+  function accountAIPollSummary(r) {
+    if (!r) return "";
+    return "检查=" + Number(r.checked || 0) + "，命中=" + Number(r.matched || 0) + "，回复=" + Number(r.replied || 0) + "，跳过=" + Number(r.skipped || 0);
+  }
+
+  function accountAIStatusText(st) {
+    if (!st) return accountAIText("waiting");
+    if (!st.account_channel_enabled) return accountAIText("channel_off");
+    if (!st.logged_in) return accountAIText("logged_out");
+    if (!st.enabled) return accountAIText("disabled");
+    return st.running ? accountAIText("running") : accountAIText("waiting");
+  }
+
+  function accountAITypeLabel(type, builtin) {
+    if (builtin) return accountAIText("builtin");
+    if (type === "direct") return accountAIText("direct");
+    if (type === "group") return accountAIText("group");
+    if (type === "app") return accountAIText("app_type");
+    return String(type || "-");
+  }
+
+  function renderAccountAIPanel() {
+    var box = $("#accountAIBody");
+    if (!box) return;
+    if (!accountAIState.loaded && !accountAIState.error) {
+      box.innerHTML = '<div class="muted" style="font-size:12px">' + esc("加载自动回复设置…") + "</div>";
+      return;
+    }
+    var cfg = accountAIState.config || {};
+    var st = accountAIState.status || {};
+    var editable = roleAllowed("master");
+    var err = accountAIState.error || st.last_error || "";
+    var statusBadge = st.enabled ? '<span class="badge badge-ok">' + esc(accountAIText("enabled")) + "</span>" : '<span class="badge badge-off">' + esc(accountAIText("disabled")) + "</span>";
+    var h = '<div class="muted mb-8" style="font-size:12px">' + esc(accountAIText("notice")) + "</div>"
+      + '<div class="conn-state ' + (st.active ? "on" : "off") + '"><span class="dot ' + (st.active ? "on" : "off") + '"></span><div class="grow"><b>' + statusBadge + " " + esc(accountAIStatusText(st)) + '</b><div class="muted">' + esc(st.account_email || "-") + " · " + esc(accountAIText("last_poll")) + ": " + esc(st.last_poll_at || "-") + "</div></div></div>"
+      + '<div class="kv mt-12"><span class="k">' + esc(accountAIText("last_reply")) + '</span><span class="v">' + esc(st.last_reply_at || "-") + '</span></div>'
+      + '<div class="kv"><span class="k">' + esc(accountAIText("today")) + '</span><span class="v">' + esc(st.today_reply_count || 0) + '</span></div>'
+      + '<div class="kv"><span class="k">' + esc(accountAIText("total")) + '</span><span class="v">' + esc(st.total_replies || 0) + '</span></div>'
+      + (err ? '<div class="muted mt-8" style="font-size:12px;color:var(--err)">' + esc(accountAIText("error")) + ": " + esc(err) + "</div>" : "")
+      + (editable ? "" : '<div class="muted mt-8" style="font-size:12px">' + esc(accountAIText("readonly")) + "</div>")
+      + '<div class="mt-12"><label class="rl-switch"><input class="form-check-input" id="accountAIEnabled" type="checkbox"' + (cfg.enabled ? " checked" : "") + (editable ? "" : " disabled") + '> <span>' + esc(accountAIText("enabled")) + "</span></label></div>"
+      + '<div class="field mt-12"><label>' + esc(accountAIText("scope")) + '</label><select class="select" id="accountAIMode"' + (editable ? "" : " disabled") + '>'
+      + '<option value="whitelist"' + (cfg.mode !== "all_direct" ? " selected" : "") + ">" + esc(accountAIText("scope_whitelist")) + "</option>"
+      + '<option value="all_direct"' + (cfg.mode === "all_direct" ? " selected" : "") + ">" + esc(accountAIText("scope_all")) + "</option></select></div>"
+      + '<div class="mt-8"><label class="rl-switch"><input class="form-check-input" id="accountAIApp" type="checkbox"' + (cfg.allow_app_conversations ? " checked" : "") + (editable ? "" : " disabled") + '> <span>' + esc(accountAIText("app")) + "</span></label></div>"
+      + '<div class="field mt-12"><label>' + esc(accountAIText("prompt")) + '</label><textarea class="input" id="accountAIPrompt" rows="3" maxlength="4000" placeholder="' + esc(accountAIText("prompt_ph")) + '"' + (editable ? "" : " disabled") + ">" + esc(cfg.prompt || "") + "</textarea></div>"
+      + '<div class="input-row mt-12"><div class="field" style="flex:1"><label>' + esc(accountAIText("daily")) + '</label><input class="input" id="accountAIDaily" type="number" min="1" max="200" value="' + esc(cfg.daily_limit_per_conversation || 40) + '"' + (editable ? "" : " disabled") + '></div>'
+      + '<div class="field" style="flex:1"><label>' + esc(accountAIText("burst")) + '</label><input class="input" id="accountAIBurst" type="number" min="1" max="60" value="' + esc(cfg.burst_limit_per_minute || 12) + '"' + (editable ? "" : " disabled") + "></div></div>"
+      + '<div class="panel-head mt-12" style="padding-left:0;padding-right:0"><h3>' + esc(accountAIText("whitelist")) + '</h3><input class="input" id="accountAISearch" type="search" placeholder="' + esc(accountAIText("search")) + '" value="' + esc(accountAIState.query) + '" style="max-width:230px"></div>'
+      + '<div id="accountAIConvs" class="mt-8"></div>'
+      + '<div class="input-row mt-12"><button class="btn btn-primary" id="accountAISave"' + (editable ? "" : " disabled") + ">" + esc(accountAIText("save")) + '</button><button class="btn btn-ghost" id="accountAICheck">' + esc(accountAIText("check")) + '</button><button class="btn btn-ghost" id="accountAIReload">' + esc(accountAIText("reload")) + "</button></div>";
+    box.innerHTML = h;
+    renderAccountAIConversations();
+    bindAccountAIPanel();
+  }
+
+  function renderAccountAIConversations() {
+    var box = $("#accountAIConvs");
+    if (!box) return;
+    var selected = {};
+    (((accountAIState.config || {}).whitelist) || []).forEach(function (id) { selected[id] = true; });
+    var query = String(accountAIState.query || "").trim().toLowerCase();
+    var items = (accountAIState.conversations || []).filter(function (item) {
+      if (item.is_builtin_assistant) return false;
+      if (!query) return true;
+      return String(item.name || "").toLowerCase().indexOf(query) >= 0 || String(item.id || "").toLowerCase().indexOf(query) >= 0 || String(item.type || "").toLowerCase().indexOf(query) >= 0;
+    });
+    if (!accountAIState.conversations || !accountAIState.conversations.length) {
+      box.innerHTML = '<div class="muted" style="font-size:12px">' + esc(accountAIState.error || accountAIText("empty")) + "</div>";
+      return;
+    }
+    if (!items.length) {
+      box.innerHTML = '<div class="muted" style="font-size:12px">' + esc(accountAIText("no_match")) + "</div>";
+      return;
+    }
+    box.innerHTML = items.map(function (item) {
+      var id = String(item.id || "");
+      var checked = !!selected[id];
+      return '<label class="account-ai-conv" style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)">'
+        + '<input type="checkbox" data-account-ai-conv="' + esc(id) + '"' + (checked ? " checked" : "") + ' style="margin-top:3px">'
+        + '<span style="min-width:0;flex:1"><b style="display:block;font-size:12px">' + esc(item.name || item.id || "未命名会话") + '</b><span class="muted" style="font-size:11px">'
+        + esc(accountAITypeLabel(item.type, false)) + " · " + esc(item.member_count || 0) + " 人 · " + esc(item.last_active_at || item.last_message_at || "-")
+        + (item.eligible ? "" : " · " + esc(item.note || accountAIText("ineligible"))) + "</span></span></label>";
+    }).join("");
+  }
+
+  function loadAccountAISettings(cb) {
+    api("/jiying/api/account-ai/config").then(function (r) {
+      if (r.code !== 200) {
+        accountAIState.loaded = true;
+        accountAIState.error = r.msg || accountAIText("unavailable");
+        renderAccountAIPanel();
+        if (cb) cb();
+        return;
+      }
+      accountAIState.config = (r.data && r.data.config) || {};
+      accountAIState.status = (r.data && r.data.status) || {};
+      api("/jiying/api/account-ai/conversations").then(function (cr) {
+        accountAIState.loaded = true;
+        accountAIState.conversations = cr.code === 200 && cr.data && cr.data.conversations ? cr.data.conversations : [];
+        accountAIState.error = cr.code === 200 ? "" : (cr.msg || accountAIText("unavailable"));
+        renderAccountAIPanel();
+        if (cb) cb();
+      }).catch(function () {
+        accountAIState.loaded = true;
+        accountAIState.error = accountAIText("unavailable");
+        renderAccountAIPanel();
+        if (cb) cb();
+      });
+    }).catch(function () {
+      accountAIState.loaded = true;
+      accountAIState.error = accountAIText("unavailable");
+      renderAccountAIPanel();
+      if (cb) cb();
+    });
+  }
+
+  function bindAccountAIPanel() {
+    var search = $("#accountAISearch");
+    if (search) {
+      search.addEventListener("input", function () {
+        accountAIState.query = search.value || "";
+        renderAccountAIConversations();
+      });
+    }
+    var reload = $("#accountAIReload");
+    if (reload) reload.addEventListener("click", function () { loadAccountAISettings(); });
+    var save = $("#accountAISave");
+    if (save) {
+      save.addEventListener("click", function () {
+        if (!roleAllowed("master")) { toast(accountAIText("readonly"), "err"); return; }
+        var ids = [];
+        $$("#accountAIConvs [data-account-ai-conv]").forEach(function (input) {
+          if (input.checked) ids.push(input.getAttribute("data-account-ai-conv"));
+        });
+        save.disabled = true;
+        api("/jiying/api/account-ai/config", { method: "POST", form: {
+          enabled: $("#accountAIEnabled") && $("#accountAIEnabled").checked ? "true" : "false",
+          mode: $("#accountAIMode") ? $("#accountAIMode").value : "whitelist",
+          whitelist: JSON.stringify(ids),
+          allow_app_conversations: $("#accountAIApp") && $("#accountAIApp").checked ? "true" : "false",
+          prompt: $("#accountAIPrompt") ? $("#accountAIPrompt").value : "",
+          daily_limit_per_conversation: $("#accountAIDaily") ? $("#accountAIDaily").value : "40",
+          burst_limit_per_minute: $("#accountAIBurst") ? $("#accountAIBurst").value : "12"
+        } }).then(function (r) {
+          save.disabled = false;
+          if (r.code === 200) {
+            toast(accountAIText("saved"), "ok");
+            accountAIState.config = (r.data && r.data.config) || accountAIState.config;
+            accountAIState.status = (r.data && r.data.status) || accountAIState.status;
+            accountAIState.error = "";
+            renderAccountAIPanel();
+          } else toast(r.msg || accountAIText("save_failed"), "err");
+        }).catch(function () {
+          save.disabled = false;
+          toast(accountAIText("save_failed"), "err");
+        });
+      });
+    }
+    var check = $("#accountAICheck");
+    if (check) {
+      check.addEventListener("click", function () {
+        check.disabled = true;
+        api("/jiying/api/account-ai/poll", { method: "POST", form: {}, timeout: 180000 }).then(function (r) {
+          check.disabled = false;
+          if (r.code === 200) {
+            toast(accountAIText("checked") + " · " + accountAIPollSummary(r.data), "ok");
+            loadAccountAISettings();
+          } else toast(r.msg || accountAIText("check_failed"), "err");
+        }).catch(function () {
+          check.disabled = false;
+          toast(accountAIText("check_failed"), "err");
+        });
+      });
+    }
+  }
   function renderConnect() {
     var cont = $("#view-connect");
     cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="javascript:Relay.go(\'home\')">工作台 · 接入检查</a> 逐项确认。</p></div></div>'
@@ -1938,12 +2162,16 @@
       + '<button data-tab="app">应用密钥</button><button data-tab="pw">账号密码</button><button data-tab="code">邮箱验证码</button>'
       + "</div><div id=" + '"connForm"></div>'
       + "</div></div>"
-      + "</div>";
+      + "</div>"
+      + '<div class="panel mt-16" id="accountAIPanel"><div class="panel-head"><h3>个人账号 AI 自动回复</h3><span class="hint">默认关闭 · 以本人账号名义发送</span></div><div class="panel-body" id="accountAIBody"></div></div>';
+    accountAIState = { loaded: false, config: null, status: null, conversations: [], query: "", error: "" };
+    renderAccountAIPanel();
     $$("#connTabs button").forEach(function (b) {
       b.addEventListener("click", function () { setConnTab(b.getAttribute("data-tab")); });
     });
     setConnTab(CONN_TAB);
     loadConnectStatus();
+    loadAccountAISettings();
   }
 
   function setConnTab(tab) {

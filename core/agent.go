@@ -739,6 +739,11 @@ func capAgentToolOutput(s string, remaining int) (string, int) {
 // RunAgent 执行一轮薄 Agent：模型决策、调用功能、回灌结果，直到出最终答复。
 // seq 为触发消息的会话序号，用于读取服务端历史；无序号时回退本地历史。
 func RunAgent(ctx context.Context, convID, userID, prompt string, seq int64) (string, error) {
+	return runAgent(ctx, convID, userID, prompt, seq, nil, "")
+}
+
+// runAgent 执行通用模型工具循环；accountReply 非空时只从账号接口读取历史。
+func runAgent(ctx context.Context, convID, userID, prompt string, seq int64, accountReply *accountAgentContext, accountPrompt string) (string, error) {
 	cfg := LoadAgentConfig()
 	if !cfg.ready() {
 		return "", fmt.Errorf("Agent 未配置：请设置 USER_LLM_BASE_URL / USER_LLM_API_KEY / USER_LLM_MODEL")
@@ -752,6 +757,9 @@ func RunAgent(ctx context.Context, convID, userID, prompt string, seq int64) (st
 	runtime := newAgentRuntime(cfg)
 	msgs := []chatMessage{}
 	system := agentSystemPrompt(cfg.SystemForApp(appID), userID)
+	if accountReply != nil {
+		system = accountAgentSystemPrompt(system, accountPrompt, userID)
+	}
 	if system != "" {
 		msgs = append(msgs, chatMessage{Role: "system", Content: system})
 	}
@@ -759,7 +767,11 @@ func RunAgent(ctx context.Context, convID, userID, prompt string, seq int64) (st
 	if remaining < 0 {
 		return "", fmt.Errorf("上下文预算不足，请缩短系统提示或输入")
 	}
-	msgs = append(msgs, trimAgentHistory(agentContext(ctx, convID, seq, appID), remaining)...)
+	history := agentContext(ctx, convID, seq, appID)
+	if accountReply != nil {
+		history = accountAgentContextMessages(ctx, convID, seq, appID, *accountReply)
+	}
+	msgs = append(msgs, trimAgentHistory(history, remaining)...)
 	msgs = append(msgs, chatMessage{Role: "user", Content: prompt})
 
 	turns := cfg.MaxTurns

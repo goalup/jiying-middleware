@@ -87,3 +87,16 @@
 - 账号 HTTP 客户端与媒体下载遵循全局 `JIYING_ALLOW_PRIVATE_HOSTS` 开关，尚未按功能或目标地址拆分独立策略。
 - 验证码账号的首次登录与 token 过期后的重新登录仍需人工获取验证码；本轮不新增邮件服务或自动重登。
 - 临时文件归属映射与登录会话都在本实例本地存储；多实例部署需按账号通道职责分片，仅一个副本启用账号通道。
+
+## 6. 个人账号 AI 自动回复（Wave 4，2026-12-24）
+
+个人账号 AI 自动回复通过 HTTP 轮询实现，入口为 `core/account_ai.go`、`core/account_ai_poll.go` 与 `core/account_ai_api.go`。功能默认关闭，状态与水位按邮箱隔离，不保存消息正文、token 或密码。
+
+- 轮询只读取当前登录账号的会话列表，并对变化会话读取消息；首次见到会话只初始化水位，历史消息不会回放。
+- 白名单、会话类型、`@` 精确匹配、内置助手过滤与发送者类型过滤共同决定是否触发；`all_direct` 不会绕过应用会话白名单和开关。
+- 应用会话需要白名单与 `allow_app_conversations=true`，并执行回复冷却和 `reply_to_message_id` 防回环。
+- 回复通过 `SendMessageAsUser` 以当前账号身份发送，优先 Markdown，失败回退纯文本；模型或发送失败不向对方发送错误文本，水位继续推进。
+- 轮询状态与配置接口分别为 `GET /jiying/api/account-ai/config`、`POST /jiying/api/account-ai/config`、`GET /jiying/api/account-ai/conversations` 与 `POST /jiying/api/account-ai/poll`，角色依次为 readonly、master、readonly、ops。
+- 控制台接入页提供默认关闭的配置面板，只有主控可编辑，所有动态文本经过转义。
+
+完整配置字段、环境变量、水位语义和已知限制见 `docs/account-ai-auto-reply.md`。

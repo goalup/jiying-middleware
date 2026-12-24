@@ -17,6 +17,7 @@ func init() {
 	registerAuditAPI()
 	registerRolesAPI()
 	registerConnectionsAPI()
+	registerAccountAIAPI()
 	registerAPIKeysAPI()
 	registerAIDocs()
 	registerSkillsAPI()

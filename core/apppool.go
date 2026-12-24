@@ -118,7 +118,10 @@ func (p *appPool) persistConvAppsLocked() {
 // accountConversationScope 是账号会话标记的归属范围。
 // 标记必须随活动账号切换而失效，避免旧账号可见的会话在新账号下回退默认应用。
 func accountConversationScope() string {
-	return strings.TrimSpace(activeAccountEmail())
+	if !userLoggedIn() {
+		return ""
+	}
+	return strings.TrimSpace(UserSessionEmail())
 }
 
 // ensureAccountConvsLocked 按需加载账号会话标记；存储桶或活动账号变化时清空旧缓存。
@@ -262,27 +265,39 @@ func loadAppConns() []AppConn {
 	return list
 }
 
-func saveAppConns(list []AppConn) {
+func saveAppConns(list []AppConn) error {
 	if BucketApp == nil {
-		return
+		return nil
 	}
 	sealed := make([]AppConn, 0, len(list))
 	for _, c := range list {
 		value, err := sealSecret(c.AppSecret)
 		if err != nil {
 			GetMyLog().Error("应用密钥加密失败，已取消保存: %v", err)
-			return
+			return err
 		}
 		c.AppSecret = value
 		sealed = append(sealed, c)
 	}
-	raw, _ := json.Marshal(sealed)
+	raw, err := json.Marshal(sealed)
+	if err != nil {
+		return err
+	}
 	BucketApp.Set(apppoolKey, string(raw))
+	return nil
 }
 
 // applyAppConns 用给定配置同步运行中的连接池：保留未变的连接，重启有变化的，停止已删除的。
-func applyAppConns(list []AppConn) {
-	saveAppConns(list)
+func applyAppConns(list []AppConn) error {
+	if err := saveAppConns(list); err != nil {
+		return err
+	}
+	applyAppConnsRuntime(list)
+	return nil
+}
+
+// applyAppConnsRuntime 把已持久化的应用配置同步到运行态，调用方需先完成落库。
+func applyAppConnsRuntime(list []AppConn) {
 	appConnPool.mu.Lock()
 	defer appConnPool.mu.Unlock()
 	want := map[string]AppConn{}
@@ -673,8 +688,7 @@ func UpsertAppConn(cfg AppConn) error {
 	if !replaced {
 		list = append(list, cfg)
 	}
-	applyAppConns(list)
-	return nil
+	return applyAppConns(list)
 }
 
 // RemoveAppConn 从连接池移除指定应用并停止其连接。
@@ -698,8 +712,12 @@ func RemoveAppConn(appID string) error {
 		poolMu.Unlock()
 		return fmt.Errorf("应用不存在")
 	}
+	if err := saveAppConns(kept); err != nil {
+		poolMu.Unlock()
+		return err
+	}
 	removedConvs := appConnPool.removeConvAppsForApp(appID)
-	applyAppConns(kept)
+	applyAppConnsRuntime(kept)
 	poolMu.Unlock()
 	cleanupRemovedApp(appID, removedConvs)
 	return nil
@@ -795,8 +813,7 @@ func SetDefaultAppConn(appID string) error {
 	if !found {
 		return fmt.Errorf("应用不存在")
 	}
-	applyAppConns(append([]AppConn{selected}, kept...))
-	return nil
+	return applyAppConns(append([]AppConn{selected}, kept...))
 }
 
 // Connected 报告该客户端当前是否持有活动连接。

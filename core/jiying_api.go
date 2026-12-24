@@ -574,12 +574,23 @@ func jiyingAPIFeatureUpdate(c *gin.Context) {
 		patch.Apps = apps
 		patch.SetApps = true
 	}
+	if raw, ok := c.GetPostForm("user_apps"); ok {
+		raw = strings.TrimSpace(raw)
+		var apps []string
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &apps); err != nil {
+				apps = strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' })
+			}
+		}
+		patch.UserApps = apps
+		patch.SetUserApps = true
+	}
 	if err := UpdateFeatureSettings(name, patch); err != nil {
 		RecordAudit(consoleUser(c), "feature.update", name, "", "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), "feature.update", name, fmt.Sprintf("apps=%v", patch.Apps), "成功")
+	RecordAudit(consoleUser(c), "feature.update", name, fmt.Sprintf("apps=%v user_apps=%v", patch.Apps, patch.UserApps), "成功")
 	jiyingJSON(c, "ok")
 }
 

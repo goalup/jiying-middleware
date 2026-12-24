@@ -65,6 +65,25 @@ func TestAppConnsRoundTripSealsSecrets(t *testing.T) {
 	}
 }
 
+func TestSaveAppConnsReturnsEncryptionError(t *testing.T) {
+	setupAppPoolBucket(t, "apppool-seal-error")
+	t.Setenv("JIYING_SECRET_KEY", "not-a-valid-key")
+	relayKeyOnce = sync.Once{}
+	relayKey = nil
+	relayKeyErr = nil
+	if err := saveAppConns([]AppConn{{WSURL: "wss://relay.example/ws", AppID: "app-a", AppSecret: "secret"}}); err == nil {
+		t.Fatal("加密不可用时保存应用必须返回错误")
+	}
+	if err := UpsertAppConn(AppConn{WSURL: "wss://relay.example/ws", AppID: "app-a", AppSecret: "secret"}); err == nil {
+		t.Fatal("加密不可用时更新应用必须返回错误")
+	}
+	t.Cleanup(func() {
+		relayKeyOnce = sync.Once{}
+		relayKey = nil
+		relayKeyErr = nil
+	})
+}
+
 func TestLoadAppConnsFallsBackToLegacy(t *testing.T) {
 	setupAppPoolBucket(t, "apppool-legacy")
 	BucketApp.Set("relay_conn", `{"app":{"ws_url":"ws://legacy","app_id":"legacy-id","app_secret":"legacy-secret"},"account":{}}`)
@@ -407,13 +426,14 @@ func TestAccountConversationMarkersAreScopedToActiveAccount(t *testing.T) {
 	appConnPool.syncDefaultLocked()
 	appConnPool.mu.Unlock()
 
-	BucketApp.Set(activeAccountEmailKey, "a@example.com")
+	SetUserSession("a@example.com", "tok-a")
+	defer SetUserSession("", "")
 	rememberAccountConv("conv-account-a")
 	if !IsAccountConversation("conv-account-a") {
 		t.Fatal("account A conversation must be visible for account A")
 	}
 
-	BucketApp.Set(activeAccountEmailKey, "b@example.com")
+	SetUserSession("b@example.com", "tok-b")
 	if IsAccountConversation("conv-account-a") {
 		t.Fatal("account A conversation must not stay marked for account B")
 	}
@@ -425,7 +445,7 @@ func TestAccountConversationMarkersAreScopedToActiveAccount(t *testing.T) {
 		t.Fatal("account B conversation must be visible for account B")
 	}
 
-	BucketApp.Set(activeAccountEmailKey, "a@example.com")
+	SetUserSession("a@example.com", "tok-a")
 	if IsAccountConversation("conv-account-b") {
 		t.Fatal("account B conversation must not leak back to account A")
 	}

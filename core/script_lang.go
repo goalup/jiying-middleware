@@ -206,8 +206,8 @@ func validatePythonScript(path string) error {
 // scriptConsoleEnv 为脚本注入本机控制台地址与专用脚本账号，插件可直接调用
 // /jiying/api/* 发送消息或上传文件，无需自行猜测端口。
 // 控制台口令是随机生成的 script 账号令牌，不向脚本暴露即应账号密码；
-// 需要以即应账号身份调用接口时使用 JIYING_ACCOUNT_*，密码始终留在服务端。
-func scriptConsoleEnv() map[string]string {
+// 仅 identity=user 功能注入账号元数据，普通应用插件不接触个人账号信息。
+func scriptConsoleEnv(identity string) map[string]string {
 	port := 8080
 	if BucketApp != nil {
 		if p := BucketApp.GetInt("port"); p != 0 {
@@ -222,12 +222,14 @@ func scriptConsoleEnv() map[string]string {
 		env["JIYING_CONSOLE_USER"] = ScriptConsoleUser
 		env["JIYING_CONSOLE_PASS"] = token
 	}
-	cfg := CurrentAccountConfig()
-	if cfg.BaseURL != "" {
-		env["JIYING_ACCOUNT_BASE_URL"] = cfg.BaseURL
-	}
-	if cfg.Email != "" {
-		env["JIYING_ACCOUNT_EMAIL"] = cfg.Email
+	if strings.EqualFold(strings.TrimSpace(identity), "user") {
+		cfg := CurrentAccountConfig()
+		if cfg.BaseURL != "" {
+			env["JIYING_ACCOUNT_BASE_URL"] = cfg.BaseURL
+		}
+		if cfg.Email != "" {
+			env["JIYING_ACCOUNT_EMAIL"] = cfg.Email
+		}
 	}
 	return env
 }
@@ -250,7 +252,7 @@ func scriptFailureDetail(stdout, stderr string, err error) string {
 
 // runPythonScript 在子进程里执行 Python 脚本，捕获标准输出作为结果。
 // 标准输出中以 "SEND:" 开头的行会被当作会话消息回发；无会话上下文时忽略。
-func runPythonScript(path, args, convID, replyTo string, cfgEnv map[string]string) (string, error) {
+func runPythonScript(path, args, convID, replyTo, identity string, cfgEnv map[string]string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), pythonScriptTimeout)
 	defer cancel()
 	sandbox, err := newScriptSandbox(path)
@@ -280,7 +282,7 @@ func runPythonScript(path, args, convID, replyTo string, cfgEnv map[string]strin
 		"TEMP":              sandbox.Dir,
 		"TMP":               sandbox.Dir,
 	}
-	for k, v := range scriptConsoleEnv() {
+	for k, v := range scriptConsoleEnv(identity) {
 		extra[k] = v
 	}
 	for k, v := range cfgEnv {

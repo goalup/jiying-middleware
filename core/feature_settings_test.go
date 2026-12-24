@@ -146,6 +146,29 @@ func TestBuildToolContractsForAppFiltersByScope(t *testing.T) {
 	}
 }
 
+func TestBuildToolContractsFiltersUnauthorizedAccountIdentity(t *testing.T) {
+	setupAgentBucket(t, "tools-account-identity")
+	if err := UpsertFeature(Feature{
+		Name: "账号授权工具-甲", Kind: "http", Target: "https://example.com/a",
+		Scope: "public", Identity: "user", Enabled: true, Apps: []string{"*"}, UserApps: []string{"app-allowed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	names := func(appID string) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range BuildToolContractsForApp("system", appID) {
+			out[c.Feature] = true
+		}
+		return out
+	}
+	if !names("app-allowed")["账号授权工具-甲"] {
+		t.Fatal("已授权应用应看到账号身份工具")
+	}
+	if names("app-denied")["账号授权工具-甲"] {
+		t.Fatal("未授权应用不得看到账号身份工具")
+	}
+}
+
 func TestSenderAppIDFallsBackToConversation(t *testing.T) {
 	setupAgentBucket(t, "sender-app")
 	rememberConvApp("conv-sender-xyz", "app-sender")

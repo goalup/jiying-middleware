@@ -15,7 +15,7 @@ var sendUserCall = UserCall
 
 var (
 	errAccountNotLoggedIn  = fmt.Errorf("账号通道未登录")
-	errIdentityUnavailable = fmt.Errorf("无法确定发送身份")
+	errIdentityUnavailable = fmt.Errorf("无法确定发送身份，请显式指定 identity=user 或 identity=app")
 )
 
 // SendOptions 统一描述一次控制台发送请求。
@@ -116,9 +116,6 @@ func resolveSendIdentity(conversationID, identity, explicitAppID string) (string
 		if cap.CanSendAsApp {
 			return "app", nil
 		}
-		if cap.CanSendAsUser {
-			return "user", nil
-		}
 		return "", errIdentityUnavailable
 	}
 	switch identity {
@@ -132,6 +129,9 @@ func resolveSendIdentity(conversationID, identity, explicitAppID string) (string
 		}
 		return "app", nil
 	case "user":
+		if !accountChannelEnabled() {
+			return "", errAccountChannelDisabled
+		}
 		if !userLoggedIn() {
 			return "", errAccountNotLoggedIn
 		}

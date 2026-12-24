@@ -93,7 +93,7 @@ func BuildToolContractsForApp(userID, appID string) []ToolContract {
 	})
 	out := make([]ToolContract, 0, len(items))
 	for _, f := range items {
-		if f == nil || !f.Enabled || !featureAllowedFor(userID, f, appID) || !featureAllowedForApp(f, appID) {
+		if f == nil || !f.Enabled || !featureAllowedFor(userID, f, appID) || !featureAllowedForApp(f, appID) || !featureAllowedForAccount(f, appID) {
 			continue
 		}
 		out = append(out, buildToolContract(agentToolName(f.Name), f))

@@ -8,6 +8,7 @@ import (
 )
 
 func TestSendMessageDryRunAndIdentity(t *testing.T) {
+	setupAppPoolBucket(t, "send-unified-identity")
 	SetUserSession("user@example.com", "tok")
 	defer SetUserSession("", "")
 	old := sendUserCall
@@ -17,14 +18,18 @@ func TestSendMessageDryRunAndIdentity(t *testing.T) {
 	}
 	conv := "47f5c179-5d06-42fd-8a06-736866d190e0"
 	out, err := SendMessage(context.Background(), SendOptions{ConversationID: conv, Text: "重置", Identity: "auto", DryRun: true})
-	if err != nil || out.Identity != "user" || out.Sent {
-		t.Fatalf("auto 预演失败: %+v %v", out, err)
+	if err == nil {
+		t.Fatalf("auto 不得自动降级为个人账号: %+v", out)
 	}
 	if _, err := SendMessage(context.Background(), SendOptions{ConversationID: conv, Text: "重置", Identity: "app", DryRun: true}); err == nil {
 		t.Fatal("非归属会话不应允许应用身份")
 	}
-	if _, err := SendMessage(context.Background(), SendOptions{ConversationID: conv, Text: "重置", Identity: "auto"}); err != nil {
-		t.Fatalf("发送不应失败: %v", err)
+	out, err = SendMessage(context.Background(), SendOptions{ConversationID: conv, Text: "重置", Identity: "user", DryRun: true})
+	if err != nil || out.Identity != "user" || out.Sent {
+		t.Fatalf("显式 user 预演失败: %+v %v", out, err)
+	}
+	if _, err := SendMessage(context.Background(), SendOptions{ConversationID: conv, Text: "重置", Identity: "user"}); err != nil {
+		t.Fatalf("显式 user 发送不应失败: %v", err)
 	}
 }
 

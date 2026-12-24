@@ -25,9 +25,29 @@ func TestScriptConsoleTokenStableAndEncrypted(t *testing.T) {
 		t.Fatalf("token should be encrypted at rest, got %q", raw)
 	}
 
-	env := scriptConsoleEnv()
+	env := scriptConsoleEnv("app")
 	if env["JIYING_CONSOLE_USER"] != ScriptConsoleUser || env["JIYING_CONSOLE_PASS"] != token {
 		t.Fatalf("unexpected console env: %+v", env)
+	}
+	if _, ok := env["JIYING_ACCOUNT_BASE_URL"]; ok {
+		t.Fatalf("app script must not receive account base URL: %+v", env)
+	}
+	if _, ok := env["JIYING_ACCOUNT_EMAIL"]; ok {
+		t.Fatalf("app script must not receive account email: %+v", env)
+	}
+
+	SetUserSession("account@example.com", "tok")
+	defer SetUserSession("", "")
+	if err := saveAccountConns([]AccountConn{{BaseURL: "https://account.example", Email: "account@example.com", Secret: "pw"}}); err != nil {
+		t.Fatal(err)
+	}
+	userEnv := scriptConsoleEnv("user")
+	if userEnv["JIYING_ACCOUNT_BASE_URL"] != "https://account.example" || userEnv["JIYING_ACCOUNT_EMAIL"] != "account@example.com" {
+		t.Fatalf("user script should receive account metadata: %+v", userEnv)
+	}
+	appEnv := scriptConsoleEnv("app")
+	if _, ok := appEnv["JIYING_ACCOUNT_BASE_URL"]; ok {
+		t.Fatalf("app script must not receive account metadata after login: %+v", appEnv)
 	}
 
 	resetScriptConsoleTokenForTest()

@@ -27,6 +27,7 @@ type Feature struct {
 	Class    string   `json:"class,omitempty"`
 	Service  string   `json:"service,omitempty"`
 	Apps     []string `json:"apps,omitempty"`
+	UserApps []string `json:"user_apps,omitempty"`
 	// AppsLocked 表示应用范围由控制台手动设置，插件重启扫描时不再用清单覆盖。
 	AppsLocked bool `json:"apps_locked,omitempty"`
 }
@@ -196,12 +197,14 @@ func SetFeatureEnabled(name string, enabled bool) error {
 
 // featurePatch 描述控制台可修改的功能字段；指针为空表示保持原值。
 type featurePatch struct {
-	Target   *string
-	Scope    *string
-	Identity *string
-	Confirm  *bool
-	Apps     []string
-	SetApps  bool
+	Target      *string
+	Scope       *string
+	Identity    *string
+	Confirm     *bool
+	Apps        []string
+	SetApps     bool
+	UserApps    []string
+	SetUserApps bool
 }
 
 // normalizeFeatureApps 清洗应用白名单：去空、去重、忽略大小写重复；包含 * 时统一为全部应用。
@@ -272,6 +275,9 @@ func UpdateFeatureSettings(name string, patch featurePatch) error {
 	if patch.SetApps {
 		f.Apps = normalizeFeatureApps(patch.Apps)
 		f.AppsLocked = true
+	}
+	if patch.SetUserApps {
+		f.UserApps = normalizeFeatureApps(patch.UserApps)
 	}
 	features.saveLocked()
 	return nil
@@ -436,6 +442,31 @@ func featureAllowedForApp(f *Feature, appID string) bool {
 	return false
 }
 
+// featureAllowedForAccount 判断账号身份功能是否授权当前应用。
+// 未配置时仅允许默认应用，* 表示全部应用，其余按应用 ID 精确匹配。
+func featureAllowedForAccount(f *Feature, appID string) bool {
+	if f == nil {
+		return false
+	}
+	if f.Identity != "user" {
+		return true
+	}
+	appID = strings.TrimSpace(appID)
+	if len(f.UserApps) == 0 {
+		def := strings.TrimSpace(CurrentAppConfig().AppID)
+		if def == "" {
+			return appID == ""
+		}
+		return appID == "" || strings.EqualFold(appID, def)
+	}
+	for _, want := range f.UserApps {
+		if want == "*" || strings.EqualFold(want, appID) {
+			return true
+		}
+	}
+	return false
+}
+
 func executeFeature(ctx context.Context, name, args, userID, chatID string) (string, error) {
 	return executeFeatureForApp(ctx, name, args, userID, chatID, appIDForConversation(chatID))
 }
@@ -463,6 +494,9 @@ func executeFeatureForApp(ctx context.Context, name, args, userID, chatID, appID
 	if !featureAllowedForApp(f, appID) {
 		return "", fmt.Errorf("该插件未授权当前应用")
 	}
+	if !featureAllowedForAccount(f, appID) {
+		return "", fmt.Errorf("该账号身份功能未授权当前应用")
+	}
 	switch f.Kind {
 	case "builtin":
 		return runBuiltin(f.Target, args), nil
@@ -470,8 +504,10 @@ func executeFeatureForApp(ctx context.Context, name, args, userID, chatID, appID
 		traceID := newTraceID()
 		body := map[string]any{"feature": name, "args": args, "user_id": userID, "trace_id": traceID}
 		if f.Identity == "user" {
-			st := UserSessionStatus()
-			if !strings.HasPrefix(st, "账号已登录") {
+			if !accountChannelEnabled() {
+				return "", errAccountChannelDisabled
+			}
+			if !userLoggedIn() {
 				return "", fmt.Errorf("账号通道未登录")
 			}
 			body["identity"] = "user"
@@ -482,7 +518,7 @@ func executeFeatureForApp(ctx context.Context, name, args, userID, chatID, appID
 		}
 		return normalizeFeatureResponse(out, traceID, nil), nil
 	case "script":
-		return runScriptFileCtx(f.Target, args, chatID, "")
+		return runScriptFileCtx(f.Target, args, chatID, "", f.Identity)
 	default:
 		return "", fmt.Errorf("未知功能类型 %s", f.Kind)
 	}
@@ -586,18 +622,18 @@ func listCronTitles() string {
 }
 
 func runScriptFile(rel, args string) (string, error) {
-	return runScriptFileCtx(rel, args, "", "")
+	return runScriptFileCtx(rel, args, "", "", "app")
 }
 
 // runScriptFileCtx 在带会话上下文的运行时里执行脚本，便于脚本回发消息。
-func runScriptFileCtx(rel, args, convID, replyTo string) (string, error) {
+func runScriptFileCtx(rel, args, convID, replyTo, identity string) (string, error) {
 	full := safeScriptPath(rel)
 	if full == "" {
 		return "", fmt.Errorf("非法脚本路径")
 	}
 	cfgObj, cfgEnv := pluginRuntimeConfig(filepath.Base(rel))
 	if scriptLangOf(full) == "python" {
-		return runPythonScript(full, args, convID, replyTo, cfgEnv)
+		return runPythonScript(full, args, convID, replyTo, identity, cfgEnv)
 	}
 	data, err := os.ReadFile(full)
 	if err != nil {
@@ -685,7 +721,7 @@ func InstallScript(name, content string) error {
 			_ = os.Remove(tmpName)
 			return fmt.Errorf("试跑失败: %w", err)
 		}
-		if _, err := runPythonScript(tmpName, "", "", "", configEnvFor(configDefaults(ParsePluginManifest(content).Config))); err != nil {
+		if _, err := runPythonScript(tmpName, "", "", "", "app", configEnvFor(configDefaults(ParsePluginManifest(content).Config))); err != nil {
 			_ = os.Remove(tmpName)
 			return fmt.Errorf("试跑失败: %w", err)
 		}

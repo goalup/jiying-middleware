@@ -132,6 +132,36 @@ func TestScriptEnvDropsPlatformSecrets(t *testing.T) {
 	}
 }
 
+func TestPythonScriptAccountEnvFollowsIdentity(t *testing.T) {
+	requirePython(t)
+	dir := t.TempDir()
+	t.Setenv("JIYING_RES", dir)
+	setupAgentBucket(t, "script-account-env")
+	if err := saveAccountConns([]AccountConn{{BaseURL: "https://account.example", Email: "account@example.com", Secret: "pw"}}); err != nil {
+		t.Fatal(err)
+	}
+	code := "import os\n" +
+		"print(os.environ.get('JIYING_ACCOUNT_EMAIL', 'missing'))\n" +
+		"print(os.environ.get('JIYING_ACCOUNT_BASE_URL', 'missing'))\n"
+	if err := InstallScript("account-env.py", code); err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+	appOut, err := runScriptFileCtx("account-env.py", "", "", "", "app")
+	if err != nil {
+		t.Fatalf("app 脚本运行失败: %v", err)
+	}
+	if !strings.Contains(appOut, "missing\nmissing") {
+		t.Fatalf("app 脚本不应收到账号 env: %q", appOut)
+	}
+	userOut, err := runScriptFileCtx("account-env.py", "", "", "", "user")
+	if err != nil {
+		t.Fatalf("user 脚本运行失败: %v", err)
+	}
+	if !strings.Contains(userOut, "account@example.com") || !strings.Contains(userOut, "https://account.example") {
+		t.Fatalf("user 脚本应收到账号 env: %q", userOut)
+	}
+}
+
 func TestScriptRiskReasons(t *testing.T) {
 	cases := []struct {
 		name string

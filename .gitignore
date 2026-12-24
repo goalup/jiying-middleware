@@ -2,3 +2,12 @@
 .monkeycode-tmp-files/
 dist/
 .DS_Store
+env.sh
+.env
+.env.*
+*.pem
+*.key
+/data/
+/logs/
+*.bak
+*.bak-*

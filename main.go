@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +18,12 @@ import (
 	"jiying/middleware/core"
 	_ "jiying/middleware/develop/gin"
 	"jiying/middleware/utils"
+)
+
+var (
+	version   = "dev"
+	commit    = "unknown"
+	buildTime = "unknown"
 )
 
 func monitorGoroutine() {
@@ -37,7 +44,12 @@ func main() {
 	resPath := flag.String("c", "", "resource path")
 	disableTerminal := flag.Bool("d", false, "disable terminal")
 	enableTerminal := flag.Bool("t", false, "enable terminal")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("jymw %s commit %s built %s\n", version, commit, buildTime)
+		os.Exit(0)
+	}
 	if *resPath != "" {
 		utils.ResPath = *resPath
 	}

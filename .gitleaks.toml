@@ -1,0 +1,13 @@
+title = "jiying-middleware secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public documentation placeholders only"
+regexes = [
+  '''JIYING_APP_SECRET[ \t]*=[ \t]*<应用连接密钥>''',
+  '''wss://jiying\.example\.com/api/app/ws''',
+  '''https://jiying\.example\.com(?:/|\b)''',
+  '''/opt/jiying(?:/|\b)''',
+]

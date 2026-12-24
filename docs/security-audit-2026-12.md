@@ -1,0 +1,62 @@
+# 安全审计报告（2026-12）
+
+本轮针对即应中间件的应用层安全做了一次系统审计与加固。审计基线为 `260924-fix-audit-hardening` 分支（`a958e9b`），加固工作在 `fix/security-hardening-wave2` 分支完成。范围限定在项目自身代码与随仓库交付的部署示例，不涉及任何线上服务器、网络设备或外部环境。
+
+## 1. 范围与方法
+
+- 逐文件阅读应用入口、配置、路由注册、鉴权中间件、日志与审计、密钥存储、HTTP 出口、上传/路径处理与前端渲染代码。
+- 在修改前先确认漏洞证据（文件与行号），再以最小改动修复并补充针对性测试。
+- 通过 `go test ./...`、`go test -race ./...`、`go vet ./...`、`go build ./...`、`gofmt -l .` 与 `gitleaks` 验证回归与仓库红线。
+- 依赖版本仅做人工核对，本轮未升级任何第三方依赖。
+
+## 2. 发现与修复
+
+严重级别：`高` = 可直接导致越权、凭据泄露或远程代码/数据风险；`中` = 需要特定前置条件但影响明确；`低` = 纵深防御与配置收敛。
+
+| 编号 | 级别 | 发现（证据） | 根因 | 修复 | 验证 |
+| --- | --- | --- | --- | --- | --- |
+| A1 | 中 | `main.go` 硬编码 `addr := "0.0.0.0:" + port`，无监听地址配置 | 默认对全网卡暴露，缺少最小暴露面 | 新增 `http.bind` / `JIYING_BIND`，默认 `127.0.0.1`，`net.JoinHostPort` 组装并打印实际地址（`core/config.go:77`、`main.go:82`）；`Dockerfile:23` 显式 `JIYING_BIND=0.0.0.0` 保持容器可用 | `TestSecurityConfigDefaultsAndEnvOverride`、`TestApplyYamlConfSecurityDefaults` |
+| A2 | 高 | `core/health.go` 中 `/readyz`、`/metrics` 匿名可读，经 nginx 后公网可达 | 探针与指标未做访问控制，指标暴露运行与队列信息 | `/healthz` 保持匿名且仅返回 `{"status":"ok"}`；`/readyz`、`/metrics` 加 `requireMetricsAuth()`，使用 `JIYING_METRICS_TOKEN` 常量时间比较，支持 `metrics.allow_anonymous: true` 兼容旧部署（`core/health.go:16-47`、`core/config.go:114`）；公网 nginx 示例直接 `return 403`（`deploy/nginx.conf`） | `TestMetricsRequiresTokenByDefault`、`TestMetricsRejectsWrongToken`、`TestMetricsAllowAnonymousCompatibility`、`TestHealthzIsAnonymous` |
+| A3 | 高 | `core/init2.go` 使用 `gin.New()` 默认信任所有代理，`utils.GetClientIP` 用 `RemoteIP`，`aidocs.go`/`login.go`/`securityHeaders` 直接采信 `X-Forwarded-Proto` | 客户端可伪造 `X-Forwarded-For` 与 `X-Forwarded-Proto`，绕过登录限流键、污染审计来源并影响 Cookie `Secure`/HSTS 判定 | 新增 `core/proxy.go`（`IsTrustedProxy`、`RequestIsHTTPS`、`ConfigureTrustedProxies`）；引擎创建即回环兜底（`core/init2.go:29`），读取配置后应用 `http.trusted_proxies` / `JIYING_TRUSTED_PROXIES`（默认 `127.0.0.1,::1`）；`utils.GetClientIP` 改用 `ClientIP()`；用 `RequestIsHTTPS` 统一替换直接读取转发头 | `TestClientIPIgnoresForwardedForFromUntrustedSource`、`TestClientIPTakesForwardedForFromTrustedProxy`、`TestRequestIsHTTPSRequiresTrustedProxy` |
+| A4 | 高 | `core/jiying_api.go` 的 `/send`、`/send/unified`、`/send/image`、`/send/file`、`/send/card`、`/send/markdown`、`/send/link`、`/send/chart` 未显式 `requireRole`，只读 API Key 或低权限身份可触发发送 | 路由级角色校验缺失，鉴权仅依赖登录态 | 全部发送与上传写接口补齐 `requireRole(RoleOps)`（`core/jiying_api.go:374-383`） | `TestWriteRoutesRequireAuthentication`、`TestReadonlyAPIKeyCannotCallOpsWriteRoute`、`TestRequireRoleEnforcesAPIKeyScope` |
+| A5 | 中 | 全站无统一 CSRF 中间件，仅依赖 `sameOriginOnly()`、`SameSite=Lax` 与各接口局部校验 | 纵深防御不足，跨站写请求边界分散 | 新增全局 `csrfProtection()` 引擎中间件（`core/init2.go:36`、`core/proxy.go:96`），对 POST/PUT/PATCH/DELETE 校验 Origin/Referer 与 Host 同源，放行无头客户端、Bearer API Key 与专用校验路径 | `TestCSRFRejectsCrossOriginBrowserWrite`、`TestCSRFAcceptsSameOriginBrowserWrite`、`TestCSRFAcceptsHeaderlessNonBrowserWrite`、`TestCSRFAcceptsAPIKeyWriteRegardlessOfOrigin` |
+| A6 | 中 | 密码强度只在部分入口校验，`SetPassword` 本身无约束（`develop/users/users.go`） | 创建、修改、重置路径策略不一致 | 新增 `ValidatePassword` / `SetPassword` 统一最小长度、弱口令与重复字符校验（`develop/users/users.go:232,264`），`ForgetPassword` 显式先校验（`develop/gin/login.go:206`） | `TestValidatePassword`、`TestSetPasswordEnforcesPolicy`、`TestWriteInitialPasswordFilePermissions` |
+| B1 | 中 | `core/secret_redact.go` 仅覆盖少量模式，运行日志与审计字段未统一脱敏 | 凭据进入日志/审计后可能被回显或归档 | 重写为精确值替换 + 模式替换双轨（`core/secret_redact.go:81`），覆盖 Authorization/Cookie、key=value 凭据、敏感查询参数、URL userinfo、`jy_` token 与存储中的连接/应用/账号/插件/Agent/脚本控制台密钥；日志写入与审计记录统一调用（`core/loggers.go:180`、`core/audit.go:112`） | `TestRedactSecretTextMasksStoredAndPatternSecrets`、`TestAuditAndLogsUseRedaction` |
+| B2 | 中 | `core/icon_api.go` 使用 `http.DefaultClient` 直接请求外部图标服务，无地址与响应校验 | 图标代理成为可控出站入口，可被用于 SSRF 或环境代理穿透 | 图标地址先经 `validateOutboundURL` 校验，改用 `safeOutboundHTTPClient`（禁环境代理、DNS 解析后复验、重定向复验，`core/netguard.go:129`），校验响应状态非空（`core/icon_api.go:85-111`） | `TestIconProxyRejectsPrivateDestination`、`TestIconProxyUsesSafeOutboundClient`、`TestIconProxyDefaultClientAvoidsEnvironmentProxy` |
+| B3 | 高 | `develop/gin/upload_path.go` 旧 `safeUploadRel` 先剥离前导 `/` 并静默规范化，`safeJoinUnder` 未检查符号链接越界 | 上传/文件接口可能被 `..`、绝对路径或符号链接穿越到根目录外 | `safeUploadRel` 拒绝前导 `/`、`%2e`、`..` 段与 NUL；`safeJoinUnder` 用 `filepath.Abs`+`Rel` 与逐级 `Lstat` 拒绝符号链接，并对已存在的最近祖先做 `EvalSymlinks` 校验（`develop/gin/upload_path.go:12-100`） | `TestSafeJoinUnderRejectsTraversal`、`TestSafeJoinUnderRejectsSymlinkEscape`、`TestSafeUploadName` |
+| B4 | 中 | `views2-patch/assets/relay.js` 的 `avatarInner()` 直接将头像地址拼入 `<img src>`，仅做 HTML 转义，未限制协议 | `javascript:`、`data:` 等 URL 可注入渲染结果 | 新增 `safeAvatarURL()` 仅放行 `http(s)`、`data:image/` 与站内相对路径，拒绝带协议的其他地址（`views2-patch/assets/relay.js:1259-1272`）；`configFieldHTML` 的 `id` 属性统一转义 | 人工核查全部 `innerHTML`/`href`/`src` 拼接点；`node --check` 语法校验 |
+| B5 | 低 | `/metrics` 收紧后，前端运行观测页直接 `fetch("/metrics")` 无凭据 | 默认安全配置下观测页出现未处理的 401 | 前端处理 401/403，展示「需鉴权」提示与配置说明（`views2-patch/assets/relay.js:5160`），并补充 `.t-val.t-warn` 样式 | 前端语法校验与人工路径核查 |
+
+## 3. 已核查且未发现缺口
+
+- **静态加密**：连接密钥、插件 `secret`、账号凭据、Agent API Key 均以 `enc:v1:` 密文落盘；API Key 只保存 SHA-256 摘要，页面不回显已存密钥。
+- **会话与初始口令**：会话 Cookie 为 `HttpOnly`、`SameSite=Lax`，HTTPS 下附加 `Secure`；初始管理员口令文件以 `0600` 写入，改密与禁用通过会话 epoch 失效。
+- **出口网络守卫**：`validateOutboundURL` 拒绝 userinfo、localhost/`.local`、私网、链路本地、CGNAT 与云元数据地址；`safeOutboundHTTPClient` 在连接与重定向阶段复验，媒体抓取、应用资料拉取与图标代理均已接入。私网放行需显式 `JIYING_ALLOW_PRIVATE_HOSTS=1`，元数据地址始终拒绝。
+- **脚本与控制台**：Python 插件在无网络/无特权命名空间下运行，JavaScript 在 goja 运行时沙箱内执行；`/local/msg` 仅接受回环直连。
+- **匿名路由**：`/healthz`、`/jiying/ai.txt`、`/jiying/openapi.json` 与 `/ext/ping` 均不接触业务数据或写操作。
+- **前端渲染抽查**：`emptyState`、`loadingState`、`errorState`、`toast`、`confirmDialog`、`pluginIcon`、`logRowHTML`、`configFieldHTML`、`renderPoolAccount` 等拼接点均使用 `esc()`/`jsArg()`，`showModal` 标题使用 `textContent`；未发现其他可到达的脚本注入点。
+- **依赖核对**：`go.mod` 直接依赖为 gin 1.12.0、bbolt 1.5.0、goja（2026-08）、yaml.v3、gorilla/sessions、robfig/cron v3、x/crypto 0.48.0，无已知明显过旧或滞留的高危组件，本轮不升级。
+
+## 4. 残余风险
+
+以下项目本轮未改动，建议后续处理：
+
+1. **内部 API 出站客户端未统一走 `safeOutboundHTTPClient`**：`core/jiying_user.go:84,163,200`、`core/media_io.go:76`、`core/agent.go:1030` 使用独立 `http.Client` 或 `http.DefaultClient`；地址虽在配置入口经 `validateOutboundURL` 校验，但未具备连接阶段 DNS 复验与重定向复验。
+2. **Agent `base_url` 配置保存前未做出口地址校验**：`core/agent.go:1079` 直接保存管理员提交的地址，仅在运行期使用；管理员为受信角色，风险有限，建议在保存时补 `validateOutboundURL`。
+3. **`/ext/ping` 匿名可用**：仅返回 `pong`，但会暴露服务存在与存活状态；如需收敛可加登录或纳入反向代理访问限制。
+4. **指标令牌仅支持单一静态值**：无多令牌或轮转机制，需配合部署侧及时更换。
+5. **`safeOutboundHTTPClient` 的私网放行开关全局生效**：开启 `JIYING_ALLOW_PRIVATE_HOSTS=1` 后同一进程的所有出站都将允许私网，建议按功能拆分更细的放行策略。
+
+## 5. 部署侧建议
+
+- 二进制部署保持默认 `http.bind: 127.0.0.1`，由本机反向代理对外；容器镜像已设置 `JIYING_BIND=0.0.0.0`，通过 `docker run -p 127.0.0.1:8080:8080` 控制暴露范围。
+- 配置 `JIYING_METRICS_TOKEN` 为随机长令牌，只在内网采集器使用；公网 nginx 入口继续拒绝 `/metrics` 与 `/readyz`。
+- 反向代理必须写入 `X-Forwarded-For`；代理地址与 `http.trusted_proxies` 保持一致，非受信来源的转发头不会被采信。
+- 沿用 `deploy/nginx.conf` 的 HTTPS 与安全头配置；旧部署若需兼容匿名采集，显式配置 `metrics.allow_anonymous: true`。
+
+## 6. 相关提交
+
+- `fix(security): 收紧默认监听、探针与可信代理配置`
+- `fix(security): 补齐发送路由鉴权、CSRF 与口令强度校验`
+- `fix(security): 扩展日志脱敏、SSRF 与上传路径校验并修复前端头像协议注入`
+- `docs(security): 同步默认监听、指标令牌与代理部署说明`

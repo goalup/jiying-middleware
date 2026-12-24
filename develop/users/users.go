@@ -221,7 +221,14 @@ func VerifyPassword(username, password string) *User {
 	return u
 }
 
-// ValidatePassword 校验控制台口令的基本强度：至少 8 个字符，且不超过 bcrypt 的 72 字节上限。
+var weakPasswords = map[string]bool{
+	"password": true, "password1": true, "12345678": true, "123456789": true,
+	"1234567890": true, "qwerty123": true, "abc12345": true, "admin123": true,
+	"admin1234": true, "jiying123": true, "11111111": true, "00000000": true,
+}
+
+// ValidatePassword 校验控制台口令强度：至少 8 个字符，不超过 bcrypt 的 72 字节上限，
+// 并拒绝常见弱口令与纯重复/连续字符。
 func ValidatePassword(plain string) error {
 	if len(plain) < 8 {
 		return errorsNew("密码至少需要 8 个字符")
@@ -229,11 +236,35 @@ func ValidatePassword(plain string) error {
 	if len(plain) > 72 {
 		return errorsNew("密码不能超过 72 个字符")
 	}
+	lower := strings.ToLower(plain)
+	if weakPasswords[lower] {
+		return errorsNew("密码过于常见，请使用更强的密码")
+	}
+	if allSameRune(plain) {
+		return errorsNew("密码不能全部为重复字符")
+	}
 	return nil
+}
+
+func allSameRune(s string) bool {
+	var first rune
+	for i, r := range s {
+		if i == 0 {
+			first = r
+			continue
+		}
+		if r != first {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // SetPassword 对明文口令做哈希后保存到 User。
 func (u *User) SetPassword(plain string) error {
+	if err := ValidatePassword(plain); err != nil {
+		return err
+	}
 	h, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
 	if err != nil {
 		return err
@@ -297,6 +328,7 @@ func (u *User) Register(username, password, email string) error {
 		return err
 	}
 	u.ID = username
+	// 创建账号时 SetPassword 会再次校验策略，保持所有入口一致。
 	if err := u.SetPassword(password); err != nil {
 		return err
 	}

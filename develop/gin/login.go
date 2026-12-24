@@ -203,6 +203,10 @@ func ForgetPassword(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "用户异常"})
 		return
 	}
+	if err := users.ValidatePassword(password); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
 	if err := target.SetPassword(password); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "密码设置失败"})
 		return
@@ -238,10 +242,7 @@ func clearSessionCookie(c *gin.Context) {
 }
 
 func requestIsHTTPS(c *gin.Context) bool {
-	if c.Request.TLS != nil {
-		return true
-	}
-	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	return core.RequestIsHTTPS(c)
 }
 
 func sessionEpochValue(v interface{}) int64 {

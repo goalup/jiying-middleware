@@ -19,7 +19,8 @@ RUN mkdir -p /data && chown -R jiying:jiying /data /app
 USER jiying
 ENV JIYING_RES=/app \
     JIYING_DATA=/data \
-    JIYING_PORT=8080
+    JIYING_PORT=8080 \
+    JIYING_BIND=0.0.0.0
 VOLUME ["/data"]
 EXPOSE 8080
 ENTRYPOINT ["/app/jymw"]

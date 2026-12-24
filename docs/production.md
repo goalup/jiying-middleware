@@ -25,6 +25,9 @@ sudo cp -R views2-patch/assets /opt/jiying/views2
 JIYING_RES=/opt/jiying
 JIYING_DATA=/var/lib/jiying
 JIYING_PORT=8080
+JIYING_BIND=127.0.0.1
+JIYING_TRUSTED_PROXIES=127.0.0.1,::1
+JIYING_METRICS_TOKEN=<随机长令牌>
 JIYING_WS_URL=wss://jiying.example.com/api/app/ws
 JIYING_APP_ID=<应用ID>
 JIYING_APP_SECRET=<应用连接密钥>
@@ -55,7 +58,7 @@ docker run -d --name jymw --restart unless-stopped \
   jiying/jymw:latest
 ```
 
-镜像内已安装 `python3`、`util-linux`（`prlimit`、`unshare`）和 CA 证书。Python 插件的 `[network: false]` 依赖内核允许非特权用户命名空间；受限内核上该插件会直接执行失败，属于安全兜底。
+镜像内已安装 `python3`、`util-linux`（`prlimit`、`unshare`）和 CA 证书。Python 插件的 `[network: false]` 依赖内核允许非特权用户命名空间；受限内核上该插件会直接执行失败，属于安全兜底。镜像已将 `JIYING_BIND` 设为 `0.0.0.0`，对外暴露范围由 `docker run -p` 控制，示例只绑定本机回环。
 
 ## 3. 反向代理
 
@@ -63,8 +66,10 @@ docker run -d --name jymw --restart unless-stopped \
 
 - 关闭 `proxy_buffering`，控制台状态推送才能实时到达。
 - `client_max_body_size` 至少 32m，媒体上传与插件包会超过默认 1m。
-- 当前版本按 `JIYING_PORT` 决定端口并固定监听 `0.0.0.0`，没有监听地址配置项；必须通过防火墙或安全组限制 8080 只允许本机或反向代理访问。
+- 监听地址由 `JIYING_BIND` > `http.bind` > 默认 `127.0.0.1` 决定，端口由 `JIYING_PORT` > `http.port` > 默认 `8080` 决定。二进制部署默认只监听本机回环，容器内由镜像设置 `JIYING_BIND=0.0.0.0`。
 - `deploy/nginx.conf` 对外提供 80（仅跳转到 HTTPS）与 443，并通过 `proxy_pass http://127.0.0.1:8080` 访问同机进程；8080 不要直接暴露到公网。
+- 反转代理必须把来源地址写进 `X-Forwarded-For`；只有来自 `http.trusted_proxies`（或 `JIYING_TRUSTED_PROXIES`，默认 `127.0.0.1,::1`）的转发头会被采信，用于客户端 IP、限流键与 HTTPS 判定。
+- `/healthz` 保持匿名；`/readyz` 与 `/metrics` 默认需要 `Authorization: Bearer <JIYING_METRICS_TOKEN>`。公网 nginx 入口已拒绝这两个路径，内网采集器直接访问本机端口并携带令牌。若必须沿用匿名采集，显式配置 `metrics.allow_anonymous: true`。
 
 ```bash
 sudo install -m 0644 deploy/nginx.conf /etc/nginx/conf.d/jiying.conf
@@ -120,12 +125,12 @@ systemctl is-active --quiet jiying
 # 错误日志（按天文件）
 grep -E "ERROR|panic|失败" /var/lib/jiying/logs/$(date +%Y%m%d).log
 
-# 存活与就绪：readyz 在存储未就绪时返回 503
+# 存活与就绪：readyz 在存储未就绪时返回 503；需携带指标令牌
 curl -fsS https://jiying.example.com/healthz
-curl -fsS https://jiying.example.com/readyz
+curl -fsS -H "Authorization: Bearer $JIYING_METRICS_TOKEN" http://127.0.0.1:8080/readyz
 
 # 关键计数
-curl -fsS https://jiying.example.com/metrics
+curl -fsS -H "Authorization: Bearer $JIYING_METRICS_TOKEN" http://127.0.0.1:8080/metrics
 ```
 
 任务健康重点看 `jiying_task_queue_wait_seconds`（排队等待）、`jiying_task_duration_seconds`（执行耗时）与 `jiying_task_completed_total{status}`（终态计数）；队列持续堆积或 `timeout` 增长时优先检查插件耗时与 worker 数量。接入配置是否完整看控制台连接页，或登录后请求 `/jiying/api/connect/readiness`，返回 `status=invalid` 时按 `issues[].hint` 修复。磁盘告警重点看 `.db`、`logs/` 和插件目录增长。

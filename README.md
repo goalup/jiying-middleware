@@ -76,7 +76,7 @@ Relay 补齐这一层执行面：
 - 任务与定时按归属隔离：主控可见全部，其他身份只能查看和操作自己创建的任务。
 - 危险操作写审计，审计 URL 会剥离 userinfo 与查询参数中的凭据。
 - 控制台覆盖会话、消息发送、媒体上传、功能、插件、技能、定时、执行记录、审计与运行日志。
-- `/healthz`、`/readyz`、`/metrics` 输出存活、就绪与任务排队等待、执行耗时、终态计数。
+- `/healthz` 匿名输出存活；`/readyz`、`/metrics` 输出就绪与任务排队等待、执行耗时、终态计数，默认需要 `JIYING_METRICS_TOKEN`。
 
 ## 界面
 
@@ -156,7 +156,7 @@ cd relay
 JIYING_DATA=./data ./jymw
 ```
 
-发布包已包含 `views2/assets`，解压即可运行，默认监听 `0.0.0.0:8080`。
+发布包已包含 `views2/assets`，解压即可运行，默认监听 `127.0.0.1:8080`。
 
 ### 3. 从源码编译
 
@@ -168,7 +168,7 @@ go build -o dist/jymw .
 mkdir -p dist/views2
 cp -R views2-patch/assets dist/views2/
 
-# 启动，默认监听 0.0.0.0:8080
+# 启动，默认监听 127.0.0.1:8080
 ./dist/jymw
 ```
 
@@ -180,7 +180,7 @@ JIYING_RES=/opt/jiying JIYING_DATA=/var/lib/jiying JIYING_PORT=8080 ./jymw
 
 `JIYING_RES` 默认是可执行文件所在目录，`JIYING_DATA` 默认与资源目录相同。日志位于 `<数据目录>/logs/YYYYMMDD.log`，脚本、插件、存储桶也落在数据目录下。
 
-端口优先级为环境变量 `JIYING_PORT` > 配置文件 `http.port` > 默认 `8080`；首次启动会在数据目录生成 `config.yaml` 并同步到配置桶，修改后重启生效。监听 `443` 时启用 TLS，需要在 `config.yaml` 或控制台配置 `certFile` 与 `keyFile`。其余端口按 HTTP 启动，生产环境建议由反向代理终止 TLS。
+端口优先级为环境变量 `JIYING_PORT` > 配置文件 `http.port` > 默认 `8080`，监听地址优先级为 `JIYING_BIND` > `http.bind` > 默认 `127.0.0.1`；首次启动会在数据目录生成 `config.yaml` 并同步到配置桶，修改后重启生效。Docker 镜像已设置 `JIYING_BIND=0.0.0.0`。监听 `443` 时启用 TLS，需要在 `config.yaml` 或控制台配置 `certFile` 与 `keyFile`。其余端口按 HTTP 启动，生产环境建议由反向代理终止 TLS。
 
 ### 4. 接入即应
 
@@ -248,6 +248,10 @@ dws auth login
 | `JIYING_RES` | 可执行文件目录 | 静态资源目录，必须包含 `views2/` |
 | `JIYING_DATA` | 同 `JIYING_RES` | 数据、日志、脚本、插件与存储桶 |
 | `JIYING_PORT` | `8080` | HTTP 监听端口 |
+| `JIYING_BIND` | `127.0.0.1` | HTTP 监听地址；容器镜像设为 `0.0.0.0` |
+| `JIYING_TRUSTED_PROXIES` | `127.0.0.1,::1` | 可信反向代理 IP/CIDR，逗号分隔 |
+| `JIYING_METRICS_TOKEN` | 无 | `/readyz` 与 `/metrics` 的 Bearer 令牌；未配置时默认拒绝 |
+| `JIYING_METRICS_ALLOW_ANONYMOUS` | `0` | 设为 `1` 允许匿名访问 `/readyz` 与 `/metrics` |
 | `JIYING_POLL_INTERVAL_SECONDS` | `12` | 应用间 @ 消息兜底轮询间隔，范围 5~120 秒 |
 | `JIYING_SECRET_KEY` | 自动生成 | 连接密钥加密密钥，32 字节 hex 或 base64 |
 | `JIYING_ADMIN_PASSWORD` | 自动生成 | 固定管理员口令；不设置则写入一次性引导文件 |
@@ -311,7 +315,7 @@ export JIYING_RANK4_KEY='<32 字节以上随机串>'
 - AI 接入说明：`GET /jiying/ai.txt`（无需登录）
 - OpenAPI：`GET /jiying/openapi.json`（无需登录）
 - 能力清单：`GET /jiying/api/ai/manifest`（需登录或 API Key）
-- 健康检查：`GET /healthz`、`GET /readyz`、`GET /metrics`
+- 健康检查：`GET /healthz`（匿名）、`GET /readyz`、`GET /metrics`（默认 Bearer 令牌）
 
 API Key 在控制台「AI 接入」页创建，明文只显示一次。权限从低到高为只读、运营、主人；密钥管理只接受主人账号的浏览器会话。
 
@@ -322,6 +326,7 @@ API Key 在控制台「AI 接入」页创建，明文只显示一次。权限从
 - 插件安装校验 Ed25519 签名与内容摘要，插件配置中的 `secret` 字段以 `enc:v1:` 密文落盘，接口只返回是否已设置。
 - 公开 AI 文档按 API Key 角色裁剪；任务与定时按归属隔离，危险操作写审计。
 - 审计记录会剥离 URL 中的 userinfo 与敏感查询参数。
+- 默认只监听回环地址并只信任本机代理的转发头；写操作校验同源与 CSRF，发送接口要求运营及以上角色，密码强制强度校验。
 
 ## 常见问题
 

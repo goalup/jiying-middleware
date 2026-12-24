@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -266,11 +267,8 @@ type accountAgentContext struct {
 
 const accountAIFixedSafetyPrompt = "你正在以账号主人的个人账号自动回复。不要冒充本人作出承诺、转账、授权、签署或泄露隐私信息；不确定时明确说明不确定，并建议对方直接联系本人确认。"
 
-func accountAgentSystemPrompt(base, extra, userID string) string {
-	parts := make([]string, 0, 3)
-	if base = strings.TrimSpace(base); base != "" {
-		parts = append(parts, base)
-	}
+func accountAgentSystemPrompt(extra string) string {
+	parts := make([]string, 0, 2)
 	if extra = strings.TrimSpace(extra); extra != "" {
 		parts = append(parts, extra)
 	}
@@ -330,14 +328,45 @@ var (
 )
 
 func runAccountAIAgent(ctx context.Context, convID, senderUserID, prompt string, seq int64, info accountAgentContext) (string, error) {
-	cfg := LoadAccountAIConfig()
-	return runAgent(ctx, convID, senderUserID, prompt, seq, &info, cfg.Prompt)
+	cfg := LoadAgentConfig()
+	if !cfg.ready() {
+		return "", fmt.Errorf("Agent 未配置：请设置 USER_LLM_BASE_URL / USER_LLM_API_KEY / USER_LLM_MODEL")
+	}
+	if utf8.RuneCountInString(prompt) > agentMaxPromptRunes {
+		return "", fmt.Errorf("输入过长，最多 %d 字符", agentMaxPromptRunes)
+	}
+	accountCfg := LoadAccountAIConfig()
+	msgs := make([]chatMessage, 0, cfg.MaxHistory+3)
+	msgs = append(msgs, chatMessage{Role: "system", Content: accountAgentSystemPrompt(accountCfg.Prompt)})
+	remaining := cfg.MaxContextBytes - agentMessagesBytes(msgs) - len(prompt)
+	if remaining < 0 {
+		return "", fmt.Errorf("上下文预算不足，请缩短系统提示或输入")
+	}
+	history := accountAgentContextMessages(ctx, convID, seq, info)
+	msgs = append(msgs, trimAgentHistory(history, remaining)...)
+	msgs = append(msgs, chatMessage{Role: "user", Content: prompt})
+	if agentMessagesBytes(msgs) > cfg.MaxContextBytes {
+		return "", fmt.Errorf("上下文超过预算，请缩短输入")
+	}
+	runtime := newAgentRuntime(cfg)
+	resp, err := runtime.Complete(ctx, msgs, nil, "")
+	if err != nil {
+		return "", err
+	}
+	if len(resp.Choices) == 0 {
+		return "", fmt.Errorf("模型无响应")
+	}
+	return sanitizeAgentReply(resp.Choices[0].Message.Content), nil
 }
 
-func accountAIPollInterval() time.Duration {
+var accountAIPollIntervalFn = func() time.Duration {
 	sec := envInt("JIYING_ACCOUNT_AI_POLL_INTERVAL_SECONDS", 8)
 	sec = clampInt(sec, 3, 120)
 	return time.Duration(sec) * time.Second
+}
+
+func accountAIPollInterval() time.Duration {
+	return accountAIPollIntervalFn()
 }
 
 func accountAIAppCooldown() time.Duration {
@@ -447,7 +476,7 @@ func accountAIHistoryMessages(page accountAIMessagePage, selfUserID string, trig
 	return msgs
 }
 
-func accountAgentContextMessages(ctx context.Context, convID string, seq int64, appID string, info accountAgentContext) []chatMessage {
+func accountAgentContextMessages(ctx context.Context, convID string, seq int64, info accountAgentContext) []chatMessage {
 	if info.SelfUserID == "" {
 		return nil
 	}

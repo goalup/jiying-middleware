@@ -70,6 +70,7 @@ func accountAIAPIConfigPost(c *gin.Context) {
 		jiyingErr(c, err.Error())
 		return
 	}
+	SyncAccountAIPoller(saved.Enabled)
 	detail := fmt.Sprintf("enabled=%v mode=%s whitelist=%d prompt_set=%v", saved.Enabled, saved.Mode, len(saved.Whitelist), saved.Prompt != "")
 	RecordAudit(consoleUser(c), "account_ai.config", "config", detail, "成功")
 	jiyingJSON(c, gin.H{

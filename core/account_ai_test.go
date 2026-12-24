@@ -52,13 +52,7 @@ func setupAccountAITest(t *testing.T, name string) {
 }
 
 func resetAccountAIPollerForTestForAccountAI() {
-	accountAIPoller.mu.Lock()
-	if accountAIPoller.stop != nil {
-		close(accountAIPoller.stop)
-	}
-	accountAIPoller.started = false
-	accountAIPoller.stop = nil
-	accountAIPoller.mu.Unlock()
+	StopAccountAIPoller()
 	accountAIPoller.statusMu.Lock()
 	accountAIPoller.status = accountAIStatus{}
 	accountAIPoller.lastLogError = ""
@@ -545,7 +539,7 @@ func TestAccountAIHistoryContextFromAccountAPI(t *testing.T) {
 			{"id":"m6","seq":6,"sender":{"id":"u","type":"user"},"body":{"type":"text","content":"current"}}
 		],"page":{"newest_seq":6}}}`), nil
 	}
-	msgs := accountAgentContextMessages(context.Background(), testDirectConvID, 6, "", accountAgentContext{
+	msgs := accountAgentContextMessages(context.Background(), testDirectConvID, 6, accountAgentContext{
 		SelfUserID: testAccountID, TriggerSeq: 6, TriggerID: "m6",
 	})
 	if len(msgs) != 2 || msgs[0].Role != "assistant" || msgs[0].Content != "mine" || msgs[1].Role != "user" || msgs[1].Content != "other" {

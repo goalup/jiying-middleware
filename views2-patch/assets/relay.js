@@ -1933,11 +1933,15 @@
     var dict = {
       "title": { zh: "个人账号 AI 自动回复", en: "Personal account AI auto-reply" },
       "hint": { zh: "默认关闭 · 以本人账号名义发送", en: "Off by default · replies as the account owner" },
-      "notice": { zh: "仅主控可修改。开启后，白名单会话中的新消息会发给已配置的模型，并由账号主人身份自动回复；请先确认模型、工具授权与回复范围。", en: "Only owners can edit. When enabled, new messages in selected conversations are sent to the configured model and answered as the account owner." },
+      "notice": { zh: "仅主控可修改。个人账号 AI 使用全局单一模型与下方专用提示，不继承任何应用提示、模型覆盖或工具；独立开关会实际启动/停止轮询器，不影响应用接入。", en: "Only owners can edit. Account AI uses the single global model and the dedicated prompt below with no app prompts, overrides, or tools. This switch starts and stops its poller independently of app access." },
+      "switch": { zh: "启用个人账号自动回复（独立轮询）", en: "Enable personal account auto-reply (independent poller)" },
+      "model": { zh: "使用模型", en: "Model" },
+      "model_global": { zh: "全局单一模型", en: "single global model" },
+      "stopped": { zh: "已停止", en: "Stopped" },
       "disabled": { zh: "自动回复已关闭", en: "Auto-reply is off" },
       "enabled": { zh: "自动回复已开启", en: "Auto-reply is on" },
       "running": { zh: "轮询运行中", en: "Polling" },
-      "waiting": { zh: "等待登录", en: "Waiting for sign-in" },
+      "waiting": { zh: "等待账号登录", en: "Waiting for account sign-in" },
       "channel_off": { zh: "当前实例已停用账号通道", en: "Account channel is disabled on this instance" },
       "logged_out": { zh: "账号未登录", en: "Account signed out" },
       "last_poll": { zh: "最近轮询", en: "Last poll" },
@@ -1986,7 +1990,7 @@
     if (!st.account_channel_enabled) return accountAIText("channel_off");
     if (!st.logged_in) return accountAIText("logged_out");
     if (!st.enabled) return accountAIText("disabled");
-    return st.running ? accountAIText("running") : accountAIText("waiting");
+    return st.running ? accountAIText("running") : accountAIText("stopped");
   }
 
   function accountAITypeLabel(type, builtin) {
@@ -2011,12 +2015,13 @@
     var statusBadge = st.enabled ? '<span class="badge badge-ok">' + esc(accountAIText("enabled")) + "</span>" : '<span class="badge badge-off">' + esc(accountAIText("disabled")) + "</span>";
     var h = '<div class="muted mb-8" style="font-size:12px">' + esc(accountAIText("notice")) + "</div>"
       + '<div class="conn-state ' + (st.active ? "on" : "off") + '"><span class="dot ' + (st.active ? "on" : "off") + '"></span><div class="grow"><b>' + statusBadge + " " + esc(accountAIStatusText(st)) + '</b><div class="muted">' + esc(st.account_email || "-") + " · " + esc(accountAIText("last_poll")) + ": " + esc(st.last_poll_at || "-") + "</div></div></div>"
+      + '<div class="kv mt-12"><span class="k">' + esc(accountAIText("model")) + '</span><span class="v">' + esc(st.model || "-") + "（" + esc(accountAIText("model_global")) + "）</span></div>"
       + '<div class="kv mt-12"><span class="k">' + esc(accountAIText("last_reply")) + '</span><span class="v">' + esc(st.last_reply_at || "-") + '</span></div>'
       + '<div class="kv"><span class="k">' + esc(accountAIText("today")) + '</span><span class="v">' + esc(st.today_reply_count || 0) + '</span></div>'
       + '<div class="kv"><span class="k">' + esc(accountAIText("total")) + '</span><span class="v">' + esc(st.total_replies || 0) + '</span></div>'
       + (err ? '<div class="muted mt-8" style="font-size:12px;color:var(--err)">' + esc(accountAIText("error")) + ": " + esc(err) + "</div>" : "")
       + (editable ? "" : '<div class="muted mt-8" style="font-size:12px">' + esc(accountAIText("readonly")) + "</div>")
-      + '<div class="mt-12"><label class="rl-switch"><input class="form-check-input" id="accountAIEnabled" type="checkbox"' + (cfg.enabled ? " checked" : "") + (editable ? "" : " disabled") + '> <span>' + esc(accountAIText("enabled")) + "</span></label></div>"
+      + '<div class="mt-12"><label class="rl-switch"><input class="form-check-input" id="accountAIEnabled" type="checkbox"' + (cfg.enabled ? " checked" : "") + (editable ? "" : " disabled") + '> <span>' + esc(accountAIText("switch")) + "</span></label></div>"
       + '<div class="field mt-12"><label>' + esc(accountAIText("scope")) + '</label><select class="select" id="accountAIMode"' + (editable ? "" : " disabled") + '>'
       + '<option value="whitelist"' + (cfg.mode !== "all_direct" ? " selected" : "") + ">" + esc(accountAIText("scope_whitelist")) + "</option>"
       + '<option value="all_direct"' + (cfg.mode === "all_direct" ? " selected" : "") + ">" + esc(accountAIText("scope_all")) + "</option></select></div>"

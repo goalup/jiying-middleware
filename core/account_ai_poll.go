@@ -23,6 +23,7 @@ type accountAIPollResult struct {
 type accountAIStatus struct {
 	Running                 bool                `json:"running"`
 	Active                  bool                `json:"active"`
+	Model                   string              `json:"model"`
 	AccountEmail            string              `json:"account_email"`
 	LastPollAt              string              `json:"last_poll_at"`
 	LastPollResult          accountAIPollResult `json:"last_poll_result"`
@@ -42,7 +43,8 @@ var accountAIPoller = struct {
 	mu           sync.Mutex
 	roundMu      sync.Mutex
 	started      bool
-	stop         chan struct{}
+	cancel       context.CancelFunc
+	done         chan struct{}
 	statusMu     sync.Mutex
 	status       accountAIStatus
 	lastLogError string
@@ -57,12 +59,12 @@ func accountAIPollResultError(err error) string {
 }
 
 func accountAIStatusSnapshot() accountAIStatus {
-	cfg := LoadAccountAIConfig()
 	accountAIPoller.statusMu.Lock()
 	status := accountAIPoller.status
 	accountAIPoller.statusMu.Unlock()
-	status.Running = accountAIPollerRunning()
-	status.Active = accountChannelEnabled() && cfg.Enabled && userLoggedIn()
+	status.Model = strings.TrimSpace(LoadAgentConfig().Model)
+	status.Running, status.Active = accountAIPollerLifecycle()
+	cfg := LoadAccountAIConfig()
 	status.Enabled = cfg.Enabled
 	status.AccountChannelEnabled = accountChannelEnabled()
 	status.LoggedIn = userLoggedIn()
@@ -72,44 +74,109 @@ func accountAIStatusSnapshot() accountAIStatus {
 	return status
 }
 
-func accountAIPollerRunning() bool {
+func accountAIPollerLifecycle() (running, active bool) {
 	accountAIPoller.mu.Lock()
-	defer accountAIPoller.mu.Unlock()
-	return accountAIPoller.started
+	started := accountAIPoller.cancel != nil && accountAIPoller.done != nil
+	accountAIPoller.mu.Unlock()
+	if !started {
+		return false, false
+	}
+	cfg := LoadAccountAIConfig()
+	if !cfg.Enabled {
+		return false, false
+	}
+	return true, accountChannelEnabled() && userLoggedIn()
+}
+
+func accountAIPollerRunning() bool {
+	running, _ := accountAIPollerLifecycle()
+	return running
 }
 
 func StartAccountAIPoller() {
+	if !LoadAccountAIConfig().Enabled {
+		return
+	}
 	accountAIPoller.mu.Lock()
-	if accountAIPoller.started {
+	if accountAIPoller.cancel != nil && accountAIPoller.started {
 		accountAIPoller.mu.Unlock()
 		return
 	}
+	if accountAIPoller.cancel != nil {
+		accountAIPoller.mu.Unlock()
+		StopAccountAIPoller()
+		StartAccountAIPoller()
+		return
+	}
+	pollCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	accountAIPoller.started = true
-	accountAIPoller.stop = make(chan struct{})
-	stop := accountAIPoller.stop
+	accountAIPoller.cancel = cancel
+	accountAIPoller.done = done
 	accountAIPoller.mu.Unlock()
 	go func() {
-		ticker := time.NewTicker(accountAIPollInterval())
+		defer close(done)
+		defer func() {
+			accountAIPoller.mu.Lock()
+			if accountAIPoller.done == done {
+				accountAIPoller.cancel = nil
+				accountAIPoller.done = nil
+				accountAIPoller.started = false
+			}
+			accountAIPoller.mu.Unlock()
+		}()
+		ticker := time.NewTicker(accountAIPollIntervalFn())
 		defer ticker.Stop()
+		stopTicker := make(chan struct{})
+		defer close(stopTicker)
+		go func() {
+			select {
+			case <-pollCtx.Done():
+				ticker.Stop()
+			case <-stopTicker:
+			}
+		}()
+		_, _ = runAccountAIPollOnce(pollCtx)
+		accountAIPoller.mu.Lock()
+		accountAIPoller.started = accountAIPoller.done == done && pollCtx.Err() == nil
+		accountAIPoller.mu.Unlock()
 		for {
 			select {
-			case <-stop:
+			case <-pollCtx.Done():
 				return
 			case <-ticker.C:
-				_, _ = runAccountAIPollOnce(context.Background())
+				_, _ = runAccountAIPollOnce(pollCtx)
 			}
 		}
 	}()
 }
 
-func ResetAccountAIPollerForTest() {
+func StopAccountAIPoller() {
 	accountAIPoller.mu.Lock()
-	if accountAIPoller.stop != nil {
-		close(accountAIPoller.stop)
-	}
 	accountAIPoller.started = false
-	accountAIPoller.stop = nil
+	for accountAIPoller.cancel != nil {
+		cancel := accountAIPoller.cancel
+		done := accountAIPoller.done
+		accountAIPoller.mu.Unlock()
+		cancel()
+		if done != nil {
+			<-done
+		}
+		accountAIPoller.mu.Lock()
+	}
 	accountAIPoller.mu.Unlock()
+}
+
+func SyncAccountAIPoller(enabled bool) {
+	if enabled {
+		StartAccountAIPoller()
+		return
+	}
+	StopAccountAIPoller()
+}
+
+func ResetAccountAIPollerForTest() {
+	StopAccountAIPoller()
 	accountAIPoller.statusMu.Lock()
 	accountAIPoller.status = accountAIStatus{}
 	accountAIPoller.lastLogError = ""
@@ -138,6 +205,9 @@ func accountAIPollSkipState(reason string) accountAIPollResult {
 func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 	accountAIPoller.roundMu.Lock()
 	defer accountAIPoller.roundMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return accountAIPollResult{}, err
+	}
 	cfg := LoadAccountAIConfig()
 	if !accountChannelEnabled() {
 		return accountAIPollIdleState("账号通道已停用"), fmt.Errorf("账号通道已停用")
@@ -184,6 +254,10 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 		rememberAccountConvs(rememberIDs)
 	}
 	for _, conv := range convs {
+		if err := ctx.Err(); err != nil {
+			result.LastError = "账号 AI 轮询已取消"
+			break
+		}
 		if !accountSessionValid() {
 			result.LastError = "账号会话已变化，已中止本轮"
 			break
@@ -257,6 +331,10 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 		ordered := append([]accountAIMessage(nil), page.Messages...)
 		sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Seq < ordered[j].Seq })
 		for _, msg := range ordered {
+			if err := ctx.Err(); err != nil {
+				result.LastError = "账号 AI 轮询已取消"
+				break
+			}
 			if msg.Seq <= st.LastSeq || msg.Seq > maxSeq {
 				continue
 			}
@@ -302,6 +380,12 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 				continue
 			}
 			runCtx, runCancel := context.WithTimeout(ctx, 3*time.Minute)
+			if err := runCtx.Err(); err != nil {
+				runCancel()
+				releaseMsgExec()
+				result.LastError = "账号 AI 轮询已取消"
+				break
+			}
 			out, err := accountAIAgentRunner(runCtx, conv.ID, msg.Sender.ID, prompt, msg.Seq, accountAgentContext{
 				AccountEmail: email,
 				SelfUserID:   selfID,
@@ -310,6 +394,10 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 			})
 			runCancel()
 			releaseMsgExec()
+			if err := ctx.Err(); err != nil {
+				result.LastError = ""
+				break
+			}
 			if err != nil {
 				result.LastError = accountAIPollResultError(err)
 				accountAIPoller.statusMu.Lock()
@@ -327,6 +415,10 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 				continue
 			}
 			result.Matched++
+			if err := ctx.Err(); err != nil {
+				result.LastError = "账号 AI 轮询已取消"
+				break
+			}
 			if !accountSessionValid() {
 				result.LastError = "账号会话已变化，已中止本轮"
 				st.LastSeq = msg.Seq
@@ -334,6 +426,10 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 				break
 			}
 			sentID, sendErr := accountAISendMessage(ctx, conv.ID, msg.ID, map[string]any{"type": "markdown", "content": out})
+			if ctx.Err() != nil {
+				result.LastError = "账号 AI 轮询已取消"
+				break
+			}
 			if sendErr != nil {
 				sentID, sendErr = accountAISendMessage(ctx, conv.ID, msg.ID, map[string]any{"type": "text", "content": out})
 			}

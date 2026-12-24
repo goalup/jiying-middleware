@@ -448,7 +448,14 @@
 - 后台轮询：个人账号通过 HTTP 轮询 `/api/client/conversations` 与消息接口，轮询器单例启动、single-flight 防重入，首轮只初始化会话水位，不回放历史消息。后台 tick 与手动检查共用同一轮互斥状态。
 - 配置与持久化：`relay_account_ai_config` 保存默认关闭的 `enabled/mode/whitelist/allow_app_conversations/prompt/daily_limit_per_conversation/burst_limit_per_minute`；`relay_account_ai_state` 按邮箱隔离保存水位、日期/分钟计数和最近回复信息。状态不含消息正文、token 或服务地址。
 - 触发护栏：默认白名单模式；群聊必须带精确 `{(@user/<selfUserID>)}` 标记；内置助手、撤回、空文本、非文本消息、系统/机器人发送者与自己的消息全部跳过；应用会话必须白名单且开启 `allow_app_conversations`，并带冷却与 `reply_to_message_id` 防回环。
-- Agent 与发送：账号自动回复读取账号接口历史构建上下文，发送者 ID 始终使用触发消息的实际发送者；模型与工具循环保持原有应用授权；回复以账号快照通过 `SendMessageAsUser` 发送，Markdown 失败回退纯文本，失败不发送错误提示并推进水位。
+- Agent 与发送：账号自动回复读取账号接口历史构建上下文，发送者 ID 始终使用触发消息的实际发送者；独立于应用插件，只使用全局单一模型、账号专用提示与固定安全提示，不下发任何工具；回复以账号快照通过 `SendMessageAsUser` 发送，Markdown 失败回退纯文本，失败不发送错误提示并推进水位。
 - API 与文档：新增 `GET/POST /jiying/api/account-ai/config`、`GET /jiying/api/account-ai/conversations` 与 `POST /jiying/api/account-ai/poll`，分别要求 readonly/master/readonly/ops；`/jiying/ai.txt`、`/jiying/openapi.json` 与接入页控制台已同步。
 
 完整设计与边界见 `docs/account-ai-auto-reply.md`。
+
+### 个人账号 AI 独立启停（Wave 5）
+
+- 去耦合：账号 Agent 使用全局 `AgentConfig` 模型、预算与账号接口历史，忽略 `AppSystems`、`AppOverrides` 与应用工具；系统提示仅由账号 `prompt` 和固定安全提示组成。
+- 独立生命周期：保存账号配置 `enabled=true` 后立即同步启动单一轮询循环并完成首轮检查，重复启用不重复创建循环；`enabled=false` 时取消 context 并等待退出，模型调用和发送前后均检查取消，关闭后不会继续发送。
+- 状态：`status.model` 返回只读全局模型名；`running` 表示轮询循环实际存在，`active` 仅在开关开启、账号通道启用、已登录且循环运行时为真；关闭或等待登录时 `last_error` 保持空闲语义。
+- 控制台：接入页明确说明不继承应用提示/模型/工具，显示全局模型与运行/停止/等待登录状态；独立开关只影响个人账号自动回复。

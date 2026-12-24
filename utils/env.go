@@ -80,11 +80,11 @@ func String(v interface{}) string {
 		return v2String(s)
 	}
 }
-func GetClientIP(c interface{ RemoteIP() string }) string {
+func GetClientIP(c interface{ ClientIP() string }) string {
 	if c == nil {
 		return ""
 	}
-	return c.RemoteIP()
+	return c.ClientIP()
 }
 
 func Int64(s string) int64 {

@@ -14,6 +14,7 @@ func InitCore() error {
 	persistSessionKey()
 	initCvt()
 	initYamlConf()
+	ConfigureTrustedProxies()
 	InitReplies()
 	initToHandleMessage()
 	initDataHome()

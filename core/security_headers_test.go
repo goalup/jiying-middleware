@@ -41,11 +41,24 @@ func TestSecurityHeaders(t *testing.T) {
 func TestSecurityHeadersHSTSBehindProxy(t *testing.T) {
 	r := newHeaderTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("X-Forwarded-Proto", "https")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	if w.Header().Get("Strict-Transport-Security") == "" {
 		t.Fatal("HTTPS 请求应下发 HSTS")
+	}
+}
+
+func TestSecurityHeadersIgnoresUntrustedForwardedProto(t *testing.T) {
+	r := newHeaderTestServer()
+	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req.RemoteAddr = "192.0.2.10:12345"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if got := w.Header().Get("Strict-Transport-Security"); got != "" {
+		t.Fatalf("不可信来源伪造 X-Forwarded-Proto 不应下发 HSTS，got %q", got)
 	}
 }
 

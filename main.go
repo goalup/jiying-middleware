@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -77,10 +78,8 @@ func main() {
 			port = p
 		}
 	}
-	addr := "0.0.0.0:" + strconv.Itoa(port)
-	if port == 443 {
-		addr = ":443"
-	}
+	bind := core.HTTPBind()
+	addr := net.JoinHostPort(bind, strconv.Itoa(port))
 	srv := &http.Server{Addr: addr, Handler: core.Server, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		var err error
@@ -89,7 +88,7 @@ func main() {
 			keyFile := core.BucketApp.GetString("keyFile")
 			err = srv.ListenAndServeTLS(certFile, keyFile)
 		} else {
-			core.GetMyLog().Info("Http服务已运行(%d)。", port)
+			core.GetMyLog().Info("Http服务已运行(%s)。", addr)
 			err = srv.ListenAndServe()
 		}
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {

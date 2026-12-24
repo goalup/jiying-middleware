@@ -119,11 +119,8 @@ var aiEndpoints = []apiDoc{
 
 func requestBaseURL(c *gin.Context) string {
 	scheme := "http"
-	if c.Request.TLS != nil {
+	if RequestIsHTTPS(c) {
 		scheme = "https"
-	}
-	if proto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")); proto != "" {
-		scheme = strings.Split(proto, ",")[0]
 	}
 	host := c.Request.Host
 	if host == "" {

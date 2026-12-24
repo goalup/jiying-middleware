@@ -25,12 +25,15 @@ func init() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	Server = gin.New()
+	// Gin 默认信任所有代理；在读取 config.yaml 前先限制为回环，避免启动窗口接受伪造转发头。
+	_ = Server.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	// multipart 超过该内存阈值后落临时文件，避免大文件上传直接占满进程内存。
 	Server.MaxMultipartMemory = 8 << 20
 	Server.Use(gin.RecoveryWithWriter(io.Discard))
 	Server.Use(securityHeaders())
 	Server.Use(traceIDMiddleware())
 	Server.Use(accessLog())
+	Server.Use(csrfProtection())
 
 	SessionStore = newSessionStore(securecookie.GenerateRandomKey(32))
 	OpenServer = Server.Group("/open")
@@ -75,7 +78,7 @@ func securityHeaders() gin.HandlerFunc {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self'")
-		if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+		if RequestIsHTTPS(c) {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 		c.Next()

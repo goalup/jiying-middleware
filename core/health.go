@@ -1,8 +1,10 @@
 package core
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -10,11 +12,38 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// registerHealthAPI 暴露匿名探针与指标；探针不返回任何凭据或业务数据。
+// registerHealthAPI 暴露存活探针、就绪探针与指标；就绪与指标默认需要 Bearer token。
 func registerHealthAPI() {
 	Server.GET("/healthz", healthz)
-	Server.GET("/readyz", readyz)
-	Server.GET("/metrics", metrics)
+	Server.GET("/readyz", requireMetricsAuth(), readyz)
+	Server.GET("/metrics", requireMetricsAuth(), metrics)
+}
+
+// requireMetricsAuth 校验 JIYING_METRICS_TOKEN；未配置且未显式放开匿名访问时拒绝请求。
+func requireMetricsAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if MetricsAllowAnonymous() {
+			c.Next()
+			return
+		}
+		token := strings.TrimSpace(os.Getenv("JIYING_METRICS_TOKEN"))
+		if token == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
+			return
+		}
+		authorization := strings.TrimSpace(c.GetHeader("Authorization"))
+		const prefix = "Bearer "
+		if len(authorization) <= len(prefix) || !strings.EqualFold(authorization[:len(prefix)], prefix) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
+			return
+		}
+		got := strings.TrimSpace(authorization[len(prefix):])
+		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
+			return
+		}
+		c.Next()
+	}
 }
 
 func healthz(c *gin.Context) {

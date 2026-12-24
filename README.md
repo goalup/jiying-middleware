@@ -193,7 +193,9 @@ export JIYING_APP_SECRET='<应用连接密钥>'
 ./jymw
 ```
 
-源码构建时将 `./jymw` 换成 `./dist/jymw`。也可以启动后登录控制台，在「接入系统」或「连接池」中填写应用地址、应用 ID 与密钥。账号通道使用邮箱密码或验证码登录，两者可以同时接入。
+源码构建时将 `./jymw` 换成 `./dist/jymw`。也可以启动后登录控制台，在「接入系统」或「连接池」中填写应用地址、应用 ID 与密钥。账号通道使用邮箱密码或验证码登录，两者可以同时接入；账号配置以控制台账号池为唯一运行时来源。
+
+无控制台场景可用 `JIYING_HTTP_URL`、`JIYING_USER_EMAIL`、`JIYING_USER_PASSWORD` 显式提供初始账号；这些变量只在账号池没有可用配置时作为回退，详见 `docs/production.md`。旧版 `relay_conn.account` 只在账号池为空时读取迁移。
 
 首次启动会生成管理员引导口令，写入 `<数据目录>/admin-initial-password.txt`；首次登录成功后该文件自动删除。需要固定口令时设置 `JIYING_ADMIN_PASSWORD`。
 
@@ -312,6 +314,7 @@ export JIYING_RANK4_KEY='<32 字节以上随机串>'
 
 - 开发方案与实现记录：`docs/jiying-middleware.md`
 - 生产部署、Docker、反向代理、备份恢复、告警与多实例边界：`docs/production.md`
+- 账号通道与应用隔离说明：`docs/account-isolation-2026-12.md`
 - AI 接入说明：`GET /jiying/ai.txt`（无需登录）
 - OpenAPI：`GET /jiying/openapi.json`（无需登录）
 - 能力清单：`GET /jiying/api/ai/manifest`（需登录或 API Key）
@@ -327,6 +330,9 @@ API Key 在控制台「AI 接入」页创建，明文只显示一次。权限从
 - 公开 AI 文档按 API Key 角色裁剪；任务与定时按归属隔离，危险操作写审计。
 - 审计记录会剥离 URL 中的 userinfo 与敏感查询参数。
 - 默认只监听回环地址并只信任本机代理的转发头；写操作校验同源与 CSRF，发送接口要求运营及以上角色，密码强制强度校验。
+- 个人账号配置由账号池统一保存，会话请求使用一次性快照；发送身份 `auto` 只在应用身份可用时生效，需账号身份要显式指定 `identity=user`。
+- `identity=user` 功能需同时通过插件可见范围与 `user_apps` 账号授权范围校验；未配置 `user_apps` 时仅默认应用可用。
+- 应用与账号的临时文件读取按会话归属隔离，未知归属失败关闭，不再跨身份回退。
 
 ## 常见问题
 

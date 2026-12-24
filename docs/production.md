@@ -156,3 +156,19 @@ bbolt 是单写者嵌入式数据库，`middleware.db` 不能由多个进程同�
 账号通道停用的实例不会自动登录、不会做定时健康检查，账号侧接口与上传会直接返回“已在本实例停用”。钉钉连接器停用的实例同样会拒绝配置、启停与工具调用，Agent 也看不到钉钉工具。定时调度停用的实例只停止自动触发，任务定义、列表与手动执行继续可用。
 
 核对方式：`/jiying/api/connect/status` 的 `runtime.instance` 与控制台连接页展示实例 ID 与职责；`/metrics` 的 `jiying_instance_info{instance,app_shard,account,cron,dingtalk}` 可聚合检查是否存在职责重叠。`/readyz` 仍是单实例就绪判断，只校验存储与任务队列。
+
+## 7. 账号通道与无控制台部署
+
+账号配置优先来自控制台管理的账号池（`relay_accounts` 与 `relay_active_account`）。旧版 `relay_conn.account` 只在账号池为空时作为一次性迁移来源读取；保存账号后不会再回写该字段。账号密码与会话 token 都加密存储，日志与状态接口不输出完整凭据。
+
+没有控制台可操作的场景可在进程环境中显式设置账号参数：
+
+```bash
+JIYING_HTTP_URL=https://jiying.example.com
+JIYING_USER_EMAIL=operator@example.com
+JIYING_USER_PASSWORD=<账号密码>
+```
+
+`CurrentAccountConfig()` 优先使用账号池当前账号；上述三个变量只在账号池没有可用配置时作为回退。邮箱验证码账号不能仅靠密码环境变量完成登录，首次仍需在控制台或调用验证码接口获取并登录会话。若使用自建测试地址且解析到回环或私网，需显式设置 `JIYING_ALLOW_PRIVATE_HOSTS=1`，云元数据地址始终拒绝。
+
+建议为账号通道、应用通道与定时调度统一配置稳定的加密主密钥；迁移数据目录时同时迁移 `.relay_secret_key`，否则账号池与落盘 token 都无法解密。

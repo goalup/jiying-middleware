@@ -20,11 +20,11 @@ type apiDoc struct {
 
 var aiEndpoints = []apiDoc{
 	{"GET", "/jiying/api/overview", "总览：连接、账号、应用、功能、定时、任务、插件与就绪状态", "readonly", nil, ""},
-	{"GET", "/jiying/api/features", "功能列表（名称、类型、目标、权限、启用状态、应用范围）", "readonly", nil, "apps 为空或 [\"*\"] 表示全部应用；apps_locked=true 表示范围由控制台手动指定"},
+	{"GET", "/jiying/api/features", "功能列表（名称、类型、目标、权限、启用状态、应用范围与账号身份授权范围）", "readonly", nil, "apps 控制插件可见应用；user_apps 仅对 identity=user 生效，为空时仅允许默认应用，* 表示全部应用"},
 	{"POST", "/jiying/api/feature/toggle", "启用或停用功能", "ops", []string{"name", "enabled"}, `enabled 取 "true"/"false"`},
 	{"POST", "/jiying/api/feature/install", "安装 HTTP 功能（转发到外部地址）", "ops", []string{"name", "url"}, ""},
 	{"POST", "/jiying/api/feature/delete", "删除功能；脚本型功能会同步删除插件文件", "ops", []string{"name"}, "破坏性操作，执行前确认"},
-	{"POST", "/jiying/api/feature/update", "调整功能的权限范围、身份、确认与应用范围", "ops", []string{"name", "target", "scope", "identity", "confirm", "apps", "reset_apps"}, "仅 http 功能可改 target；apps 支持 JSON 数组或逗号/空格分隔，* 表示全部应用；手动保存后 apps_locked=true，插件重装/重扫保留；reset_apps=true 恢复插件清单声明并解锁"},
+	{"POST", "/jiying/api/feature/update", "调整功能的权限范围、身份、确认、应用范围与账号身份授权范围", "ops", []string{"name", "target", "scope", "identity", "confirm", "apps", "user_apps", "reset_apps"}, "仅 http 功能可改 target；apps 支持 JSON 数组或逗号/空格分隔，* 表示全部应用；手动保存后 apps_locked=true，插件重装/重扫保留；user_apps 仅对 identity=user 生效，为空时仅允许默认应用，* 表示全部应用；reset_apps=true 恢复插件清单声明并解锁"},
 	{"POST", "/jiying/api/feature/run", "执行功能并返回输出", "ops", []string{"name", "args"}, "args 为字符串，按功能自行解析；按当前用户权限与会话归属应用校验"},
 	{"GET", "/jiying/api/scripts", "插件列表与清单（title/class/service/apps/description/rules/config_schema）", "readonly", nil, "apps 为插件声明的应用范围；功能上的 apps_locked 表示控制台手动覆盖"},
 	{"POST", "/jiying/api/script/get", "读取插件源码与语言", "ops", []string{"name"}, ""},
@@ -65,8 +65,8 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/connect/account/logout", "退出即应账号", "ops", nil, ""},
 	{"GET", "/jiying/api/connect/account/health", "账号健康快照", "readonly", nil, ""},
 	{"POST", "/jiying/api/connect/account/health/check", "立即检查账号健康", "ops", nil, ""},
-	{"POST", "/jiying/api/connect/request-code", "请求邮箱验证码", "ops", []string{"email"}, ""},
-	{"POST", "/jiying/api/connect/login-code", "使用验证码登录", "ops", []string{"email", "code"}, ""},
+	{"POST", "/jiying/api/connect/request-code", "请求邮箱验证码", "ops", []string{"base_url", "email"}, "base_url 为空时使用该邮箱在账号池中保存的服务地址"},
+	{"POST", "/jiying/api/connect/login-code", "使用验证码登录", "ops", []string{"base_url", "email", "code"}, "base_url 为空时使用该邮箱在账号池中保存的服务地址"},
 	{"GET", "/jiying/api/connections", "连接池快照（应用与账号，含昵称与头像）", "readonly", nil, ""},
 	{"POST", "/jiying/api/connections/app", "新增或更新连接池应用", "ops", []string{"app_id", "ws_url", "app_secret"}, "app_secret 传 **** 表示沿用已存密钥"},
 	{"POST", "/jiying/api/connections/app/delete", "从连接池删除应用", "ops", []string{"app_id"}, "破坏性操作，执行前确认"},
@@ -265,7 +265,7 @@ func aiManifest(c *gin.Context) {
 			"before_write":  "先读后写；删除、停用、退出、改角色属于破坏性操作，执行前向用户确认",
 			"side_effects":  "发送消息、执行功能、运行插件都会产生真实外部效果",
 			"multi_app":     "会话归属应用决定发送通道、功能可见性、工具契约与系统提示；发送类接口不接受 app_id。未记录归属时回退默认应用，已记录但应用离线时失败关闭。",
-			"app_scope":     "功能 apps 为空或 [\"*\"] 表示全部应用；控制台手动保存后 apps_locked=true，重装/重扫保留手动范围；传 reset_apps=true 恢复插件清单声明。",
+			"app_scope":     "插件可见范围由 apps 控制，为空或 [\"*\"] 表示全部应用；控制台手动保存后 apps_locked=true，重装/重扫保留手动范围；reset_apps=true 恢复插件清单声明。identity=user 功能另受 user_apps 约束：为空仅允许默认应用，[ \"*\" ] 表示全部应用，其余按应用 ID 匹配。",
 			"idempotency":   "发送类接口不支持幂等键，重试前先查 /messages",
 			"no_simulation": "除 send/unified 的 dry_run=true 外，没有演练模式",
 		},
@@ -516,8 +516,10 @@ func buildAIGuide(base, scope string, public bool) string {
 四、多应用与会话归属
 - 发送、功能执行、Agent 工具与系统提示都按会话归属应用选择通道、权限与提示
 - 发送类接口只传 conversation_id，不接收 app_id；未记录归属时回退默认应用，已记录但应用离线时拒绝发送
+- identity=auto 只在会话归属应用在线时使用应用身份，探测失败返回错误；需个人账号时显式传 identity=user
 - 账号未登录或账号看不到会话时，消息接口按归属应用回退，响应 data.source=app
 - 功能 apps 为空或 ["*"] 表示全部应用；手工保存后 apps_locked=true，插件重装/重扫保留；传 reset_apps=true 恢复插件清单
+- identity=user 功能还必须在 user_apps 中授权当前应用；user_apps 为空时仅默认应用，* 表示全部应用
 - Agent 的 app_systems 按应用覆盖系统提示；system 留空即恢复全局提示
 
 五、常用流程
@@ -533,7 +535,7 @@ func buildAIGuide(base, scope string, public bool) string {
 - 发送文件：POST /jiying/api/send/file  conversation_id,file_id,name,size
 - 预演发送：POST /jiying/api/send/unified  conversation_id,text,dry_run=true
 - 正式发送：同上去掉 dry_run；身份不确定时先 dry_run
-- 调整范围：POST /jiying/api/feature/update  name,apps（JSON 数组）或 reset_apps=true
+- 调整范围：POST /jiying/api/feature/update  name,apps（JSON 数组）或 reset_apps=true；账号身份授权用 user_apps
 - 排障：GET /jiying/api/logs?tail=200&day=YYYYMMDD
 `)
 	}

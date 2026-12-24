@@ -73,7 +73,7 @@ func TestOpenAPIHasSecuritySchemesAndPaths(t *testing.T) {
 
 func TestAIDocsCoverMultiAppContract(t *testing.T) {
 	guide := buildAIGuide("http://127.0.0.1:8080", RoleMaster, false)
-	for _, want := range []string{"多应用与会话归属", "relay_app_id", "source=app", "apps_locked", "reset_apps", "app_systems", "apps: app-id-1"} {
+	for _, want := range []string{"多应用与会话归属", "relay_app_id", "source=app", "apps_locked", "reset_apps", "app_systems", "apps: app-id-1", "user_apps", "identity=auto"} {
 		if !strings.Contains(guide, want) {
 			t.Errorf("ai.txt 缺少多应用说明: %q", want)
 		}
@@ -83,7 +83,7 @@ func TestAIDocsCoverMultiAppContract(t *testing.T) {
 		docs[ep.Method+" "+ep.Path] = ep.Summary + " " + ep.Notes
 	}
 	checks := map[string][]string{
-		"POST /jiying/api/feature/update":           {"apps_locked", "reset_apps"},
+		"POST /jiying/api/feature/update":           {"apps_locked", "reset_apps", "user_apps"},
 		"GET /jiying/api/conversations":             {"relay_app_"},
 		"GET /jiying/api/messages":                  {"source=app"},
 		"GET /jiying/api/conversation/capabilities": {"app_online", "app_known"},

@@ -426,6 +426,17 @@
 - 测试覆盖：新增 7 个调度器测试，覆盖真实触发与统计回写、带会话功能命令、连续失败熔断、纯文本会话派发、一次性任务清理、重入跳过与调度关闭；更新 1 个权限回归测试。
 - `cron:` 分支行为变化：保留归属校验，但不再把 `cron:<名称>` 当作可执行命令并返回假成功，直接返回明确错误；定时任务应通过调度器或手动运行接口执行。
 
+### 个人账号通道正确性与应用隔离
+
+- 账号配置单一来源：`relay_accounts` 与 `relay_active_account` 是唯一运行时来源，`relay_conn.account` 只在账号池为空时作为迁移读取，保存时不再双写；账号保存失败会向接口返回错误，登录流程先成功落库再切换内存会话。
+- 账号会话快照：会话以包含邮箱、BaseURL、token、安全 HTTP 客户端与 `code_login` 的不可变快照保存；登录、切号、重启恢复与 401 失效都按快照处理，旧请求的 401 只清理匹配 token，避免覆盖新登录。账号通道的登录、验证码、普通调用、上传与临时文件请求统一使用带 cookie jar 的出站防护客户端。
+- 按邮箱解析配置：`connect/account`、连接测试、验证码请求与登录都按提交邮箱精确查找账号池；`password=****` 仅复用同邮箱、同 BaseURL 且非验证码账号的已存密码，换地址或换邮箱必须重新输入。
+- 会话生命周期：验证码账号未登录时状态为 `expired`、就绪度仍为 `configured`；退出或删除账号会清理内存快照、落盘 token 与资料缓存，删除当前账号时切换到池中下一账号或清空。`accountConversationScope()` 只认当前实际登录会话的邮箱。
+- 身份隔离：`send/unified` 的 `identity=auto` 只在会话归属应用在线时使用应用身份，失败返回明确错误；个人账号发送需显式 `identity=user`。功能在原有 `apps` 之外新增 `user_apps`，仅对 `identity=user` 生效，未配置时仅默认应用，`*` 为全部应用，执行层与 Agent 工具契约同时校验。
+- 媒体与脚本边界：应用会话临时文件只走应用通道，账号会话只走账号通道，归属未知失败关闭；脚本环境仅在执行 `identity=user` 功能时注入 `JIYING_ACCOUNT_BASE_URL` 与 `JIYING_ACCOUNT_EMAIL`，普通应用插件不再看到账号元数据。
+- 控制台：验证码表单增加发送倒计时与真实错误展示，账号状态卡片提示验证码账号重新登录入口；账号列表的切换/移除按钮按 ops 权限显示，功能详情对 `identity=user` 功能提供仅 master 可编辑的账号授权应用选择。
+- AI 文档：`/jiying/ai.txt`、`/jiying/openapi.json` 与 `/jiying/api/ai/manifest` 已同步 `user_apps`、`identity=auto` 不降级与账号授权范围说明。
+
 ### 仓库治理
 
 - 构建与版本：`main.go` 新增 `-version` 及可注入的 `version` / `commit` / `buildTime`；新增根目录 `Makefile`，提供 `build`、`test`、`race`、`vet`、`fmt-check`、`clean` 与 `version`，构建保留 Go module buildinfo。

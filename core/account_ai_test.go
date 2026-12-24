@@ -616,13 +616,25 @@ func TestAccountAIPollSkipsWhenDisabledOrLoggedOut(t *testing.T) {
 		t.Fatal("disabled poller must not call upstream")
 		return nil, nil
 	}
+	accountAIPoller.statusMu.Lock()
+	accountAIPoller.status.LastPollAt = "2026-12-24T09:59:00Z"
+	accountAIPoller.status.LastError = "旧错误"
+	accountAIPoller.statusMu.Unlock()
 	if _, err := runAccountAIPollOnce(context.Background()); err == nil || !strings.Contains(err.Error(), "未启用") {
 		t.Fatalf("want disabled error, got %v", err)
+	}
+	status := accountAIStatusSnapshot()
+	if status.LastError != "" || status.LastPollAt != "2026-12-24T09:59:00Z" {
+		t.Fatalf("disabled poll must stay idle: %+v", status)
 	}
 	saveTestAccountAIConfig(t, AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist})
 	clearSessionSnapshot("")
 	if _, err := runAccountAIPollOnce(context.Background()); err == nil || !strings.Contains(err.Error(), "未登录") {
 		t.Fatalf("want logged-out error, got %v", err)
+	}
+	status = accountAIStatusSnapshot()
+	if status.LastError != "" || status.LastPollAt != "2026-12-24T09:59:00Z" {
+		t.Fatalf("logged-out poll must stay idle: %+v", status)
 	}
 }
 

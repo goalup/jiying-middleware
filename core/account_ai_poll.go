@@ -117,6 +117,15 @@ func ResetAccountAIPollerForTest() {
 	resetAccountAIStateCache()
 }
 
+// accountAIPollIdleState 记录预期的轮询跳过，不把关闭/未登录状态当成错误。
+func accountAIPollIdleState(reason string) accountAIPollResult {
+	accountAIPoller.statusMu.Lock()
+	accountAIPoller.status.LastError = ""
+	accountAIPoller.status.LastPollResult = accountAIPollResult{LastError: reason}
+	accountAIPoller.statusMu.Unlock()
+	return accountAIPollResult{LastError: reason}
+}
+
 func accountAIPollSkipState(reason string) accountAIPollResult {
 	accountAIPoller.statusMu.Lock()
 	accountAIPoller.status.LastPollAt = accountAINow().Format(time.RFC3339)
@@ -131,14 +140,14 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 	defer accountAIPoller.roundMu.Unlock()
 	cfg := LoadAccountAIConfig()
 	if !accountChannelEnabled() {
-		return accountAIPollSkipState("账号通道已停用"), fmt.Errorf("账号通道已停用")
+		return accountAIPollIdleState("账号通道已停用"), fmt.Errorf("账号通道已停用")
 	}
 	if !cfg.Enabled {
-		return accountAIPollSkipState("自动回复未启用"), fmt.Errorf("自动回复未启用")
+		return accountAIPollIdleState("自动回复未启用"), fmt.Errorf("自动回复未启用")
 	}
 	email := strings.TrimSpace(UserSessionEmail())
 	if !userLoggedIn() || email == "" {
-		return accountAIPollSkipState("账号未登录"), fmt.Errorf("账号未登录")
+		return accountAIPollIdleState("账号未登录"), fmt.Errorf("账号未登录")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	selfID, err := accountAISelfUserID(callCtx)

@@ -1928,7 +1928,7 @@
   /* ---------- 接入系统 ---------- */
   var CONN_TAB = "app";
   var codeSendTimer = null;
-  var accountAIState = { loaded: false, config: null, status: null, conversations: [], query: "", error: "" };
+  var accountAIState = { loaded: false, config: null, status: null, conversations: [], selected: [], query: "", error: "" };
   function accountAIText(key) {
     var dict = {
       "title": { zh: "个人账号 AI 自动回复", en: "Personal account AI auto-reply" },
@@ -2026,7 +2026,7 @@
       + '<div class="field" style="flex:1"><label>' + esc(accountAIText("burst")) + '</label><input class="input" id="accountAIBurst" type="number" min="1" max="60" value="' + esc(cfg.burst_limit_per_minute || 12) + '"' + (editable ? "" : " disabled") + "></div></div>"
       + '<div class="panel-head mt-12" style="padding-left:0;padding-right:0"><h3>' + esc(accountAIText("whitelist")) + '</h3><input class="input" id="accountAISearch" type="search" placeholder="' + esc(accountAIText("search")) + '" value="' + esc(accountAIState.query) + '" style="max-width:230px"></div>'
       + '<div id="accountAIConvs" class="mt-8"></div>'
-      + '<div class="input-row mt-12"><button class="btn btn-primary" id="accountAISave"' + (editable ? "" : " disabled") + ">" + esc(accountAIText("save")) + '</button><button class="btn btn-ghost" id="accountAICheck">' + esc(accountAIText("check")) + '</button><button class="btn btn-ghost" id="accountAIReload">' + esc(accountAIText("reload")) + "</button></div>";
+      + '<div class="input-row mt-12"><button class="btn btn-primary" id="accountAISave"' + (editable ? "" : " disabled") + ">" + esc(accountAIText("save")) + '</button><button class="btn btn-ghost" id="accountAICheck"' + (roleAllowed("ops") ? "" : " disabled") + ">" + esc(accountAIText("check")) + '</button><button class="btn btn-ghost" id="accountAIReload">' + esc(accountAIText("reload")) + "</button></div>";
     box.innerHTML = h;
     renderAccountAIConversations();
     bindAccountAIPanel();
@@ -2036,7 +2036,7 @@
     var box = $("#accountAIConvs");
     if (!box) return;
     var selected = {};
-    (((accountAIState.config || {}).whitelist) || []).forEach(function (id) { selected[id] = true; });
+    (accountAIState.selected || []).forEach(function (id) { selected[id] = true; });
     var query = String(accountAIState.query || "").trim().toLowerCase();
     var items = (accountAIState.conversations || []).filter(function (item) {
       if (item.is_builtin_assistant) return false;
@@ -2060,6 +2060,14 @@
         + esc(accountAITypeLabel(item.type, false)) + " · " + esc(item.member_count || 0) + " 人 · " + esc(item.last_active_at || item.last_message_at || "-")
         + (item.eligible ? "" : " · " + esc(item.note || accountAIText("ineligible"))) + "</span></span></label>";
     }).join("");
+    $$("#accountAIConvs [data-account-ai-conv]").forEach(function (input) {
+      input.addEventListener("change", function () {
+        var id = input.getAttribute("data-account-ai-conv") || "";
+        var next = accountAIState.selected.filter(function (item) { return item !== id; });
+        if (input.checked && id) next.push(id);
+        accountAIState.selected = next;
+      });
+    });
   }
 
   function loadAccountAISettings(cb) {
@@ -2073,6 +2081,8 @@
       }
       accountAIState.config = (r.data && r.data.config) || {};
       accountAIState.status = (r.data && r.data.status) || {};
+      accountAIState.selected = (accountAIState.config.whitelist || accountAIState.config.Whitelist || []).slice();
+      accountAIState.selected = accountAIState.selected.map(function (id) { return String(id); }).filter(function (id) { return id; }).sort();
       api("/jiying/api/account-ai/conversations").then(function (cr) {
         accountAIState.loaded = true;
         accountAIState.conversations = cr.code === 200 && cr.data && cr.data.conversations ? cr.data.conversations : [];
@@ -2107,10 +2117,7 @@
     if (save) {
       save.addEventListener("click", function () {
         if (!roleAllowed("master")) { toast(accountAIText("readonly"), "err"); return; }
-        var ids = [];
-        $$("#accountAIConvs [data-account-ai-conv]").forEach(function (input) {
-          if (input.checked) ids.push(input.getAttribute("data-account-ai-conv"));
-        });
+        var ids = accountAIState.selected.slice().sort();
         save.disabled = true;
         api("/jiying/api/account-ai/config", { method: "POST", form: {
           enabled: $("#accountAIEnabled") && $("#accountAIEnabled").checked ? "true" : "false",
@@ -2126,6 +2133,7 @@
             toast(accountAIText("saved"), "ok");
             accountAIState.config = (r.data && r.data.config) || accountAIState.config;
             accountAIState.status = (r.data && r.data.status) || accountAIState.status;
+            accountAIState.selected = ((accountAIState.config && (accountAIState.config.whitelist || accountAIState.config.Whitelist)) || []).slice().map(function (id) { return String(id); }).filter(function (id) { return id; }).sort();
             accountAIState.error = "";
             renderAccountAIPanel();
           } else toast(r.msg || accountAIText("save_failed"), "err");
@@ -2164,7 +2172,7 @@
       + "</div></div>"
       + "</div>"
       + '<div class="panel mt-16" id="accountAIPanel"><div class="panel-head"><h3>个人账号 AI 自动回复</h3><span class="hint">默认关闭 · 以本人账号名义发送</span></div><div class="panel-body" id="accountAIBody"></div></div>';
-    accountAIState = { loaded: false, config: null, status: null, conversations: [], query: "", error: "" };
+    accountAIState = { loaded: false, config: null, status: null, conversations: [], selected: [], query: "", error: "" };
     renderAccountAIPanel();
     $$("#connTabs button").forEach(function (b) {
       b.addEventListener("click", function () { setConnTab(b.getAttribute("data-tab")); });

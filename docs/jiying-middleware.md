@@ -64,7 +64,7 @@
 
 聊天、定时、外部 webhook 进同一个队列。一条任务记录功能名、参数、会话、发起人、状态和结果。状态为待执行、待确认、执行中、完成、失败、已取消、超时，单任务执行超时默认 2 分钟；记录耗时、重试次数与错误码。重启时，执行中的任务改回待执行。
 
-定时沿用现有 cron。到点不直接跑，而是入队。跑完把摘要发回绑定的会话。
+定时沿用现有 cron 调度器。到点由调度器直接异步执行，执行结果写入任务记录；纯文本命令会派发回绑定的会话。
 
 需要确认的功能先发选择卡片，用户点确认才入队执行。取消则标记失败，不调用外部服务。
 
@@ -415,3 +415,19 @@
 - 定时编辑：新增 `POST /jiying/api/cron/update`，按 `id` 更新 `name` / `cron` / `command` / `chat_id`，未传字段保持不变。更新前校验表达式、功能命令与归属，成功后先移除旧调度再挂载新调度，避免留下旧触发器；失败路径不修改原任务。控制台定时任务行新增编辑入口并复用新建弹窗。
 - 定时可见性：`CronCmdsSnapshotFor` 按调用者裁剪，主控看全部，其他身份只看本人创建的任务；`cronManageable` 以角色为准，只读 API Key 即使用户是主控也不能管理他人任务。AI 文档中的定时列表同样按调用者裁剪。
 - 调度指标：`/metrics` 新增 `jiying_task_queue_wait_seconds`（入队到开始执行）、`jiying_task_duration_seconds`（执行耗时）与 `jiying_task_completed_total{status}`，均为 Prometheus 文本格式并带累计桶；不引入第三方依赖，桶覆盖 10ms~120s。
+
+## 当前实现补充（2026-12-24）
+
+### 定时调度修复
+
+- 根因：cron 到点后把 `cron:<名称>` 任务入队，但该任务通常没有会话 ID，`feature.go` 的 `cron:` 兼容分支因参数或会话为空直接返回成功，导致定时任务没有真正执行，却仍被记为成功。
+- 修复方案：调度回调与手动运行统一改为调用 `runCronCmd` 直接异步执行；执行前按任务 ID 防重入，持锁读取任务快照，纯文本命令在绑定会话存在时通过 `dispatchChatCommand` 派发，结构化功能命令继续走 `dispatchLocalCommandFor`。连续失败 3 次暂停任务时同时移除调度项；一次性任务完成后清理；调度器关闭时不挂载也不触发。
+- 涉及文件：`core/croncmds.go`、`core/feature.go`、`core/taskq.go`、`core/croncmds_security_test.go`、`core/cron_scheduler_test.go`。
+- 测试覆盖：新增 7 个调度器测试，覆盖真实触发与统计回写、带会话功能命令、连续失败熔断、纯文本会话派发、一次性任务清理、重入跳过与调度关闭；更新 1 个权限回归测试。
+- `cron:` 分支行为变化：保留归属校验，但不再把 `cron:<名称>` 当作可执行命令并返回假成功，直接返回明确错误；定时任务应通过调度器或手动运行接口执行。
+
+### 仓库治理
+
+- 构建与版本：`main.go` 新增 `-version` 及可注入的 `version` / `commit` / `buildTime`；新增根目录 `Makefile`，提供 `build`、`test`、`race`、`vet`、`fmt-check`、`clean` 与 `version`，构建保留 Go module buildinfo。
+- 密钥扫描：新增 `.gitleaks.toml` 与 CI 独立 `secret-scan` job，固定使用 gitleaks v8.18.4，同时扫描完整历史与当前工作树；allowlist 仅匹配文档中的约定占位符。
+- 公开仓库约束：忽略环境文件、私钥、运行数据与备份文件；新增 PR 模板，并在 `CONTRIBUTING.md` 明确公开仓库数据边界、占位符与误提交处置流程。

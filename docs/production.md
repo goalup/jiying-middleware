@@ -1,6 +1,6 @@
 # 生产部署
 
-本文覆盖单实例生产部署、反向代理、备份恢复、告警与多实例边界。默认数据目录为 `/data`，资源目录为 `/app`。
+本文覆盖单实例生产部署、反向代理、备份恢复、告警与多实例边界。二进制部署的资源目录默认是可执行文件所在目录，数据目录默认与资源目录相同；Docker 镜像使用资源目录 `/app`、数据目录 `/data`。
 
 即应服务端自身的部署、客户端分发与模型接入，请参考官方文档：https://jiying.docs.baizhi.cloud/
 
@@ -8,7 +8,10 @@
 
 ```bash
 # 编译
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/jymw .
+make build
+
+# 核对构建信息
+./dist/jymw -version
 
 # 准备资源目录
 sudo install -d -o jiying -g jiying /opt/jiying /var/lib/jiying
@@ -22,9 +25,9 @@ sudo cp -R views2-patch/assets /opt/jiying/views2
 JIYING_RES=/opt/jiying
 JIYING_DATA=/var/lib/jiying
 JIYING_PORT=8080
-JIYING_WS_URL=wss://<host>/api/app/ws
-JIYING_APP_ID=<应用 ID>
-JIYING_APP_SECRET=<应用密钥>
+JIYING_WS_URL=wss://jiying.example.com/api/app/ws
+JIYING_APP_ID=<应用ID>
+JIYING_APP_SECRET=<应用连接密钥>
 TZ=Asia/Shanghai
 ```
 
@@ -60,7 +63,8 @@ docker run -d --name jymw --restart unless-stopped \
 
 - 关闭 `proxy_buffering`，控制台状态推送才能实时到达。
 - `client_max_body_size` 至少 32m，媒体上传与插件包会超过默认 1m。
-- 只暴露反向代理的 443，`jymw` 监听 `127.0.0.1:8080`。
+- 当前版本按 `JIYING_PORT` 决定端口并固定监听 `0.0.0.0`，没有监听地址配置项；必须通过防火墙或安全组限制 8080 只允许本机或反向代理访问。
+- `deploy/nginx.conf` 对外提供 80（仅跳转到 HTTPS）与 443，并通过 `proxy_pass http://127.0.0.1:8080` 访问同机进程；8080 不要直接暴露到公网。
 
 ```bash
 sudo install -m 0644 deploy/nginx.conf /etc/nginx/conf.d/jiying.conf

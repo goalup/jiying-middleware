@@ -93,12 +93,9 @@ func SendTextToConvVia(ctx context.Context, appID, conversationID, replyTo, text
 	if !validConversationID(conversationID) {
 		return fmt.Errorf("会话 ID 不合法")
 	}
-	if _, _, err := resolveClient(conversationID); err != nil {
+	c, err := appClientForConversation(appID, conversationID)
+	if err != nil {
 		return err
-	}
-	c := clientForApp(appID)
-	if c == nil {
-		return errJiyingNotConnected
 	}
 	return c.SendText(ctx, conversationID, replyTo, text)
 }

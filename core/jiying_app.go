@@ -598,6 +598,9 @@ func validateChoice(content string, options []map[string]string) error {
 }
 
 func (c *JiyingClient) SendChoice(ctx context.Context, conversationID, content string, options []map[string]string) (string, error) {
+	if _, err := appClientForConversation(c.cfg.AppID, conversationID); err != nil {
+		return "", err
+	}
 	if err := validateChoice(content, options); err != nil {
 		return "", err
 	}
@@ -1385,6 +1388,10 @@ func (s *JiyingSender) ReplyMarkdown(msg interface{}) bool {
 	if s.client == nil || text == "" {
 		return false
 	}
+	if !clientMatchesConversationOwner(s.client, s.ChatID) {
+		GetMyLog().Warn("即应发送失败：会话归属与发送通道不一致")
+		return false
+	}
 	if topicClosed(s.ChatID) {
 		GetMyLog().Warn("话题已关闭，拒绝发送")
 		return false
@@ -1401,6 +1408,10 @@ func (s *JiyingSender) ReplyMarkdown(msg interface{}) bool {
 
 func (s *JiyingSender) send(text, replyTo string) bool {
 	if s.client == nil || text == "" {
+		return false
+	}
+	if !clientMatchesConversationOwner(s.client, s.ChatID) {
+		GetMyLog().Warn("即应发送失败：会话归属与发送通道不一致")
 		return false
 	}
 	if topicClosed(s.ChatID) {

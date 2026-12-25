@@ -174,9 +174,9 @@ func (d *dingTalkConnector) pushEventToTopic(ctx context.Context, cfg DingTalkCo
 	if err != nil {
 		return err
 	}
-	client := clientForApp(rec.AppID)
-	if client == nil {
-		return fmt.Errorf("推送应用通道离线")
+	client, err := appClientForConversation(strings.TrimSpace(cfg.PushAppID), rec.TopicID)
+	if err != nil {
+		return err
 	}
 	images := dingTalkImageMediaIDs(ctx, ev)
 	body := dingTalkMessageBody(ev)
@@ -231,12 +231,12 @@ func (d *dingTalkConnector) ensureTopic(ctx context.Context, cfg DingTalkConfig,
 		// 推送应用变了，旧话题对新应用不可用；清掉映射后按新应用重建。
 		forgetDingTalkTopic(convID)
 	}
-	client := clientForApp(cfg.PushAppID)
-	if client == nil {
-		return dingTalkTopic{}, fmt.Errorf("推送应用通道离线")
+	parent := strings.TrimSpace(cfg.PushConversationID)
+	client, err := appClientForConversation(strings.TrimSpace(cfg.PushAppID), parent)
+	if err != nil {
+		return dingTalkTopic{}, err
 	}
 	name := d.eventTopicName(ctx, ev)
-	parent := strings.TrimSpace(cfg.PushConversationID)
 	title := name
 	if title == "" {
 		title = "钉钉会话"

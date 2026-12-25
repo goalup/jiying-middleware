@@ -45,9 +45,9 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/task/delete", "删除任务", "ops", []string{"id"}, "仅本人任务或主控可操作，并写入审计"},
 	{"GET", "/jiying/api/conversations", "会话列表（个人账号与在线应用合并，含 relay_app_* 归属字段）", "readonly", nil, "账号未登录或查询失败时仍返回应用会话；relay_app_known=false 且 relay_account=true 表示账号会话，relay_app_configured=false 表示创建应用尚未接入"},
 	{"GET", "/jiying/api/messages", "会话消息", "readonly", []string{"conversation_id"}, "账号通道不可用时按会话归属应用回退读取最近 50 条，data.source=app"},
-	{"GET", "/jiying/api/conversation/capabilities", "会话能力（发送身份与应用归属）", "readonly", []string{"conversation_id"}, "返回 app_id/app_name/app_online/app_known/account_email/reason"},
-	{"POST", "/jiying/api/send", "发送纯文本（旧接口）", "ops", []string{"conversation_id", "text"}, "建议改用 /send/unified；实际通道由会话归属应用决定"},
-	{"POST", "/jiying/api/send/unified", "统一发送：自动选择身份与消息类型", "ops", []string{"conversation_id", "text", "identity", "reply_to", "dry_run"}, "identity 支持 auto/app/user，auto 优先应用身份；通道按会话归属应用选择，不接受 app_id；dry_run=true 只预演"},
+	{"GET", "/jiying/api/conversation/capabilities", "会话能力（发送身份与应用归属）", "readonly", []string{"conversation_id"}, "返回 channel/app_id/app_name/app_online/app_known/account/account_email/can_send_as_app/can_send_as_user/reason；能力严格按权威会话归属计算"},
+	{"POST", "/jiying/api/send", "发送纯文本（旧接口）", "ops", []string{"conversation_id", "text"}, "建议改用 /send/unified；实际通道由权威会话归属决定，未知归属失败关闭"},
+	{"POST", "/jiying/api/send/unified", "统一发送：显式解析身份与消息类型", "ops", []string{"conversation_id", "text", "identity", "reply_to", "dry_run", "app_id"}, "identity 支持 auto/app/user；应用归属仅允许应用身份，账号归属仅允许账号身份，未知归属仅可由主控显式传合法 app_id；dry_run=true 只预演"},
 	{"POST", "/jiying/api/send/image", "发送图片", "ops", []string{"conversation_id", "url", "file_id", "caption", "caption_type", "reply_to"}, "url 与 file_id 二选一；账号会话优先用账号身份，应用归属会话走应用通道"},
 	{"POST", "/jiying/api/send/file", "发送文件", "ops", []string{"conversation_id", "url", "file_id", "name", "size", "reply_to"}, "url 与 file_id 二选一；size 为字节数；账号会话优先用账号身份，应用归属会话走应用通道"},
 	{"POST", "/jiying/api/upload", "上传临时文件并获取 file_id", "ops", []string{"name", "content_type", "data_base64"}, "也支持 multipart 的 file 字段；最大 20 MB"},
@@ -268,7 +268,7 @@ func aiManifest(c *gin.Context) {
 			"http_errors":   "401 未认证、403 权限不足、429 触发限流（默认 180 次/分钟/密钥）",
 			"before_write":  "先读后写；删除、停用、退出、改角色属于破坏性操作，执行前向用户确认",
 			"side_effects":  "发送消息、执行功能、运行插件都会产生真实外部效果",
-			"multi_app":     "会话归属应用决定发送通道、功能可见性、工具契约与系统提示；发送类接口不接受 app_id。未记录归属时回退默认应用，已记录但应用离线时失败关闭。",
+			"multi_app":     "会话归属决定发送通道、功能可见性、工具契约与系统提示；应用归属只允许应用身份，账号归属只允许账号身份，未知归属失败关闭。仅 send/unified 在主控显式传合法 app_id 时放行未知归属，且不得覆盖已知归属。",
 			"app_scope":     "插件可见范围由 apps 控制，为空或 [\"*\"] 表示全部应用；控制台手动保存后 apps_locked=true，重装/重扫保留手动范围；reset_apps=true 恢复插件清单声明。identity=user 功能另受 user_apps 约束：为空仅允许默认应用，[ \"*\" ] 表示全部应用，其余按应用 ID 匹配。",
 			"idempotency":   "发送类接口不支持幂等键，重试前先查 /messages",
 			"no_simulation": "除 send/unified 的 dry_run=true 外，没有演练模式",
@@ -518,9 +518,10 @@ func buildAIGuide(base, scope string, public bool) string {
 8. GET /jiying/api/tasks：任务队列；GET /jiying/api/executions：执行账本
 
 四、多应用与会话归属
-- 发送、功能执行、Agent 工具与系统提示都按会话归属应用选择通道、权限与提示
-- 发送类接口只传 conversation_id，不接收 app_id；未记录归属时回退默认应用，已记录但应用离线时拒绝发送
-- identity=auto 只在会话归属应用在线时使用应用身份，探测失败返回错误；需个人账号时显式传 identity=user
+- 发送、功能执行、Agent 工具与媒体读取都按权威会话归属选择通道、权限与提示
+- 应用归属会话只允许应用身份，账号归属会话只允许账号身份，未知归属失败关闭；已知归属始终优先于历史账号标记
+- identity=auto 只在应用归属且应用在线时使用应用身份，账号归属时使用账号身份；显式 user/app 不得越过会话归属
+- 仅主控可通过 send/unified 的 app_id 为未知归属会话显式指定已接入应用；跨应用 app_id 与账号归属会话一律拒绝
 - 账号未登录或账号看不到会话时，消息接口按归属应用回退，响应 data.source=app
 - 功能 apps 为空或 ["*"] 表示全部应用；手工保存后 apps_locked=true，插件重装/重扫保留；传 reset_apps=true 恢复插件清单
 - identity=user 功能还必须在 user_apps 中授权当前应用；user_apps 为空时仅默认应用，* 表示全部应用

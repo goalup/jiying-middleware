@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,27 @@ func TestSendTextAsUserPayload(t *testing.T) {
 	}
 	if cid, _ := gotBody["client_message_id"].(string); len(cid) != 36 {
 		t.Fatalf("client_message_id 非法: %q", cid)
+	}
+}
+
+func TestSendMessageExplicitAppRoute(t *testing.T) {
+	setupAppPoolBucket(t, "send-unified-explicit-app")
+	const (
+		unkConv = "00000000-0000-0000-0000-000000000501"
+		appConv = "00000000-0000-0000-0000-000000000502"
+	)
+	setupWave6RPCClient(t, "app-a")
+	setupWave6RPCClient(t, "app-b")
+	rememberConvApp(appConv, "app-a")
+
+	if _, err := SendMessage(context.Background(), SendOptions{ConversationID: unkConv, Text: "hi"}); !errors.Is(err, errConversationUnknown) {
+		t.Fatalf("未知会话无 app_id 必须拒绝, got %v", err)
+	}
+	out, err := SendMessage(context.Background(), SendOptions{ConversationID: unkConv, Text: "hi", AppID: "app-a"})
+	if err != nil || !out.Sent || out.Identity != "app" || out.AppID != "app-a" || out.Channel != conversationChannelApp {
+		t.Fatalf("未知会话显式 app_id 应允许: %+v %v", out, err)
+	}
+	if _, err := SendMessage(context.Background(), SendOptions{ConversationID: appConv, Text: "hi", AppID: "app-b"}); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("app 会话跨应用 app_id 必须拒绝, got %v", err)
 	}
 }

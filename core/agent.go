@@ -857,9 +857,9 @@ func runAgentAskChoice(ctx context.Context, convID, userID, rawArgs string) stri
 	if err := validateChoice(req.Question, options); err != nil {
 		return "选择卡片参数不合法：" + err.Error()
 	}
-	client := clientForConv(convID)
-	if client == nil {
-		return "即应未连接，无法发送选择卡片"
+	client, err := appClientForConversation("", convID)
+	if err != nil {
+		return "即应未连接，无法发送选择卡片: " + err.Error()
 	}
 	id, err := client.SendChoice(ctx, convID, req.Question, options)
 	if err != nil {
@@ -909,8 +909,9 @@ func resumeAgentChoice(choiceMessageID, conversationID, userID string, optionIDs
 			GetMyLog().Warn("Agent 处理选择结果失败 conv=%s: %v", conversationID, err)
 			return
 		}
-		client := clientForConv(conversationID)
-		if client == nil {
+		client, err := appClientForConversation("", conversationID)
+		if err != nil {
+			GetMyLog().Warn("Agent 回复选择结果失败 conv=%s: %v", conversationID, err)
 			return
 		}
 		if err := client.SendText(ctx, conversationID, "", out); err != nil {

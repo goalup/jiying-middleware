@@ -53,9 +53,15 @@ func TestMsgStatsPersistAcrossReload(t *testing.T) {
 
 func TestOutboundTransportsCountOnce(t *testing.T) {
 	setupMsgStatsBucket(t, "msgstats-outbound-transports")
+	setupAppPoolBucket(t, "msgstats-outbound-transports-pool")
 	client, _ := rpcTestClient(t, func(method string, _ json.RawMessage) (bool, string, json.RawMessage) {
 		return true, "", json.RawMessage(`{"message":{"id":"m-1"}}`)
 	})
+	client.cfg.AppID = "app-a"
+	appConnPool.mu.Lock()
+	appConnPool.items[client.cfg.AppID] = &appRuntime{cfg: AppConn{AppID: client.cfg.AppID}, client: client}
+	appConnPool.mu.Unlock()
+	rememberConvApp("conv-1", client.cfg.AppID)
 
 	if _, err := client.SendMessage(rpcCtx(t), "conv-1", "", map[string]any{"type": "text", "content": "hi"}); err != nil {
 		t.Fatal(err)
@@ -68,6 +74,7 @@ func TestOutboundTransportsCountOnce(t *testing.T) {
 	}
 	SetUserSession("user@example.com", "tok")
 	defer SetUserSession("", "")
+	rememberAccountConv("conv-user")
 	oldSend := sendUserCall
 	defer func() { sendUserCall = oldSend }()
 	sendUserCall = func(ctx context.Context, method, path string, body any) ([]byte, error) {
@@ -103,9 +110,11 @@ func TestMsgStatsResetOnNewDay(t *testing.T) {
 
 func TestUnifiedSendMessageCountsOutbound(t *testing.T) {
 	setupMsgStatsBucket(t, "msgstats-unified-send")
+	setupAppPoolBucket(t, "msgstats-unified-send-pool")
 	client, _ := rpcTestClient(t, func(method string, _ json.RawMessage) (bool, string, json.RawMessage) {
 		return true, "", json.RawMessage(`{"message":{"id":"m-app"}}`)
 	})
+	client.cfg.AppID = "app-a"
 	appConnPool.mu.Lock()
 	appConnPool.items[client.cfg.AppID] = &appRuntime{cfg: AppConn{AppID: client.cfg.AppID}, client: client}
 	appConnPool.defaultID = client.cfg.AppID
@@ -122,6 +131,7 @@ func TestUnifiedSendMessageCountsOutbound(t *testing.T) {
 
 	SetUserSession("user@example.com", "tok")
 	defer SetUserSession("", "")
+	rememberAccountConv("conv-user")
 	oldSend := sendUserCall
 	defer func() { sendUserCall = oldSend }()
 	sendUserCall = func(ctx context.Context, method, path string, body any) ([]byte, error) {

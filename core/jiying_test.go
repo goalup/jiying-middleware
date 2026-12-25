@@ -56,10 +56,16 @@ func TestJiyingMessageRoundTrip(t *testing.T) {
 	client := NewJiyingClient(JiyingConfig{WSURL: "ws://example", AppID: "app", Secret: "sec"}, nil)
 	client.conn = sock
 	appConnPool.mu.Lock()
+	appConnPool.items["app"] = &appRuntime{cfg: AppConn{AppID: "app"}, client: client}
+	appConnPool.defaultID = "app"
+	appConnPool.syncDefaultLocked()
 	activeJiying = client
 	appConnPool.mu.Unlock()
 	defer func() {
 		appConnPool.mu.Lock()
+		delete(appConnPool.items, "app")
+		appConnPool.defaultID = ""
+		appConnPool.syncDefaultLocked()
 		activeJiying = nil
 		appConnPool.mu.Unlock()
 	}()
@@ -218,13 +224,18 @@ func TestStartSenderStatusPingsAppConversation(t *testing.T) {
 	client := NewJiyingClient(JiyingConfig{AppID: "app"}, nil)
 	client.conn = sock
 	appConnPool.mu.Lock()
-	activeJiying = client
+	appConnPool.items["app"] = &appRuntime{cfg: AppConn{AppID: "app"}, client: client}
+	appConnPool.defaultID = "app"
+	appConnPool.syncDefaultLocked()
 	appConnPool.mu.Unlock()
 	defer func() {
 		appConnPool.mu.Lock()
-		activeJiying = nil
+		delete(appConnPool.items, "app")
+		appConnPool.defaultID = ""
+		appConnPool.syncDefaultLocked()
 		appConnPool.mu.Unlock()
 	}()
+	rememberConvApp("conv-1", "app")
 
 	got := make(chan jiyingEnvelope, 1)
 	go func() {
@@ -256,16 +267,35 @@ func TestStartSenderStatusPingsAppConversation(t *testing.T) {
 	}
 }
 
+func TestSenderRejectsMismatchedConversationOwner(t *testing.T) {
+	setupAppPoolBucket(t, "jiying-sender-owner")
+	const conv = "conv-sender-owner"
+	setupWave6RPCClient(t, "app-a")
+	other := setupWave6RPCClient(t, "app-b")
+	rememberConvApp(conv, "app-a")
+
+	if s := (&JiyingSender{client: other, ChatID: conv, Text: "hi"}); s.Send("hi") {
+		t.Fatal("跨应用发送文本必须拒绝")
+	}
+	if s := (&JiyingSender{client: other, ChatID: conv}); s.ReplyMarkdown("hi") {
+		t.Fatal("跨应用 Markdown 回复必须拒绝")
+	}
+}
+
 func TestCommandPanicStillAcks(t *testing.T) {
 	sock := &fakeSock{in: make(chan jiyingEnvelope, 8), out: make(chan jiyingEnvelope, 8)}
 	client := NewJiyingClient(JiyingConfig{AppID: "app"}, nil)
 	client.conn = sock
 	appConnPool.mu.Lock()
-	activeJiying = client
+	appConnPool.items["app"] = &appRuntime{cfg: AppConn{AppID: "app"}, client: client}
+	appConnPool.defaultID = "app"
+	appConnPool.syncDefaultLocked()
 	appConnPool.mu.Unlock()
 	defer func() {
 		appConnPool.mu.Lock()
-		activeJiying = nil
+		delete(appConnPool.items, "app")
+		appConnPool.defaultID = ""
+		appConnPool.syncDefaultLocked()
 		appConnPool.mu.Unlock()
 	}()
 
@@ -464,13 +494,18 @@ func TestReactionReceiptOnCommand(t *testing.T) {
 	client := NewJiyingClient(JiyingConfig{AppID: "app"}, nil)
 	client.conn = sock
 	appConnPool.mu.Lock()
-	activeJiying = client
+	appConnPool.items["app"] = &appRuntime{cfg: AppConn{AppID: "app"}, client: client}
+	appConnPool.defaultID = "app"
+	appConnPool.syncDefaultLocked()
 	appConnPool.mu.Unlock()
 	defer func() {
 		appConnPool.mu.Lock()
-		activeJiying = nil
+		delete(appConnPool.items, "app")
+		appConnPool.defaultID = ""
+		appConnPool.syncDefaultLocked()
 		appConnPool.mu.Unlock()
 	}()
+	rememberConvApp("conv-1", "app")
 
 	cmdRouter.Store("receipt-test", func() {})
 	defer cmdRouter.Delete("receipt-test")

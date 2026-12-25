@@ -294,3 +294,150 @@ func TestWave6RouteAuditMarksDryRunAndSendWithoutText(t *testing.T) {
 		}
 	}
 }
+
+func TestWave6AppEntryRoutes(t *testing.T) {
+	setupAppPoolBucket(t, "wave6-app-entry-routes")
+	SetUserSession("user@example.com", "tok")
+	defer SetUserSession("", "")
+	const (
+		appConvA = "00000000-0000-0000-0000-000000000401"
+		acctConv = "00000000-0000-0000-0000-000000000402"
+		unkConv  = "00000000-0000-0000-0000-000000000403"
+	)
+	setupWave6RPCClient(t, "app-a")
+	setupWave6RPCClient(t, "app-b")
+	rememberConvApp(appConvA, "app-b")
+	rememberAccountConv(acctConv)
+
+	if _, err := appClientForConversation("", unkConv); !errors.Is(err, errConversationUnknown) {
+		t.Fatalf("未知会话缺少显式应用必须拒绝, got %v", err)
+	}
+	if _, err := appClientForConversation("app-a", unkConv); err != nil {
+		t.Fatalf("未知会话显式合法应用应允许, got %v", err)
+	}
+	if _, err := appClientForConversation("app-a", appConvA); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("跨应用发送必须拒绝, got %v", err)
+	}
+	if _, err := appClientForConversation("app-a", acctConv); !errors.Is(err, errConversationAccountOnlyUser) {
+		t.Fatalf("账号会话应用身份必须拒绝, got %v", err)
+	}
+	if err := SendTextToConvVia(context.Background(), "", unkConv, "", "hi"); !errors.Is(err, errConversationUnknown) {
+		t.Fatalf("SendTextToConvVia 未知会话无 app_id 必须拒绝, got %v", err)
+	}
+	if err := SendTextToConvVia(context.Background(), "app-a", unkConv, "", "hi"); err != nil {
+		t.Fatalf("SendTextToConvVia 未知会话显式 app_id 应允许, got %v", err)
+	}
+	if err := SendTextToConvVia(context.Background(), "app-a", appConvA, "", "hi"); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("SendTextToConvVia 跨应用必须拒绝, got %v", err)
+	}
+	if err := SendTextToConvVia(context.Background(), "app-b", acctConv, "", "hi"); !errors.Is(err, errConversationAccountOnlyUser) {
+		t.Fatalf("SendTextToConvVia 账号会话必须拒绝, got %v", err)
+	}
+}
+
+func TestWave6AgentChoiceAndConfirmCard(t *testing.T) {
+	setupAppPoolBucket(t, "wave6-agent-confirm")
+	SetUserSession("user@example.com", "tok")
+	defer SetUserSession("", "")
+	resetTaskQueue()
+	const (
+		appConvA = "00000000-0000-0000-0000-000000000411"
+		acctConv = "00000000-0000-0000-0000-000000000412"
+		unkConv  = "00000000-0000-0000-0000-000000000413"
+	)
+	clientA := setupWave6RPCClient(t, "app-a")
+	setupWave6RPCClient(t, "app-b")
+	rememberConvApp(appConvA, "app-a")
+	rememberAccountConv(acctConv)
+
+	args := `{"question":"选一个?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`
+	if out := runAgentAskChoice(context.Background(), unkConv, "u1", args); !strings.Contains(out, errConversationUnknown.Error()) {
+		t.Fatalf("Agent 未知会话必须拒绝, got %q", out)
+	}
+	if out := runAgentAskChoice(context.Background(), acctConv, "u1", args); !strings.Contains(out, errConversationAccountOnlyUser.Error()) {
+		t.Fatalf("Agent 账号会话必须拒绝, got %q", out)
+	}
+	opts := []map[string]string{{"id": "yes", "label": "确认"}, {"id": "no", "label": "取消"}}
+	if _, err := clientA.SendChoice(context.Background(), acctConv, "确认?", opts); !errors.Is(err, errConversationAccountOnlyUser) {
+		t.Fatalf("SendChoice 账号会话必须拒绝, got %v", err)
+	}
+	if _, err := clientA.SendChoice(context.Background(), appConvA, "确认?", opts); err != nil {
+		t.Fatalf("SendChoice 本应用会话应允许, got %v", err)
+	}
+
+	name := "wave6-confirm-card"
+	_ = DeleteFeature(name)
+	if err := UpsertFeature(Feature{Name: name, Kind: "builtin", Target: "help", Scope: "public", Confirm: true, Identity: "app", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = DeleteFeature(name) })
+
+	runConfirm := func(convID string) string {
+		t.Helper()
+		sender := &Faker{UserID: "system", ChatID: convID, BaseSender: BaseSender{FromGroupID: convID}}
+		handled, ok := dispatchMiddleware(sender, "跑 "+name)
+		if !handled || !ok {
+			t.Fatalf("确认卡片路径应被处理 conv=%s handled=%v ok=%v msg=%q", convID, handled, ok, sender.Message)
+		}
+		return sender.Message
+	}
+	if got := runConfirm(unkConv); !strings.Contains(got, "需要确认，但即应未连接") {
+		t.Fatalf("未知会话确认卡片必须拒绝发送, got %q", got)
+	}
+	if got := runConfirm(acctConv); !strings.Contains(got, "需要确认，但即应未连接") {
+		t.Fatalf("账号会话确认卡片必须拒绝发送, got %q", got)
+	}
+
+	other, rec := rpcTestClient(t, func(method string, _ json.RawMessage) (bool, string, json.RawMessage) {
+		if method == "message.send" {
+			return true, "", json.RawMessage(`{"message":{"id":"m-choice"}}`)
+		}
+		return true, "", json.RawMessage(`{}`)
+	})
+	other.cfg.AppID = "app-b"
+	appConnPool.mu.Lock()
+	appConnPool.items["app-b"] = &appRuntime{cfg: AppConn{AppID: "app-b"}, client: other}
+	appConnPool.mu.Unlock()
+	js := &JiyingSender{client: other, ChatID: appConvA, UserID: "system"}
+	handled, ok := dispatchMiddleware(js, "跑 "+name)
+	if !handled || !ok {
+		t.Fatalf("跨应用确认卡片应被处理 handled=%v ok=%v", handled, ok)
+	}
+	for _, method := range rec.methods() {
+		if method == "message.send" {
+			t.Fatal("跨应用确认卡片不得发出 message.send")
+		}
+	}
+}
+
+func TestWave6DingTalkTopicOwnership(t *testing.T) {
+	setupAppPoolBucket(t, "wave6-dingtalk-owner")
+	SetUserSession("user@example.com", "tok")
+	defer SetUserSession("", "")
+	const (
+		acctParent = "00000000-0000-0000-0000-000000000421"
+		appParentB = "00000000-0000-0000-0000-000000000422"
+		acctTopic  = "00000000-0000-0000-0000-000000000423"
+	)
+	setupWave6RPCClient(t, "app-a")
+	setupWave6RPCClient(t, "app-b")
+	rememberAccountConv(acctParent)
+	rememberConvApp(appParentB, "app-b")
+	rememberAccountConv(acctTopic)
+
+	ctx := context.Background()
+	if _, err := dingTalk.ensureTopic(ctx, DingTalkConfig{PushAppID: "app-a", PushConversationID: acctParent}, DingTalkEvent{ConversationID: "ding-acct-1", Reason: "dm", Sender: "赵然"}); !errors.Is(err, errConversationAccountOnlyUser) {
+		t.Fatalf("钉钉父会话为账号归属必须拒绝, got %v", err)
+	}
+	if _, err := dingTalk.ensureTopic(ctx, DingTalkConfig{PushAppID: "app-a", PushConversationID: appParentB}, DingTalkEvent{ConversationID: "ding-app-mismatch", Reason: "dm", Sender: "赵然"}); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("钉钉跨应用父会话必须拒绝, got %v", err)
+	}
+
+	if err := saveDingTalkTopic(dingTalkTopic{TopicID: acctTopic, ConversationID: "ding-existing", AppID: "app-a"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { forgetDingTalkTopic("ding-existing") })
+	if err := dingTalk.pushEventToTopic(ctx, DingTalkConfig{PushAppID: "app-a"}, DingTalkEvent{ConversationID: "ding-existing", Reason: "dm", Sender: "赵然", Content: "hi"}); !errors.Is(err, errConversationAccountOnlyUser) {
+		t.Fatalf("钉钉推送到账号话题必须拒绝, got %v", err)
+	}
+}

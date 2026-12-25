@@ -392,16 +392,21 @@ func dispatchMiddleware(sender Sender, msg string) (handled bool, ok bool) {
 	if f.Confirm {
 		var client *JiyingClient
 		if js, ok := sender.(*JiyingSender); ok {
-			if route := ResolveConversationRoute(chatID); route.Channel == conversationChannelApp {
-				if owner := strings.TrimSpace(js.client.cfg.AppID); owner != "" && !strings.EqualFold(owner, route.AppID) {
+			appID := ""
+			if js.client != nil {
+				appID = strings.TrimSpace(js.client.cfg.AppID)
+			}
+			if appID != "" {
+				var err error
+				client, err = appClientForConversation(appID, chatID)
+				if err != nil {
 					sender.Reply("确认卡片发送失败")
 					return true, true
 				}
 			}
-			client = js.client
 		}
 		if client == nil {
-			client = clientForConv(chatID)
+			client, _ = appClientForConversation("", chatID)
 		}
 		if client == nil {
 			sender.Reply("需要确认，但即应未连接")

@@ -437,6 +437,14 @@
 - 控制台：验证码表单增加发送倒计时与真实错误展示，账号状态卡片提示验证码账号重新登录入口；账号列表的切换/移除按钮按 ops 权限显示，功能详情对 `identity=user` 功能提供仅 master 可编辑的账号授权应用选择。
 - AI 文档：`/jiying/ai.txt`、`/jiying/openapi.json` 与 `/jiying/api/ai/manifest` 已同步 `user_apps`、`identity=auto` 不降级与账号授权范围说明。
 
+### 会话归属与发送身份硬隔离（2026-12-25）
+
+- 权威路由：`ResolveConversationRoute` 区分应用归属、账号归属与未知归属；应用归属优先，历史双标在读取和写入时清理。会话能力接口同步返回 `channel`、`can_send_as_app`、`can_send_as_user` 与权威原因。
+- 发送身份：`send/unified` 按权威归属解析身份；应用归属只允许应用身份，账号归属只允许账号身份，未知归属默认拒绝。仅主控可为未知归属会话显式指定已接入且在线的 `app_id`，跨应用或账号归属指定一律拒绝；预演与真实发送共用同一解析结果。
+- 直接发送入口：确认卡片、Agent 选择卡片、钉钉话题推送与发送者回复统一通过 `appClientForConversation` / `clientMatchesConversationOwner` 校验通道归属；会话不可跨应用发送。
+- 账号与媒体边界：账号会话标记可在未登录范围写入，供随后自动登录或验证码登录读取；应用会话仍只走应用临时文件接口，账号会话只走账号接口，未知归属读取失败关闭。
+- 审计与前端：发送审计只记录身份、通道、应用 ID 与状态，不记录消息正文、token 或 secret；控制台发送身份仅展示服务端能力矩阵，账号 AI 仅处理纯账号会话，并移除残留的应用开关。
+
 ### 仓库治理
 
 - 构建与版本：`main.go` 新增 `-version` 及可注入的 `version` / `commit` / `buildTime`；新增根目录 `Makefile`，提供 `build`、`test`、`race`、`vet`、`fmt-check`、`clean` 与 `version`，构建保留 Go module buildinfo。

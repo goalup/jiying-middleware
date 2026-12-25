@@ -123,9 +123,7 @@ func TestAppReadTemporaryURLAccountSessionAutoLogsIn(t *testing.T) {
 	setActiveAccountEmail("account@example.com")
 	SetUserSession("", "")
 	const conv = "account-auto-login-conv"
-	SetUserSession("account@example.com", "tok-bootstrap")
 	rememberAccountConv(conv)
-	SetUserSession("", "")
 
 	got, err := appReadTemporaryURL(context.Background(), conv, "", "f1")
 	if err != nil || got != "https://cdn.example.com/f1" {
@@ -147,9 +145,7 @@ func TestAppReadTemporaryURLAccountSessionCodeLoginRequiresCode(t *testing.T) {
 	setActiveAccountEmail("code@example.com")
 	SetUserSession("", "")
 	const conv = "account-code-conv"
-	SetUserSession("code@example.com", "tok-bootstrap")
 	rememberAccountConv(conv)
-	SetUserSession("", "")
 
 	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !strings.Contains(err.Error(), "重新获取验证码") {
 		t.Fatalf("验证码账号应提示重新获取验证码，got %v", err)
@@ -335,10 +331,13 @@ func TestReadFileContentRejectsPrivateTarget(t *testing.T) {
 func TestAppReadTemporaryURLDoesNotFallbackAcrossIdentity(t *testing.T) {
 	setupAppPoolBucket(t, "media-read-isolation")
 	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
-	const conv = "47f5c179-5d06-42fd-8a06-736866d190e0"
+	const (
+		appConv     = "47f5c179-5d06-42fd-8a06-736866d190e0"
+		accountConv = "47f5c179-5d06-42fd-8a06-736866d190e1"
+	)
 
 	// 应用归属会话缺少消息上下文时，必须失败，不能转用账号通道。
-	rememberConvApp(conv, "app-a")
+	rememberConvApp(appConv, "app-a")
 	SetUserSession("account@example.com", "tok")
 	defer SetUserSession("", "")
 	accountServerHit := false
@@ -350,7 +349,7 @@ func TestAppReadTemporaryURLDoesNotFallbackAcrossIdentity(t *testing.T) {
 	if err := saveAccountConns([]AccountConn{{BaseURL: srv.URL, Email: "account@example.com", Secret: "pw"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !strings.Contains(err.Error(), "缺少消息上下文") {
+	if _, err := appReadTemporaryURL(context.Background(), appConv, "", "f1"); err == nil || !strings.Contains(err.Error(), "缺少消息上下文") {
 		t.Fatalf("应用会话不得回退账号通道, got %v", err)
 	}
 	if accountServerHit {
@@ -358,10 +357,10 @@ func TestAppReadTemporaryURLDoesNotFallbackAcrossIdentity(t *testing.T) {
 	}
 
 	// 账号会话失败时也不得回退应用通道。
-	rememberAccountConv(conv)
+	rememberAccountConv(accountConv)
 	setActiveAccountEmail("account@example.com")
 	SetUserSession("account@example.com", "tok")
-	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !accountServerHit || !strings.Contains(err.Error(), "HTTP 500") {
+	if _, err := appReadTemporaryURL(context.Background(), accountConv, "", "f1"); err == nil || !accountServerHit || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("账号会话应只走账号通道, got %v hit=%v", err, accountServerHit)
 	}
 }

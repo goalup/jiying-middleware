@@ -481,9 +481,6 @@ func rememberConvApp(conversationID, appID string) {
 // 这类会话允许回退默认应用执行工具，未知来源的跨应用会话仍然失败关闭。
 func rememberAccountConvs(conversationIDs []string) {
 	scope := accountConversationScope()
-	if scope == "" {
-		return
-	}
 	appConnPool.mu.Lock()
 	defer appConnPool.mu.Unlock()
 	appConnPool.ensureConvAppsLocked()
@@ -629,6 +626,50 @@ func resolveClient(conversationID string) (*JiyingClient, ConversationRoute, err
 	default:
 		return nil, route, errConversationUnknown
 	}
+}
+
+// appClientForConversation 返回指定应用在会话归属允许时的客户端。
+// 已知账号归属或跨应用指定一律拒绝；未知归属只有显式提供合法应用时放行。
+func appClientForConversation(appID, conversationID string) (*JiyingClient, error) {
+	appID = strings.TrimSpace(appID)
+	route := ResolveConversationRoute(conversationID)
+	switch route.Channel {
+	case conversationChannelAccount:
+		return nil, errConversationAccountOnlyUser
+	case conversationChannelApp:
+		if appID == "" {
+			appID = route.AppID
+		} else if !strings.EqualFold(route.AppID, appID) {
+			return nil, fmt.Errorf("会话归属应用与指定应用不一致")
+		}
+	default:
+		if appID == "" {
+			return nil, errConversationUnknown
+		}
+	}
+	if appID == "" || !appConnExists(appID) {
+		return nil, fmt.Errorf("指定的应用不存在")
+	}
+	if !appOnline(appID) {
+		return nil, fmt.Errorf("指定的应用通道离线")
+	}
+	client := clientForApp(appID)
+	if client == nil {
+		return nil, errJiyingNotConnected
+	}
+	return client, nil
+}
+
+// clientMatchesConversationOwner 报告发送上下文持有的客户端是否与会话归属一致。
+func clientMatchesConversationOwner(client *JiyingClient, conversationID string) bool {
+	if client == nil {
+		return false
+	}
+	route := ResolveConversationRoute(conversationID)
+	if route.Channel != conversationChannelApp {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(client.cfg.AppID), strings.TrimSpace(route.AppID)) && route.AppOnline
 }
 
 // defaultClientLocked 返回默认应用客户端；调用方必须持有 appConnPool.mu。

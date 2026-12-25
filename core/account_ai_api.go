@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,6 +19,7 @@ func registerAccountAIAPI() {
 	g.POST("/account-ai/config", requireRole(RoleMaster), accountAIAPIConfigPost)
 	g.GET("/account-ai/conversations", requireRole(RoleReadonly), accountAIAPIConversations)
 	g.POST("/account-ai/poll", requireRole(RoleOps), accountAIAPollHandler)
+	g.POST("/account-ai/preview", requireRole(RoleMaster), accountAIAPIPreview)
 }
 
 func accountAIAPIConfigGet(c *gin.Context) {
@@ -207,4 +209,40 @@ func accountAIAPollHandler(c *gin.Context) {
 	}
 	RecordAudit(consoleUser(c), "account_ai.poll", "config", "", "成功")
 	jiyingJSON(c, result)
+}
+
+func accountAIAPIPreview(c *gin.Context) {
+	_ = c.Request.ParseForm()
+	text := strings.TrimSpace(c.PostForm("text"))
+	if text == "" {
+		jiyingErr(c, "预览文本不能为空")
+		return
+	}
+	if utf8.RuneCountInString(text) > accountAIPreviewTextLimit {
+		jiyingErr(c, fmt.Sprintf("预览文本最多 %d 字符", accountAIPreviewTextLimit))
+		return
+	}
+	extra := LoadAccountAIConfig().Prompt
+	if raw, ok := c.GetPostForm("prompt"); ok {
+		extra = strings.TrimSpace(raw)
+	}
+	if utf8.RuneCountInString(extra) > accountAIPromptLimit {
+		jiyingErr(c, fmt.Sprintf("补充提示最多 %d 字符", accountAIPromptLimit))
+		return
+	}
+	if !LoadAgentConfig().ready() {
+		RecordAudit(consoleUser(c), "account_ai.preview", "preview", "model_configured=false", "失败")
+		jiyingErr(c, "模型未配置")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
+	defer cancel()
+	reply, err := accountAIPreviewRunner(ctx, text, extra)
+	if err != nil {
+		RecordAudit(consoleUser(c), "account_ai.preview", "preview", "model_configured=true", "失败")
+		jiyingErr(c, accountAIPreviewError(err))
+		return
+	}
+	RecordAudit(consoleUser(c), "account_ai.preview", "preview", "model_configured=true", "成功")
+	jiyingJSON(c, gin.H{"reply": reply})
 }

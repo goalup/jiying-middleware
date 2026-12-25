@@ -33,6 +33,7 @@ func setupAccountAITest(t *testing.T, name string) {
 	oldUserCall := accountAIUserCall
 	oldSend := accountAISendMessage
 	oldAgent := accountAIAgentRunner
+	oldPreview := accountAIPreviewRunner
 	oldNow := accountAINow
 	SetUserSession(testAccountEmail, "test-token")
 	accountAINow = func() time.Time { return time.Date(2026, 12, 24, 10, 0, 0, 0, time.Local) }
@@ -43,6 +44,7 @@ func setupAccountAITest(t *testing.T, name string) {
 		accountAIUserCall = oldUserCall
 		accountAISendMessage = oldSend
 		accountAIAgentRunner = oldAgent
+		accountAIPreviewRunner = oldPreview
 		accountAINow = oldNow
 		clearSessionSnapshot("")
 		resetAccountAIPollerForTestForAccountAI()
@@ -109,6 +111,7 @@ func TestAccountAIConfigDefaultsAndValidation(t *testing.T) {
 		{Mode: accountAIModeWhitelist, DailyLimitPerConversation: 201, BurstLimitPerMinute: 1},
 		{Mode: accountAIModeWhitelist, DailyLimitPerConversation: 1, BurstLimitPerMinute: 61},
 		{Mode: accountAIModeWhitelist, Prompt: strings.Repeat("x", accountAIPromptLimit+1), DailyLimitPerConversation: 1, BurstLimitPerMinute: 1},
+		{Enabled: true, Mode: accountAIModeWhitelist, DailyLimitPerConversation: 1, BurstLimitPerMinute: 1},
 	}
 	for _, item := range bad {
 		if _, err := saveAccountAIConfig(item); err == nil {
@@ -613,7 +616,7 @@ func TestAccountAIPollSkipsWhenDisabledOrLoggedOut(t *testing.T) {
 	if status.LastError != "" || status.LastPollAt != "2026-12-24T09:59:00Z" {
 		t.Fatalf("disabled poll must stay idle: %+v", status)
 	}
-	saveTestAccountAIConfig(t, AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist})
+	saveTestAccountAIConfig(t, AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist, Whitelist: []string{testDirectConvID}})
 	clearSessionSnapshot("")
 	if _, err := runAccountAIPollOnce(context.Background()); err == nil || !strings.Contains(err.Error(), "未登录") {
 		t.Fatalf("want logged-out error, got %v", err)

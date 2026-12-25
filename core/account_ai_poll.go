@@ -37,6 +37,7 @@ type accountAIStatus struct {
 	Enabled                 bool                `json:"enabled"`
 	AccountChannelEnabled   bool                `json:"account_channel_enabled"`
 	LoggedIn                bool                `json:"logged_in"`
+	ModelConfigured         bool                `json:"model_configured"`
 }
 
 var accountAIPoller = struct {
@@ -68,6 +69,7 @@ func accountAIStatusSnapshot() accountAIStatus {
 	status.Enabled = cfg.Enabled
 	status.AccountChannelEnabled = accountChannelEnabled()
 	status.LoggedIn = userLoggedIn()
+	status.ModelConfigured = LoadAgentConfig().ready()
 	status.AccountEmail = UserSessionEmail()
 	status.PollIntervalSeconds = int(accountAIPollInterval() / time.Second)
 	status.AppCooldownSeconds = int(accountAIAppCooldown() / time.Second)

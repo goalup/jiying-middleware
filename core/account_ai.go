@@ -12,15 +12,16 @@ import (
 )
 
 const (
-	accountAIConfigKey     = "relay_account_ai_config"
-	accountAIStateKey      = "relay_account_ai_state"
-	accountAIModeWhitelist = "whitelist"
-	accountAIModeAllDirect = "all_direct"
-	accountAIMaxWhitelist  = 200
-	accountAIPromptLimit   = 4000
-	accountAIDailyDefault  = 40
-	accountAIBurstDefault  = 12
-	accountAIMaxConvsState = 1000
+	accountAIConfigKey        = "relay_account_ai_config"
+	accountAIStateKey         = "relay_account_ai_state"
+	accountAIModeWhitelist    = "whitelist"
+	accountAIModeAllDirect    = "all_direct"
+	accountAIMaxWhitelist     = 200
+	accountAIPromptLimit      = 4000
+	accountAIDailyDefault     = 40
+	accountAIBurstDefault     = 12
+	accountAIMaxConvsState    = 1000
+	accountAIPreviewTextLimit = 1000
 )
 
 // AccountAIConfig 描述个人账号 AI 自动回复的受控配置。
@@ -84,6 +85,9 @@ func normalizeAccountAIConfig(cfg AccountAIConfig) (AccountAIConfig, error) {
 		}
 	}
 	cfg.Whitelist = cleaned
+	if cfg.Enabled && cfg.Mode == accountAIModeWhitelist && len(cfg.Whitelist) == 0 {
+		return cfg, fmt.Errorf("开启前请至少选择一个白名单会话")
+	}
 	return cfg, nil
 }
 
@@ -326,10 +330,11 @@ type accountAIMessagePage struct {
 }
 
 var (
-	accountAIUserCall    = UserCall
-	accountAISendMessage = SendMessageAsUser
-	accountAIAgentRunner = runAccountAIAgent
-	accountAINow         = time.Now
+	accountAIUserCall      = UserCall
+	accountAISendMessage   = SendMessageAsUser
+	accountAIAgentRunner   = runAccountAIAgent
+	accountAINow           = time.Now
+	accountAIPreviewRunner = runAccountAIPreview
 )
 
 func runAccountAIAgent(ctx context.Context, convID, senderUserID, prompt string, seq int64, info accountAgentContext) (string, error) {
@@ -362,6 +367,43 @@ func runAccountAIAgent(ctx context.Context, convID, senderUserID, prompt string,
 		return "", fmt.Errorf("模型无响应")
 	}
 	return sanitizeAgentReply(resp.Choices[0].Message.Content), nil
+}
+
+func runAccountAIPreview(ctx context.Context, text, extraPrompt string) (string, error) {
+	cfg := LoadAgentConfig()
+	if !cfg.ready() {
+		return "", fmt.Errorf("模型未配置")
+	}
+	msgs := []chatMessage{
+		{Role: "system", Content: accountAgentSystemPrompt(extraPrompt)},
+		{Role: "user", Content: text},
+	}
+	if agentMessagesBytes(msgs) > cfg.MaxContextBytes {
+		return "", fmt.Errorf("上下文超过预算，请缩短输入")
+	}
+	runtime := newAgentRuntime(cfg)
+	resp, err := runtime.Complete(ctx, msgs, nil, "")
+	if err != nil {
+		return "", err
+	}
+	if len(resp.Choices) == 0 {
+		return "", fmt.Errorf("模型无响应")
+	}
+	return sanitizeAgentReply(resp.Choices[0].Message.Content), nil
+}
+
+func accountAIPreviewError(err error) string {
+	if err == nil {
+		return "预览失败"
+	}
+	msg := redactSecretText(err.Error())
+	if u := strings.TrimRight(strings.TrimSpace(LoadAgentConfig().BaseURL), "/"); len(u) >= 8 {
+		msg = strings.ReplaceAll(msg, u, "***")
+	}
+	if msg == "" {
+		return "预览失败"
+	}
+	return msg
 }
 
 var accountAIPollIntervalFn = func() time.Duration {

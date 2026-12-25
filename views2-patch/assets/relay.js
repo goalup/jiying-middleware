@@ -1390,16 +1390,28 @@
     if (inst) inst.hide();
   }
   // 危险操作确认：统一走 Bootstrap Modal，替代原生 confirm，保证样式、遮罩与可访问性一致。
-  function confirmDialog(title, message, confirmLabel, onConfirm) {
+  function confirmDialog(title, message, confirmLabel, onConfirm, onCancel) {
     showModal(title,
-      '<p class="rl-confirm-msg">' + esc(message) + "</p>",
+      '<p class="rl-confirm-msg" style="white-space:pre-wrap">' + esc(message) + "</p>",
       '<button class="btn btn-ghost" data-bs-dismiss="modal">取消</button>'
       + '<button class="btn btn-danger" id="rl_confirm_ok">' + esc(confirmLabel || "确认") + "</button>");
+    var settled = false;
     var ok = $("#rl_confirm_ok");
     if (ok) ok.addEventListener("click", function () {
+      settled = true;
       closeModal();
       if (typeof onConfirm === "function") onConfirm();
     });
+    if (typeof onCancel === "function") {
+      var modal = $("#modal");
+      if (modal) {
+        var onHidden = function () {
+          modal.removeEventListener("hidden.bs.modal", onHidden);
+          if (!settled) onCancel();
+        };
+        modal.addEventListener("hidden.bs.modal", onHidden);
+      }
+    }
   }
   function api(url, opts) {
     opts = opts || {};
@@ -1974,7 +1986,42 @@
       "direct": { zh: "私聊", en: "Direct" },
       "group": { zh: "群聊", en: "Group" },
       "app_type": { zh: "应用", en: "App" },
-      "ineligible": { zh: "不可用", en: "unavailable" }
+      "ineligible": { zh: "不可用", en: "unavailable" },
+      "checks": { zh: "开启前检查", en: "Checks before enabling" },
+      "check_pass": { zh: "通过", en: "Ready" },
+      "check_fail": { zh: "待完成", en: "Needed" },
+      "check_model_ok": { zh: "全局模型已配置", en: "Global model is configured" },
+      "check_model_bad": { zh: "全局模型未配置", en: "Global model is not configured" },
+      "check_whitelist_ok": { zh: "已选择白名单会话", en: "Whitelist conversations selected" },
+      "check_whitelist_bad": { zh: "白名单模式需要至少选择一个会话", en: "Whitelist mode needs at least one conversation" },
+      "check_scope_all": { zh: "全部私聊模式无需白名单", en: "All-direct mode does not need a whitelist" },
+      "need_model": { zh: "开启前请先配置全局模型", en: "Configure the global model before enabling" },
+      "need_whitelist": { zh: "开启前请至少选择一个白名单会话", en: "Select at least one whitelist conversation before enabling" },
+      "need_channel": { zh: "个人账号通道未启用或未登录，无法开启自动回复", en: "The personal account channel is off or signed out, so auto-reply cannot be enabled" },
+      "check_channel_ok": { zh: "个人账号通道已启用且已登录", en: "Account channel is enabled and signed in" },
+      "check_channel_bad": { zh: "个人账号通道未启用或未登录", en: "Account channel is off or signed out" },
+      "confirm_title": { zh: "确认开启个人账号自动回复", en: "Enable personal account auto-reply?" },
+      "confirm_account": { zh: "账号：{email}", en: "Account: {email}" },
+      "confirm_scope": { zh: "范围：{scope}", en: "Scope: {scope}" },
+      "confirm_scope_all": { zh: "全部私聊（群聊仅 @ 我时回复）", en: "All direct chats (groups only when @mentioned)" },
+      "confirm_scope_whitelist": { zh: "{n} 个会话（{names}）", en: "{n} conversations ({names})" },
+      "confirm_scope_whitelist_more": { zh: "{n} 个会话（{names} 等）", en: "{n} conversations ({names}, etc.)" },
+      "confirm_app": { zh: "应用归属会话不回复", en: "App-owned conversations will not be replied to" },
+      "confirm_ok": { zh: "确认开启", en: "Enable" },
+      "rules": { zh: "生效规则", en: "Effective rules" },
+      "rules_whitelist": { zh: "仅回复白名单中的纯账号会话", en: "Reply only to selected account-only conversations" },
+      "rules_all": { zh: "回复全部私聊；群聊仅在被 @ 时触发", en: "Reply to all direct chats; groups only when mentioned" },
+      "rules_app": { zh: "应用归属会话始终由应用身份处理", en: "App-owned conversations always use the app identity" },
+      "rules_limits": { zh: "每会话每日上限 {daily}，每分钟上限 {burst}", en: "Per conversation: {daily}/day and {burst}/minute" },
+      "rules_send": { zh: "以本人账号名义发送；失败不会把错误发给对方", en: "Sends as the account owner; failures are not sent to the peer" },
+      "preview": { zh: "试写预览", en: "Draft preview" },
+      "preview_ph": { zh: "输入一条模拟来信，查看模型会如何回复（不会发送）", en: "Enter a sample incoming message to preview a reply (nothing is sent)" },
+      "preview_hint": { zh: "仅调用全局模型，不发送消息，不写入水位或配额。可使用尚未保存的补充提示。", en: "Calls the global model only. No send, watermark, or quota writes. Uses the unsaved prompt." },
+      "preview_run": { zh: "生成预览", en: "Preview reply" },
+      "preview_empty": { zh: "请输入预览文本", en: "Enter preview text" },
+      "preview_wait": { zh: "正在生成预览…", en: "Generating preview…" },
+      "preview_ok": { zh: "预览完成", en: "Preview ready" },
+      "preview_failed": { zh: "预览失败", en: "Preview failed" }
     };
     var item = dict[key] || { zh: key, en: key };
     return LANG === "en" ? item.en : item.zh;
@@ -2001,6 +2048,117 @@
     return String(type || "-");
   }
 
+  function accountAICollectDraft() {
+    var cfg = accountAIState.config || {};
+    var enabledEl = $("#accountAIEnabled");
+    var modeEl = $("#accountAIMode");
+    var promptEl = $("#accountAIPrompt");
+    var dailyEl = $("#accountAIDaily");
+    var burstEl = $("#accountAIBurst");
+    return {
+      enabled: enabledEl ? !!enabledEl.checked : !!cfg.enabled,
+      mode: modeEl ? modeEl.value : (cfg.mode || "whitelist"),
+      ids: (accountAIState.selected || []).slice().sort(),
+      prompt: promptEl ? promptEl.value : (cfg.prompt || ""),
+      daily: dailyEl ? dailyEl.value : String(cfg.daily_limit_per_conversation || 40),
+      burst: burstEl ? burstEl.value : String(cfg.burst_limit_per_minute || 12)
+    };
+  }
+
+  function accountAIEnableIssues(draft) {
+    var issues = [];
+    var st = accountAIState.status || {};
+    if (!st.account_channel_enabled || !st.logged_in) issues.push(accountAIText("need_channel"));
+    if (!st.model_configured) issues.push(accountAIText("need_model"));
+    if ((draft.mode || "whitelist") !== "all_direct" && !(draft.ids && draft.ids.length)) {
+      issues.push(accountAIText("need_whitelist"));
+    }
+    return issues;
+  }
+
+  function accountAICheckItems(draft) {
+    var st = accountAIState.status || {};
+    var items = [];
+    var channelOk = !!(st.account_channel_enabled && st.logged_in);
+    items.push({
+      ok: channelOk,
+      text: channelOk ? accountAIText("check_channel_ok") : accountAIText("check_channel_bad")
+    });
+    items.push({
+      ok: !!st.model_configured,
+      text: st.model_configured ? accountAIText("check_model_ok") : accountAIText("check_model_bad")
+    });
+    if ((draft.mode || "whitelist") === "all_direct") {
+      items.push({ ok: true, text: accountAIText("check_scope_all") });
+    } else {
+      var n = (draft.ids || []).length;
+      items.push({
+        ok: n > 0,
+        text: n > 0 ? (accountAIText("check_whitelist_ok") + "（" + n + "）") : accountAIText("check_whitelist_bad")
+      });
+    }
+    return items;
+  }
+
+  function accountAIRulesLines(draft) {
+    var lines = [];
+    if ((draft.mode || "whitelist") === "all_direct") lines.push(accountAIText("rules_all"));
+    else lines.push(accountAIText("rules_whitelist") + "（" + (draft.ids || []).length + "）");
+    lines.push(accountAIText("rules_app"));
+    lines.push(accountAIText("rules_limits").replace("{daily}", draft.daily || "40").replace("{burst}", draft.burst || "12"));
+    lines.push(accountAIText("rules_send"));
+    return lines;
+  }
+
+  function accountAIWhitelistNames(ids) {
+    var byID = {};
+    (accountAIState.conversations || []).forEach(function (item) {
+      if (item && item.id != null) byID[String(item.id)] = item.name || item.id;
+    });
+    return (ids || []).map(function (id) { return String(byID[String(id)] || id || ""); }).filter(function (name) { return name; });
+  }
+
+  function accountAIConfirmBody(draft) {
+    var st = accountAIState.status || {};
+    var email = st.account_email || "-";
+    var scope;
+    if ((draft.mode || "whitelist") === "all_direct") {
+      scope = accountAIText("confirm_scope_all");
+    } else {
+      var ids = draft.ids || [];
+      var n = ids.length;
+      var names = accountAIWhitelistNames(ids);
+      var shown = names.slice(0, 2).join(LANG === "en" ? ", " : "、");
+      var tpl = n > 2 ? "confirm_scope_whitelist_more" : "confirm_scope_whitelist";
+      scope = accountAIText(tpl).replace("{n}", String(n)).replace("{names}", shown);
+    }
+    return [
+      accountAIText("confirm_account").replace("{email}", email),
+      accountAIText("confirm_scope").replace("{scope}", scope),
+      accountAIText("rules_limits").replace("{daily}", draft.daily || "40").replace("{burst}", draft.burst || "12"),
+      accountAIText("confirm_app")
+    ].join("\n");
+  }
+
+  function renderAccountAIWizard() {
+    var checks = $("#accountAIChecks");
+    var rules = $("#accountAIRules");
+    if (!checks && !rules) return;
+    var draft = accountAICollectDraft();
+    if (checks) {
+      checks.innerHTML = '<div class="muted" style="font-size:12px;margin-bottom:6px">' + esc(accountAIText("checks")) + "</div>"
+        + accountAICheckItems(draft).map(function (item) {
+          return '<div style="font-size:12px;margin:4px 0">' + esc((item.ok ? accountAIText("check_pass") : accountAIText("check_fail")) + " · " + item.text) + "</div>";
+        }).join("");
+    }
+    if (rules) {
+      rules.innerHTML = '<div class="muted" style="font-size:12px;margin-bottom:6px">' + esc(accountAIText("rules")) + "</div>"
+        + accountAIRulesLines(draft).map(function (line) {
+          return '<div style="font-size:12px;margin:4px 0">· ' + esc(line) + "</div>";
+        }).join("");
+    }
+  }
+
   function renderAccountAIPanel() {
     var box = $("#accountAIBody");
     if (!box) return;
@@ -2014,6 +2172,8 @@
     var err = accountAIState.error || st.last_error || "";
     var statusBadge = st.enabled ? '<span class="badge badge-ok">' + esc(accountAIText("enabled")) + "</span>" : '<span class="badge badge-off">' + esc(accountAIText("disabled")) + "</span>";
     var h = '<div class="muted mb-8" style="font-size:12px">' + esc(accountAIText("notice")) + "</div>"
+      + '<div id="accountAIChecks" class="mt-12" style="padding:10px 12px;border:1px solid var(--line);border-radius:8px"></div>'
+      + '<div id="accountAIRules" class="mt-12" style="padding:10px 12px;border:1px solid var(--line);border-radius:8px"></div>'
       + '<div class="conn-state ' + (st.active ? "on" : "off") + '"><span class="dot ' + (st.active ? "on" : "off") + '"></span><div class="grow"><b>' + statusBadge + " " + esc(accountAIStatusText(st)) + '</b><div class="muted">' + esc(st.account_email || "-") + " · " + esc(accountAIText("last_poll")) + ": " + esc(st.last_poll_at || "-") + "</div></div></div>"
       + '<div class="kv mt-12"><span class="k">' + esc(accountAIText("model")) + '</span><span class="v">' + esc(st.model || "-") + "（" + esc(accountAIText("model_global")) + "）</span></div>"
       + '<div class="kv mt-12"><span class="k">' + esc(accountAIText("last_reply")) + '</span><span class="v">' + esc(st.last_reply_at || "-") + '</span></div>'
@@ -2030,9 +2190,13 @@
       + '<div class="field" style="flex:1"><label>' + esc(accountAIText("burst")) + '</label><input class="input" id="accountAIBurst" type="number" min="1" max="60" value="' + esc(cfg.burst_limit_per_minute || 12) + '"' + (editable ? "" : " disabled") + "></div></div>"
       + '<div class="panel-head mt-12" style="padding-left:0;padding-right:0"><h3>' + esc(accountAIText("whitelist")) + '</h3><input class="input" id="accountAISearch" type="search" placeholder="' + esc(accountAIText("search")) + '" value="' + esc(accountAIState.query) + '" style="max-width:230px"></div>'
       + '<div id="accountAIConvs" class="mt-8"></div>'
-      + '<div class="input-row mt-12"><button class="btn btn-primary" id="accountAISave"' + (editable ? "" : " disabled") + ">" + esc(accountAIText("save")) + '</button><button class="btn btn-ghost" id="accountAICheck"' + (roleAllowed("ops") ? "" : " disabled") + ">" + esc(accountAIText("check")) + '</button><button class="btn btn-ghost" id="accountAIReload">' + esc(accountAIText("reload")) + "</button></div>";
+      + '<div class="field mt-12"><label>' + esc(accountAIText("preview")) + '</label><textarea class="input" id="accountAIPreviewText" rows="3" maxlength="1000" placeholder="' + esc(accountAIText("preview_ph")) + '"' + (editable ? "" : " disabled") + "></textarea></div>"
+      + '<div class="muted" style="font-size:12px">' + esc(accountAIText("preview_hint")) + "</div>"
+      + '<div id="accountAIPreviewOut" class="mt-8" style="font-size:12px;white-space:pre-wrap"></div>'
+      + '<div class="input-row mt-12"><button class="btn btn-primary" id="accountAISave"' + (editable ? "" : " disabled") + ">" + esc(accountAIText("save")) + '</button><button class="btn btn-ghost" id="accountAIPreview"' + (editable ? "" : " disabled") + ">" + esc(accountAIText("preview_run")) + '</button><button class="btn btn-ghost" id="accountAICheck"' + (roleAllowed("ops") ? "" : " disabled") + ">" + esc(accountAIText("check")) + '</button><button class="btn btn-ghost" id="accountAIReload">' + esc(accountAIText("reload")) + "</button></div>";
     box.innerHTML = h;
     renderAccountAIConversations();
+    renderAccountAIWizard();
     bindAccountAIPanel();
   }
 
@@ -2060,7 +2224,7 @@
       var id = String(item.id || "");
       var checked = !!selected[id];
       return '<label class="account-ai-conv" style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)">'
-        + '<input type="checkbox" data-account-ai-conv="' + esc(id) + '"' + (checked ? " checked" : "") + ' style="margin-top:3px">'
+        + '<input type="checkbox" data-account-ai-conv="' + esc(id) + '"' + (checked ? " checked" : "") + (roleAllowed("master") ? "" : " disabled") + ' style="margin-top:3px">'
         + '<span style="min-width:0;flex:1"><b style="display:block;font-size:12px">' + esc(item.name || item.id || "未命名会话") + '</b><span class="muted" style="font-size:11px">'
         + esc(accountAITypeLabel(item.type, false)) + " · " + esc(item.member_count || 0) + " 人 · " + esc(item.last_active_at || item.last_message_at || "-")
         + (item.eligible ? "" : " · " + esc(item.note || accountAIText("ineligible"))) + "</span></span></label>";
@@ -2071,6 +2235,7 @@
         var next = accountAIState.selected.filter(function (item) { return item !== id; });
         if (input.checked && id) next.push(id);
         accountAIState.selected = next;
+        renderAccountAIWizard();
       });
     });
   }
@@ -2118,33 +2283,99 @@
     }
     var reload = $("#accountAIReload");
     if (reload) reload.addEventListener("click", function () { loadAccountAISettings(); });
+    function accountAIPostConfig(draft, saveBtn) {
+      if (saveBtn) saveBtn.disabled = true;
+      api("/jiying/api/account-ai/config", { method: "POST", form: {
+        enabled: draft.enabled ? "true" : "false",
+        mode: draft.mode || "whitelist",
+        whitelist: JSON.stringify(draft.ids || []),
+        allow_app_conversations: "false",
+        prompt: draft.prompt || "",
+        daily_limit_per_conversation: draft.daily || "40",
+        burst_limit_per_minute: draft.burst || "12"
+      } }).then(function (r) {
+        if (saveBtn) saveBtn.disabled = false;
+        if (r.code === 200) {
+          toast(accountAIText("saved"), "ok");
+          accountAIState.config = (r.data && r.data.config) || accountAIState.config;
+          accountAIState.status = (r.data && r.data.status) || accountAIState.status;
+          accountAIState.selected = ((accountAIState.config && (accountAIState.config.whitelist || accountAIState.config.Whitelist)) || []).slice().map(function (id) { return String(id); }).filter(function (id) { return id; }).sort();
+          accountAIState.error = "";
+          renderAccountAIPanel();
+        } else toast(r.msg || accountAIText("save_failed"), "err");
+      }).catch(function () {
+        if (saveBtn) saveBtn.disabled = false;
+        toast(accountAIText("save_failed"), "err");
+      });
+    }
+    var enabled = $("#accountAIEnabled");
+    if (enabled) {
+      enabled.addEventListener("change", function () {
+        if (enabled.checked) {
+          var issues = accountAIEnableIssues(accountAICollectDraft());
+          if (issues.length) {
+            enabled.checked = false;
+            toast(issues[0], "err");
+          }
+        }
+        renderAccountAIWizard();
+      });
+    }
+    ["accountAIMode", "accountAIDaily", "accountAIBurst"].forEach(function (id) {
+      var el = $("#" + id);
+      if (el) el.addEventListener("change", renderAccountAIWizard);
+      if (el) el.addEventListener("input", renderAccountAIWizard);
+    });
     var save = $("#accountAISave");
     if (save) {
       save.addEventListener("click", function () {
         if (!roleAllowed("master")) { toast(accountAIText("readonly"), "err"); return; }
-        var ids = accountAIState.selected.slice().sort();
-        save.disabled = true;
-        api("/jiying/api/account-ai/config", { method: "POST", form: {
-          enabled: $("#accountAIEnabled") && $("#accountAIEnabled").checked ? "true" : "false",
-          mode: $("#accountAIMode") ? $("#accountAIMode").value : "whitelist",
-          whitelist: JSON.stringify(ids),
-          allow_app_conversations: "false",
-          prompt: $("#accountAIPrompt") ? $("#accountAIPrompt").value : "",
-          daily_limit_per_conversation: $("#accountAIDaily") ? $("#accountAIDaily").value : "40",
-          burst_limit_per_minute: $("#accountAIBurst") ? $("#accountAIBurst").value : "12"
-        } }).then(function (r) {
-          save.disabled = false;
-          if (r.code === 200) {
-            toast(accountAIText("saved"), "ok");
-            accountAIState.config = (r.data && r.data.config) || accountAIState.config;
-            accountAIState.status = (r.data && r.data.status) || accountAIState.status;
-            accountAIState.selected = ((accountAIState.config && (accountAIState.config.whitelist || accountAIState.config.Whitelist)) || []).slice().map(function (id) { return String(id); }).filter(function (id) { return id; }).sort();
-            accountAIState.error = "";
-            renderAccountAIPanel();
-          } else toast(r.msg || accountAIText("save_failed"), "err");
+        var draft = accountAICollectDraft();
+        if (draft.enabled) {
+          var issues = accountAIEnableIssues(draft);
+          if (issues.length) { toast(issues[0], "err"); return; }
+          var wasEnabled = !!(accountAIState.config && accountAIState.config.enabled);
+          if (!wasEnabled) {
+            confirmDialog(accountAIText("confirm_title"), accountAIConfirmBody(draft), accountAIText("confirm_ok"), function () {
+              accountAIPostConfig(draft, save);
+            }, function () {
+              var el = $("#accountAIEnabled");
+              if (el) el.checked = wasEnabled;
+              renderAccountAIWizard();
+            });
+            return;
+          }
+        }
+        accountAIPostConfig(draft, save);
+      });
+    }
+    var preview = $("#accountAIPreview");
+    if (preview) {
+      preview.addEventListener("click", function () {
+        if (!roleAllowed("master")) { toast(accountAIText("readonly"), "err"); return; }
+        var textEl = $("#accountAIPreviewText");
+        var text = textEl ? String(textEl.value || "").trim() : "";
+        if (!text) { toast(accountAIText("preview_empty"), "err"); return; }
+        if (text.length > 1000) { toast(accountAIText("preview_failed"), "err"); return; }
+        var out = $("#accountAIPreviewOut");
+        preview.disabled = true;
+        if (out) out.textContent = accountAIText("preview_wait");
+        api("/jiying/api/account-ai/preview", { method: "POST", form: {
+          text: text,
+          prompt: $("#accountAIPrompt") ? $("#accountAIPrompt").value : ""
+        }, timeout: 180000 }).then(function (r) {
+          preview.disabled = false;
+          if (r.code === 200 && r.data && r.data.reply != null) {
+            if (out) out.textContent = String(r.data.reply);
+            toast(accountAIText("preview_ok"), "ok");
+          } else {
+            if (out) out.textContent = r.msg || accountAIText("preview_failed");
+            toast(r.msg || accountAIText("preview_failed"), "err");
+          }
         }).catch(function () {
-          save.disabled = false;
-          toast(accountAIText("save_failed"), "err");
+          preview.disabled = false;
+          if (out) out.textContent = accountAIText("preview_failed");
+          toast(accountAIText("preview_failed"), "err");
         });
       });
     }

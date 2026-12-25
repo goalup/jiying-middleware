@@ -104,7 +104,7 @@ func TestAccountAIPollerIndependentSwitchLifecycle(t *testing.T) {
 		t.Fatalf("disabled switch must not start polling: status=%+v calls=%d", status, calls)
 	}
 
-	saved, err := saveAccountAIConfig(AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist})
+	saved, err := saveAccountAIConfig(AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist, Whitelist: []string{testDirectConvID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestAccountAIPollerIndependentSwitchLifecycle(t *testing.T) {
 		t.Fatalf("disabled switch must stop poller cleanly: status=%+v before=%d after=%d", status, stoppedAt, calls)
 	}
 
-	saved, err = saveAccountAIConfig(AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist})
+	saved, err = saveAccountAIConfig(AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist, Whitelist: []string{testDirectConvID}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -474,3 +474,9 @@
 - 状态：`status.model_configured` 只返回布尔值，不泄露密钥或服务地址。
 - 试写预览：`POST /jiying/api/account-ai/preview` 仅主控可用，使用账号固定安全提示与可选未保存 prompt，不发送、不写水位/配额，失败脱敏。
 - 控制台：接入页增加开启前检查（含账号通道启用且已登录）、确认弹窗（邮箱、范围前 2 名或全部私聊、限额、应用归属不回复）、试写预览和生效规则摘要；取消确认时开关复位；只读角色不能保存或预览。
+
+### 启动与模型出站（Wave 8）
+
+- CLI 只读：`jymw -version` 与 `-h` 只打印信息后退出，不创建数据目录、日志目录或管理员口令文件。用户加载改为 `users.Init()`，在 `core.InitCore()` 成功之后、HTTP 启动之前调用。
+- 日志轮转：按日切分时加锁，同一天只打开一次新文件；打开或写入失败时把该行打到标准错误，不 panic。日志目录在首次真正写日志时创建。
+- 模型地址：保存 Agent `base_url` 与 `callChat` 都走 `validateOutboundURL`；请求使用 `safeOutboundHTTPClient`。默认拒绝 `127.0.0.1`、私网与 `169.254.169.254` 等元数据地址。内网自建模型需设置 `JIYING_ALLOW_PRIVATE_HOSTS=1`，元数据地址始终拒绝。

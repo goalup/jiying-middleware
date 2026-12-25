@@ -72,6 +72,8 @@ type appPool struct {
 	accountScope  string
 	accountBucket string
 	accountLoaded bool
+	// runWG 跟踪连接与资料刷新 goroutine，测试替换 BucketApp 前必须等它们退出。
+	runWG sync.WaitGroup
 }
 
 var appConnPool = &appPool{items: map[string]*appRuntime{}, convApp: map[string]string{}, accountConv: map[string]bool{}}
@@ -387,13 +389,18 @@ func applyAppConnsRuntime(list []AppConn) {
 		client := NewJiyingClient(JiyingConfig{WSURL: cfg.WSURL, AppID: cfg.AppID, Secret: cfg.AppSecret}, nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		appConnPool.items[id] = &appRuntime{cfg: cfg, client: client, cancel: cancel}
+		appConnPool.runWG.Add(2)
 		go func(c *JiyingClient, cancel context.CancelFunc) {
+			defer appConnPool.runWG.Done()
 			if err := c.Run(ctx); err != nil && ctx.Err() == nil {
 				GetMyLog().Warn("即应应用通道退出: %v", err)
 			}
 			cancel()
 		}(client, cancel)
-		go refreshAppProfile(ctx, client, id)
+		go func(c *JiyingClient, appID string) {
+			defer appConnPool.runWG.Done()
+			refreshAppProfile(ctx, c, appID)
+		}(client, id)
 	}
 	if len(order) > 0 {
 		appConnPool.defaultID = order[0]
@@ -420,7 +427,6 @@ func (p *appPool) syncDefaultLocked() {
 
 func stopAppPool() {
 	appConnPool.mu.Lock()
-	defer appConnPool.mu.Unlock()
 	for id, rt := range appConnPool.items {
 		if rt.cancel != nil {
 			rt.cancel()
@@ -428,6 +434,9 @@ func stopAppPool() {
 		delete(appConnPool.items, id)
 	}
 	activeJiying = nil
+	appConnPool.mu.Unlock()
+	// 先放锁再等退出，避免 Run/refreshAppProfile 在收尾时抢同一把锁。
+	appConnPool.runWG.Wait()
 }
 
 // rememberConvApp 记录某会话所属应用，用于出站消息路由。

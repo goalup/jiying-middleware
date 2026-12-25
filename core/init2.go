@@ -95,12 +95,6 @@ func traceIDMiddleware() gin.HandlerFunc {
 
 func initWeb() {
 	wd := utils.GetResHome()
-	for _, dir := range []string{filepath.Join(wd, "data"), filepath.Join(wd, "logs")} {
-		if err := os.MkdirAll(dir, 0o700); err == nil {
-			_ = os.Chmod(dir, 0o700)
-		}
-	}
-
 	assetsRoot := filepath.Join(wd, "views2", "assets")
 	if _, err := os.Stat(assetsRoot); err != nil {
 		assetsRoot = filepath.Join(utils.GetExecPathDir(), "views2", "assets")

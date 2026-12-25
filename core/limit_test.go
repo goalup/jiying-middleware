@@ -10,6 +10,8 @@ func setupLimitBucket(t *testing.T, name string) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("JIYING_DATA", dir)
+	stopMsgStatsFlush()
+	stopAppPool()
 	b, err := MakeBucket(name, 6)
 	if err != nil {
 		t.Fatal(err)

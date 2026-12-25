@@ -16,6 +16,8 @@ func setupAgentBucket(t *testing.T, name string) {
 	t.Setenv("JIYING_RES", t.TempDir())
 	t.Setenv("JIYING_DATA", t.TempDir())
 	t.Setenv("JIYING_SECRET_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
+	stopMsgStatsFlush()
+	stopAppPool()
 	b, err := MakeBucket(name, 6)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +104,7 @@ func TestRunAgentToolLoop(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"最终答复"}}]}`))
 	}))
 	defer srv.Close()
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 
 	SaveAgentConfig(AgentConfig{Enabled: true, BaseURL: srv.URL, APIKey: "test-key", Model: "fake", MaxTurns: 4})
 	resetAgentHistory("conv-1")
@@ -182,6 +185,7 @@ func TestAgentFallsBackWhenPrimaryUnavailable(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	SaveAgentConfig(AgentConfig{Enabled: true, BaseURL: srv.URL, APIKey: "test-key", Model: "primary", Fallback: []string{"backup"}, MaxTurns: 2})
 	resetAgentHistory("conv-fb")
 	out, err := RunAgent(context.Background(), "conv-fb", "system", "你好", 0)

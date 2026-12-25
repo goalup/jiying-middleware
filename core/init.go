@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/beego/beego/v2/client/httplib"
 )
@@ -45,5 +46,9 @@ func initBuckets() error {
 func initDataHome() {
 	if err := os.MkdirAll(DataHome, 0o700); err == nil {
 		_ = os.Chmod(DataHome, 0o700)
+	}
+	dataDir := filepath.Join(DataHome, "data")
+	if err := os.MkdirAll(dataDir, 0o700); err == nil {
+		_ = os.Chmod(dataDir, 0o700)
 	}
 }

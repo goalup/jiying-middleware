@@ -33,6 +33,7 @@ func TestAccountAIIsIndependentFromAppAgent(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"独立回复"}}]}`))
 	}))
 	defer srv.Close()
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	SaveAgentConfig(AgentConfig{
 		Enabled: true, BaseURL: srv.URL, APIKey: "test-key", Model: "global-model",
 		System:       "GLOBAL_SYSTEM_SENTINEL",

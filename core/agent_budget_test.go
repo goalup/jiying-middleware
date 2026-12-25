@@ -66,6 +66,7 @@ func TestRunAgentStopsAtToolBudget(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	SaveAgentConfig(AgentConfig{Enabled: true, BaseURL: srv.URL, APIKey: "test-key", Model: "fake", MaxTurns: 4, MaxTools: 1})
 	resetAgentHistory("conv-budget")
 	out, err := RunAgent(context.Background(), "conv-budget", "system", "帮我看看", 0)

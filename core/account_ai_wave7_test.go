@@ -212,6 +212,7 @@ func TestAccountAIPreviewRunnerUsesSafetyPromptWithoutToolsOrHistory(t *testing.
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"试写结果"}}]}`))
 	}))
 	defer srv.Close()
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
 	SaveAgentConfig(AgentConfig{
 		Enabled: true, BaseURL: srv.URL, APIKey: "sk-wave7-secret-key", Model: "preview-model",
 		System: "GLOBAL_SYSTEM_SENTINEL", AppSystems: map[string]string{"app-a": "APP_SYSTEM_SENTINEL"},

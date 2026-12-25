@@ -18,6 +18,7 @@ import (
 	"github.com/DeanThompson/ginpprof"
 	"jiying/middleware/core"
 	_ "jiying/middleware/develop/gin"
+	"jiying/middleware/develop/users"
 	"jiying/middleware/utils"
 )
 
@@ -59,6 +60,7 @@ func main() {
 		core.GetMyLog().Error("初始化失败: %v", err)
 		os.Exit(1)
 	}
+	users.Init()
 	// pprof 会暴露堆栈、内存与 CPU 采样，默认关闭；仅在显式设置 JIYING_PPROF=1 时挂载。
 	if os.Getenv("JIYING_PPROF") == "1" {
 		ginpprof.Wrapper(core.Server)

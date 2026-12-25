@@ -9,6 +9,8 @@ import (
 func setupAPIKeysBucket(t *testing.T, name string) {
 	t.Helper()
 	t.Setenv("JIYING_DATA", t.TempDir())
+	stopMsgStatsFlush()
+	stopAppPool()
 	b, err := MakeBucket(name, 6)
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,8 @@ func setupAccountPoolBucket(t *testing.T, name string) {
 	t.Helper()
 	t.Setenv("JIYING_SECRET_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
 	t.Setenv("JIYING_DATA", t.TempDir())
+	stopMsgStatsFlush()
+	stopAppPool()
 	b, err := MakeBucket(name, 6)
 	if err != nil {
 		t.Fatal(err)

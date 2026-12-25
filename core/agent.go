@@ -1027,14 +1027,18 @@ func callChat(ctx context.Context, cfg AgentConfig, model string, msgs []chatMes
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/chat/completions", bytes.NewReader(raw))
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if err := validateOutboundURL(base, false); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	timeout := time.Duration(clampInt(cfg.TimeoutSeconds, agentMinTimeout, agentMaxTimeout)) * time.Second
-	client := &http.Client{Timeout: timeout}
+	client := safeOutboundHTTPClient(timeout)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -1084,6 +1088,10 @@ func registerAgentAPI() {
 		cfg.Enabled = c.PostForm("enabled") == "true" || c.PostForm("enabled") == "1"
 		// 掩码值（如 http://********）表示前端未修改，不能当作真实地址落库。
 		if v := strings.TrimRight(strings.TrimSpace(c.PostForm("base_url")), "/"); v != "" && !maskedSentinel(v) {
+			if err := validateOutboundURL(v, false); err != nil {
+				jiyingErr(c, err.Error())
+				return
+			}
 			cfg.BaseURL = v
 		}
 		if v := strings.TrimSpace(c.PostForm("model")); v != "" {
@@ -1130,6 +1138,12 @@ func registerAgentAPI() {
 			}
 		}
 		normalizeAgentLimits(&cfg)
+		if cfg.BaseURL != "" {
+			if err := validateOutboundURL(cfg.BaseURL, false); err != nil {
+				jiyingErr(c, err.Error())
+				return
+			}
+		}
 		SaveAgentConfig(cfg)
 		RecordAudit(consoleUser(c), "agent.config", cfg.Model, fmt.Sprintf("enabled=%v", cfg.Enabled), "成功")
 		jiyingJSON(c, "ok")

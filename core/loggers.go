@@ -15,6 +15,7 @@ import (
 )
 
 type Loggers struct {
+	mu            sync.Mutex
 	logfilelevel  int8
 	terminallevel int8
 	path          string
@@ -34,6 +35,8 @@ const (
 var (
 	myLog   Loggers
 	getOnce sync.Once
+	// loggerNow 可在测试中替换，用于验证跨日轮转只打开一次新文件。
+	loggerNow = time.Now
 	// logHub 向本机 SSE 订阅者广播日志；订阅者各自持有有界缓冲区，慢客户端只会丢日志，不会阻塞写日志。
 	logHub = struct {
 		sync.Mutex
@@ -69,13 +72,9 @@ func broadcastLog(line string) {
 	}
 }
 
-func GetMyLog() Loggers {
+func GetMyLog() *Loggers {
 	getOnce.Do(func() {
 		myLog.path = path.Join(utils.GetResHome(), "logs")
-		if err := os.MkdirAll(myLog.path, 0o700); err == nil {
-			_ = os.Chmod(myLog.path, 0o700)
-		}
-		myLog.newLoggersFile()
 		go func() {
 			for {
 				time.Sleep(2 * time.Hour)
@@ -84,7 +83,7 @@ func GetMyLog() Loggers {
 				if err != nil {
 					continue
 				}
-				threshold := time.Now().Add(-72*time.Hour).Format("20060102") + ".log"
+				threshold := loggerNow().Add(-72*time.Hour).Format("20060102") + ".log"
 				for _, f := range files {
 					name := f.Name()
 					if len(name) > 3 && strings.HasSuffix(name, ".log") && name < threshold {
@@ -112,7 +111,7 @@ func GetMyLog() Loggers {
 			}
 		}
 	})
-	return myLog
+	return &myLog
 }
 
 func (l *Loggers) SetLogfileLevel(level int8) {
@@ -131,16 +130,28 @@ func (l *Loggers) isOneDay() bool {
 	if l.time == nil {
 		return false
 	}
-	now, t := time.Now(), *l.time
+	now, t := loggerNow(), *l.time
 	return now.Year() == t.Year() && now.Month() == t.Month() && now.Day() == t.Day()
 }
 
 func (l *Loggers) newLoggersFile() {
-	t := time.Now()
+	t := loggerNow()
+	if l.path == "" {
+		fmt.Fprintln(os.Stderr, "日志目录未配置")
+		l.time = &t
+		return
+	}
+	if err := os.MkdirAll(l.path, 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, "日志目录创建失败:", l.path, err)
+		l.time = &t
+		return
+	}
+	_ = os.Chmod(l.path, 0o700)
 	fullPath := path.Join(l.path, t.Format("20060102")+".log")
 	w, err := os.OpenFile(fullPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		fmt.Println("日志文件打开失败:", fullPath, err)
+		fmt.Fprintln(os.Stderr, "日志文件打开失败:", fullPath, err)
+		l.time = &t
 		return
 	}
 	if l.file != nil {
@@ -148,7 +159,6 @@ func (l *Loggers) newLoggersFile() {
 	}
 	l.file = w
 	l.time = &t
-	fmt.Println("日志文件:", fullPath)
 }
 
 func (l *Loggers) Sync() {
@@ -158,6 +168,8 @@ func (l *Loggers) Sync() {
 }
 
 func (l *Loggers) writeToLoggers(level int, msg string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if !l.isOneDay() {
 		l.newLoggersFile()
 	}
@@ -177,13 +189,17 @@ func (l *Loggers) writeToLoggers(level int, msg string) {
 	_, file, line, _ := runtime.Caller(3)
 	fn, _ := os.Hostname()
 	_ = fn
-	logstr := fmt.Sprintf("[[ %s ] [ %s ] [ %s : %d ] %s]", time.Now().Format("2006-01-02 15:04:05"), levelChar, file, line, sanitizeLogText(redactSecretText(msg)))
+	logstr := fmt.Sprintf("[[ %s ] [ %s ] [ %s : %d ] %s]", loggerNow().Format("2006-01-02 15:04:05"), levelChar, file, line, sanitizeLogText(redactSecretText(msg)))
 
 	if logHub.subs != nil {
 		broadcastLog(logstr)
 	}
 	if l.logfilelevel <= int8(level) {
-		fmt.Fprintln(l.file, logstr)
+		if l.file == nil {
+			fmt.Fprintln(os.Stderr, logstr)
+		} else if _, err := fmt.Fprintln(l.file, logstr); err != nil {
+			fmt.Fprintln(os.Stderr, logstr)
+		}
 	}
 }
 
@@ -197,49 +213,49 @@ func sanitizeLogText(s string) string {
 	}, s)
 }
 
-func (l Loggers) Debug(format string, args ...interface{}) {
+func (l *Loggers) Debug(format string, args ...interface{}) {
 	if l.logfilelevel <= DebugLevel {
 		l.writeToLoggers(DebugLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Info(format string, args ...interface{}) {
+func (l *Loggers) Info(format string, args ...interface{}) {
 	if l.logfilelevel <= InfoLevel {
 		l.writeToLoggers(InfoLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Warn(format string, args ...interface{}) {
+func (l *Loggers) Warn(format string, args ...interface{}) {
 	if l.logfilelevel <= WarnLevel {
 		l.writeToLoggers(WarnLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Error(format string, args ...interface{}) {
+func (l *Loggers) Error(format string, args ...interface{}) {
 	if l.logfilelevel <= ErrorLevel {
 		l.writeToLoggers(ErrorLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Debugf(format string, args ...interface{}) {
+func (l *Loggers) Debugf(format string, args ...interface{}) {
 	if l.logfilelevel <= DebugLevel {
 		l.writeToLoggers(DebugLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Infof(format string, args ...interface{}) {
+func (l *Loggers) Infof(format string, args ...interface{}) {
 	if l.logfilelevel <= InfoLevel {
 		l.writeToLoggers(InfoLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Warnf(format string, args ...interface{}) {
+func (l *Loggers) Warnf(format string, args ...interface{}) {
 	if l.logfilelevel <= WarnLevel {
 		l.writeToLoggers(WarnLevel, fmt.Sprintf(format, args...))
 	}
 }
 
-func (l Loggers) Errorf(format string, args ...interface{}) {
+func (l *Loggers) Errorf(format string, args ...interface{}) {
 	if l.logfilelevel <= ErrorLevel {
 		l.writeToLoggers(ErrorLevel, fmt.Sprintf(format, args...))
 	}

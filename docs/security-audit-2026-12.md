@@ -32,6 +32,7 @@
 - **静态加密**：连接密钥、插件 `secret`、账号凭据、Agent API Key 均以 `enc:v1:` 密文落盘；API Key 只保存 SHA-256 摘要，页面不回显已存密钥。
 - **会话与初始口令**：会话 Cookie 为 `HttpOnly`、`SameSite=Lax`，HTTPS 下附加 `Secure`；初始管理员口令文件以 `0600` 写入，改密与禁用通过会话 epoch 失效。
 - **出口网络守卫**：`validateOutboundURL` 拒绝 userinfo、localhost/`.local`、私网、链路本地、CGNAT 与云元数据地址；`safeOutboundHTTPClient` 在连接与重定向阶段复验，媒体抓取、应用资料拉取与图标代理均已接入。私网放行需显式 `JIYING_ALLOW_PRIVATE_HOSTS=1`，元数据地址始终拒绝。
+  Wave 8 起 Agent 模型 `base_url` 在保存与 `callChat` 运行期同样走上述守卫。
 - **脚本与控制台**：Python 插件在无网络/无特权命名空间下运行，JavaScript 在 goja 运行时沙箱内执行；`/local/msg` 仅接受回环直连。
 - **匿名路由**：`/healthz`、`/jiying/ai.txt`、`/jiying/openapi.json` 与 `/ext/ping` 均不接触业务数据或写操作。
 - **前端渲染抽查**：`emptyState`、`loadingState`、`errorState`、`toast`、`confirmDialog`、`pluginIcon`、`logRowHTML`、`configFieldHTML`、`renderPoolAccount` 等拼接点均使用 `esc()`/`jsArg()`，`showModal` 标题使用 `textContent`；未发现其他可到达的脚本注入点。
@@ -41,8 +42,8 @@
 
 以下项目本轮未改动，建议后续处理：
 
-1. **内部 API 出站客户端未统一走 `safeOutboundHTTPClient`**：`core/jiying_user.go:84,163,200`、`core/media_io.go:76`、`core/agent.go:1030` 使用独立 `http.Client` 或 `http.DefaultClient`；地址虽在配置入口经 `validateOutboundURL` 校验，但未具备连接阶段 DNS 复验与重定向复验。
-2. **Agent `base_url` 配置保存前未做出口地址校验**：`core/agent.go:1079` 直接保存管理员提交的地址，仅在运行期使用；管理员为受信角色，风险有限，建议在保存时补 `validateOutboundURL`。
+1. **内部 API 出站客户端未统一走 `safeOutboundHTTPClient`**：`core/jiying_user.go` 与 `core/media_io.go` 仍有独立 `http.Client`；地址虽在配置入口经 `validateOutboundURL` 校验，但未具备连接阶段 DNS 复验与重定向复验。Agent 模型请求已在 Wave 8 改用 `safeOutboundHTTPClient`。
+2. **Agent `base_url` 配置保存前未做出口地址校验**：已在 Wave 8 关闭。`POST /jiying/api/agent/config` 保存前与 `callChat` 运行期均调用 `validateOutboundURL`；模型请求改用 `safeOutboundHTTPClient`。默认拒绝回环、私网与云元数据地址；内网模型需显式 `JIYING_ALLOW_PRIVATE_HOSTS=1`，元数据地址始终拒绝。
 3. **`/ext/ping` 匿名可用**：仅返回 `pong`，但会暴露服务存在与存活状态；如需收敛可加登录或纳入反向代理访问限制。
 4. **指标令牌仅支持单一静态值**：无多令牌或轮转机制，需配合部署侧及时更换。
 5. **`safeOutboundHTTPClient` 的私网放行开关全局生效**：开启 `JIYING_ALLOW_PRIVATE_HOSTS=1` 后同一进程的所有出站都将允许私网，建议按功能拆分更细的放行策略。

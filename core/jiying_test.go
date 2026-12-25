@@ -49,6 +49,8 @@ func (f *fakeSock) Close() error { return nil }
 func TestJiyingMessageRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("JIYING_DATA", dir)
+	stopMsgStatsFlush()
+	stopAppPool()
 	BucketApp, _ = MakeBucket("jiying-test", 6)
 	BucketApp.Set("masters", "user-1")
 
@@ -208,6 +210,8 @@ func TestCallRetriesWithSameRequestID(t *testing.T) {
 func TestTopicClosedFailsPendingTasks(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("JIYING_DATA", dir)
+	stopMsgStatsFlush()
+	stopAppPool()
 	BucketApp, _ = MakeBucket("jiying-topic", 6)
 	task, err := EnqueueTask(Task{Feature: "帮助", UserID: "u1", ConversationID: "topic-1", Confirm: true})
 	if err != nil {
@@ -357,6 +361,8 @@ func TestCommandPanicStillAcks(t *testing.T) {
 func TestFeatureInstallAndTask(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("JIYING_DATA", dir)
+	stopMsgStatsFlush()
+	stopAppPool()
 	BucketApp, _ = MakeBucket("jiying-test2", 6)
 	BucketApp.Set("masters", "u1")
 	initFeatures()
@@ -694,6 +700,8 @@ func TestClampOutboundText(t *testing.T) {
 func TestChoiceResume(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("JIYING_DATA", dir)
+	stopMsgStatsFlush()
+	stopAppPool()
 	BucketApp, _ = MakeBucket("jiying-choice", 6)
 	initFeatures()
 	t1, err := EnqueueTask(Task{Feature: "帮助", UserID: "u1", Confirm: true})

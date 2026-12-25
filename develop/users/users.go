@@ -45,6 +45,7 @@ var (
 	Users       []*User
 	usersBucket core.Bucket
 	bucketOnce  sync.Once
+	initOnce    sync.Once
 
 	errEmpty  = errorsNew("用户名不能为空")
 	errExists = errorsNew("用户名已存在")
@@ -85,12 +86,16 @@ func NewUser() *User {
 	return &User{}
 }
 
-func init() {
-	loadAll()
-	ensureAdmin()
-	core.SetSessionUserActive(func(id string) bool {
-		u := GetUser(id)
-		return u != nil && !u.Disable
+// Init 加载控制台用户并确保存在管理员。须在 core.InitCore 成功之后、HTTP 启动之前调用。
+// 使用 sync.Once，重复调用是安全的。
+func Init() {
+	initOnce.Do(func() {
+		loadAll()
+		ensureAdmin()
+		core.SetSessionUserActive(func(id string) bool {
+			u := GetUser(id)
+			return u != nil && !u.Disable
+		})
 	})
 }
 

@@ -27,7 +27,6 @@ type BucketStore struct {
 
 func NewBucketStore(bucketName, key string) *BucketStore {
 	b := &BucketStore{bucketName: bucketName, key: key}
-	b.load()
 	return b
 }
 
@@ -78,9 +77,13 @@ func (b *BucketStore) save() error {
 	return nil
 }
 
-func (b *BucketStore) List() []*Rec { return b.list }
+func (b *BucketStore) List() []*Rec {
+	b.load()
+	return b.list
+}
 
 func (b *BucketStore) Get(id int64) *Rec {
+	b.load()
 	for _, r := range b.list {
 		if r.ID == id {
 			return r
@@ -90,6 +93,7 @@ func (b *BucketStore) Get(id int64) *Rec {
 }
 
 func (b *BucketStore) Add(r *Rec) error {
+	b.load()
 	b.seq++
 	r.ID = b.seq
 	for _, old := range b.list {
@@ -102,6 +106,7 @@ func (b *BucketStore) Add(r *Rec) error {
 }
 
 func (b *BucketStore) Upd(r *Rec) error {
+	b.load()
 	for i, old := range b.list {
 		if old.ID == r.ID {
 			b.list[i] = r
@@ -112,6 +117,7 @@ func (b *BucketStore) Upd(r *Rec) error {
 }
 
 func (b *BucketStore) Del(id int64) error {
+	b.load()
 	out := b.list[:0]
 	for _, r := range b.list {
 		if r.ID != id {
@@ -123,6 +129,7 @@ func (b *BucketStore) Del(id int64) error {
 }
 
 func (b *BucketStore) SetField(ids []int64, set func(r *Rec)) error {
+	b.load()
 	for _, r := range b.list {
 		for _, id := range ids {
 			if r.ID == id {

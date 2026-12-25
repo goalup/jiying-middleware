@@ -80,3 +80,10 @@ Wave 11 补充：`GET /roles` 的 `me` 改用 `requestRole(c)`，与 API Key sco
 | --- | --- | --- | --- | --- |
 | W12-1 | 中 | `/metrics` 与 `/readyz` 只接受单一静态令牌，轮换必须重启且旧采集器立刻 401 | `requireMetricsAuth` 同时校验主令牌与 `JIYING_METRICS_TOKEN_PREVIOUS`；对全部候选做常量时间比较后累积匹配 | `TestMetricsPrimaryTokenOnly`、`TestMetricsPreviousTokensDuringRotation`、`TestMetricsPreviousOnlyWhenPrimaryEmpty`、`TestMetricsBothTokensEmptyUnauthorized`、`TestMetricsAnonymousStillBypassesRotation` |
 | W12-2 | 低 | Wave 10 发送失败不扣配额缺少回归测试 | 新增发送 markdown/text 连续失败后再成功的配额断言 | `TestAccountAISendFailureDoesNotConsumeQuota` |
+
+## 9. Wave 13 Panic 恢复日志（2026-12-25）
+
+| 编号 | 级别 | 发现 | 修复 | 验证 |
+| --- | --- | --- | --- | --- |
+| W13-1 | 中 | `gin.RecoveryWithWriter(io.Discard)` 静默吞掉 handler panic，客户端仅见 500，日志无堆栈，线上无法定位 | 改为 `panicRecoveryWithLogger`：Error 级记录 `panic recovered:` + panic 值 + `debug.Stack()`，经 `Loggers.Error`/`redactSecretText` 脱敏；不记录请求头/Cookie/Authorization/请求体/查询串 | `TestPanicRecoveryLogsAndReturnsJSON`、`TestPanicRecoveryDoesNotRewriteCommittedResponse` |
+| W13-2 | 低 | gin 默认 Recovery 会把请求头写入日志，可能泄露 Authorization/Cookie | 只记 panic 值与堆栈；`http.ErrAbortHandler` 重新抛出且不写错误日志；已写出的响应不重复写 500 | `TestPanicRecoveryLogsAndReturnsJSON`、`TestPanicRecoveryRethrowsErrAbortHandler` |

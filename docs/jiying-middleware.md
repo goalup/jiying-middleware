@@ -504,3 +504,8 @@
 - `/metrics` 与 `/readyz` 接受主令牌 `JIYING_METRICS_TOKEN`，以及可选旧令牌 `JIYING_METRICS_TOKEN_PREVIOUS`（逗号分隔，忽略空项）。任一有效即可通过；两者都为空仍 401。`metrics.allow_anonymous` 仍直接放行。
 - 轮换：先设置 previous=旧令牌、primary=新令牌，等采集器切到新令牌后再清空 previous。旧令牌应尽快撤销。
 - 账号 AI：发送失败（markdown 与 text 回退均失败）推进该条水位，不增加会话配额与账号统计。
+
+### Panic 恢复日志（Wave 13）
+
+- HTTP handler panic 由 `panicRecoveryWithLogger` 捕获：经 `GetMyLog()` 记 Error（前缀 `panic recovered:`，含 panic 值与堆栈），并走统一 `redactSecretText` 脱敏。不记录请求头、Cookie、Authorization、请求体或查询串。
+- 响应尚未写出时返回 JSON 500 `{"code":500,"message":"服务器内部错误"}`；已写出则只 Abort。`http.ErrAbortHandler` 重新抛出，不记日志。

@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/base64"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,7 +28,7 @@ func init() {
 	_ = Server.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	// multipart 超过该内存阈值后落临时文件，避免大文件上传直接占满进程内存。
 	Server.MaxMultipartMemory = 8 << 20
-	Server.Use(gin.RecoveryWithWriter(io.Discard))
+	Server.Use(panicRecoveryWithLogger(nil))
 	Server.Use(securityHeaders())
 	Server.Use(traceIDMiddleware())
 	Server.Use(accessLog())

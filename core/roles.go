@@ -282,7 +282,7 @@ func registerRolesAPI() {
 	g := Server.Group("/jiying/api", requireLogin)
 	g.GET("/roles", func(c *gin.Context) {
 		data := gin.H{
-			"me":    UserRole(consoleUser(c)),
+			"me":    requestRole(c),
 			"me_id": consoleUser(c),
 		}
 		// 成员与主人列表属于权限面：仅浏览器控制台 master 会话可见。

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func buildJymw(t *testing.T) string {
@@ -51,5 +53,31 @@ func TestCLIReadOnlyHasNoFilesystemSideEffects(t *testing.T) {
 			}
 			t.Fatalf("%v created files in empty dir: %s", args, strings.Join(names, ", "))
 		}
+	}
+}
+
+func TestNewHTTPServerHardening(t *testing.T) {
+	h := http.NewServeMux()
+	srv := newHTTPServer("127.0.0.1:8080", h)
+	if srv.Addr != "127.0.0.1:8080" {
+		t.Fatalf("Addr = %q", srv.Addr)
+	}
+	if srv.Handler != h {
+		t.Fatal("Handler mismatch")
+	}
+	if srv.ReadHeaderTimeout != 10*time.Second {
+		t.Fatalf("ReadHeaderTimeout = %v", srv.ReadHeaderTimeout)
+	}
+	if srv.ReadTimeout != 60*time.Second {
+		t.Fatalf("ReadTimeout = %v", srv.ReadTimeout)
+	}
+	if srv.IdleTimeout != 120*time.Second {
+		t.Fatalf("IdleTimeout = %v", srv.IdleTimeout)
+	}
+	if srv.MaxHeaderBytes != 256<<10 {
+		t.Fatalf("MaxHeaderBytes = %d", srv.MaxHeaderBytes)
+	}
+	if srv.WriteTimeout != 0 {
+		t.Fatalf("WriteTimeout = %v, want 0", srv.WriteTimeout)
 	}
 }

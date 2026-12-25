@@ -492,3 +492,9 @@
 - 统计：`GET /jiying/api/account-ai/config` 的 `total_replies` / `today_reply_count` / `last_reply_*` 先解锁内存状态再按当前登录邮箱读取 `relay_account_ai_state`。跨日 `today_reply_count` 显示为 0；进程重启后计数仍在。未登录时计数为零。
 - 配额：`allowAccountAIReply` 只重置窗口并判断上限；`recordAccountAIReply` 在真实发送成功后才增加会话 `DayCount` / `BurstCount` 与账号统计。
 - 水位：`tryAcquireMsgExec` 失败、发送前取消、会话变化中止时，不把 `LastSeq` 一次性推到窗口 `maxSeq`，也不推进当前未完成消息。过滤、限频、模型失败与发送失败仍逐条推进。仅窗口正常处理完才补齐到已见最新序号。
+
+### API Key 身份与 HTTP 生命周期（Wave 11）
+
+- `GET /jiying/api/roles` 的 `me` 改为 `requestRole(c)`：API Key 返回自身 scope（master/ops/readonly），浏览器会话仍按用户角色返回；`me_id` 保持 `consoleUser(c)`。API Key 仍只返回 `me`/`me_id`，不返回权限表。
+- HTTP 服务器：`ReadHeaderTimeout=10s`、`ReadTimeout=60s`、`IdleTimeout=120s`、`MaxHeaderBytes=256 KiB`；不设置 `WriteTimeout`，保留 `/sselogs` 长连接。
+- 停机顺序：收到 SIGINT/SIGTERM 后先 `srv.Shutdown`（最多 10 秒，等待在途请求），再停止账号 AI 轮询，最后依次 `FlushMsgStats`、`FlushAudit` 后退出。未启动的账号轮询器停止时立即返回。

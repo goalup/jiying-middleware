@@ -56,6 +56,8 @@
 | W9-2 | 中 | `GET /roles` 向 master API Key 返回全部成员与主人 | 仅非 API Key 的 master 控制台会话返回 `roles`/`app_roles`/`masters` | `TestGetRolesSensitiveFieldsNeedConsoleMaster` |
 | W9-3 | 中 | `agent.run` 等审计写入 prompt/args 正文 | `auditArgsSummary` 只记 trim 后 UTF-8 字符数；HTTP 与 Agent 内部 `dingtalk.tool` 共用 | `TestRunAuditsOmitPromptAndArgs`、`TestAuditArgsSummaryOmitsBody` |
 
+Wave 11 补充：`GET /roles` 的 `me` 改用 `requestRole(c)`，与 API Key scope 一致；权限表仍仅浏览器 master 会话可见。HTTP 服务器补充读请求/空闲超时与请求头上限（不设 `WriteTimeout`，避免截断 `/sselogs`）；停机先 `Shutdown` 等待在途请求，再停账号轮询并落盘消息统计与审计。验证见 `TestGetRolesMeMatchesRequestRole`、`TestNewHTTPServerHardening` 与 `TestStopAccountAIPollerWhenNotStartedIsImmediateAndIdempotent`。
+
 自动化能力保持 API Key 可用：`GET /agent/config`、`POST /agent/run`、`GET /agent/tools`、`GET /account-ai/config`、`POST /account-ai/poll`、`POST /dingtalk/tool`，以及发消息、任务、定时、feature/script/skill run。
 
 ## 5. 部署侧建议

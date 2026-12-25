@@ -263,3 +263,18 @@ func TestAccountAILegacyStateMissingStatsIsZero(t *testing.T) {
 		t.Fatalf("legacy snapshot must be zero: %+v", status)
 	}
 }
+
+func TestStopAccountAIPollerWhenNotStartedIsImmediateAndIdempotent(t *testing.T) {
+	setupAccountAITest(t, "account-ai-w11-stop")
+	done := make(chan struct{})
+	go func() {
+		StopAccountAIPoller()
+		StopAccountAIPoller()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("StopAccountAIPoller blocked when poller was not started")
+	}
+}

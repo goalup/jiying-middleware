@@ -82,7 +82,7 @@ func main() {
 	}
 	bind := core.HTTPBind()
 	addr := net.JoinHostPort(bind, strconv.Itoa(port))
-	srv := &http.Server{Addr: addr, Handler: core.Server, ReadHeaderTimeout: 10 * time.Second}
+	srv := newHTTPServer(addr, core.Server)
 	go func() {
 		var err error
 		if port == 443 {
@@ -97,17 +97,19 @@ func main() {
 			core.GetMyLog().Error("Http服务退出: %v", err)
 		}
 	}()
-	// 收到退出信号后停止接收新请求，补写计数并给在途请求留出收尾时间。
+	// 收到退出信号后先 Shutdown 停止接收新请求并等待在途请求结束，
+	// 再停账号轮询并落盘统计/审计，避免停机窗口内的请求丢失。
 	go func() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 		<-sig
 		core.GetMyLog().Info("收到退出信号，正在停止服务")
-		core.FlushMsgStats()
-		core.FlushAudit()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
+		core.StopAccountAIPoller()
+		core.FlushMsgStats()
+		core.FlushAudit()
 		os.Exit(0)
 	}()
 
@@ -141,4 +143,15 @@ func main() {
 	}
 
 	select {}
+}
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    256 << 10,
+	}
 }

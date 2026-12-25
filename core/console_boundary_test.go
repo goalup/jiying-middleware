@@ -209,8 +209,11 @@ func TestGetRolesSensitiveFieldsNeedConsoleMaster(t *testing.T) {
 		t.Fatalf("API Key GET /roles status=%d body=%s", keyRec.Code, keyRec.Body.String())
 	}
 	keyData, _ := consoleBoundaryPayload(t, keyRec)["data"].(map[string]any)
-	if keyData["me"] == nil || keyData["me_id"] == nil {
-		t.Fatalf("API Key GET /roles missing me fields: %+v", keyData)
+	if keyData["me"] != RoleMaster {
+		t.Fatalf("master API Key GET /roles me=%v want master", keyData["me"])
+	}
+	if meID, _ := keyData["me_id"].(string); strings.TrimSpace(meID) == "" {
+		t.Fatalf("API Key GET /roles missing me_id: %+v", keyData)
 	}
 	if _, ok := keyData["roles"]; ok {
 		t.Fatalf("API Key leaked roles: %+v", keyData)
@@ -221,6 +224,59 @@ func TestGetRolesSensitiveFieldsNeedConsoleMaster(t *testing.T) {
 	if _, ok := keyData["masters"]; ok {
 		t.Fatalf("API Key leaked masters: %+v", keyData)
 	}
+}
+
+func assertRolesIdentity(t *testing.T, rec *httptest.ResponseRecorder, wantMe, wantMeID string, wantSensitive bool) {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /roles status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	data, _ := consoleBoundaryPayload(t, rec)["data"].(map[string]any)
+	if data["me"] != wantMe {
+		t.Fatalf("me=%v want %s data=%+v", data["me"], wantMe, data)
+	}
+	meID, _ := data["me_id"].(string)
+	if strings.TrimSpace(meID) == "" {
+		t.Fatalf("me_id empty: %+v", data)
+	}
+	if wantMeID != "" && meID != wantMeID {
+		t.Fatalf("me_id=%q want %q", meID, wantMeID)
+	}
+	_, hasRoles := data["roles"]
+	_, hasAppRoles := data["app_roles"]
+	_, hasMasters := data["masters"]
+	if wantSensitive {
+		if !hasRoles || !hasAppRoles || !hasMasters {
+			t.Fatalf("missing permission fields: %+v", data)
+		}
+		return
+	}
+	if hasRoles || hasAppRoles || hasMasters {
+		t.Fatalf("unexpected permission fields: %+v", data)
+	}
+}
+
+func TestGetRolesMeMatchesRequestRole(t *testing.T) {
+	setupConsoleBoundary(t)
+	masterToken, _, err := CreateAPIKey("w11-master", RoleMaster, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opsToken, _, err := CreateAPIKey("w11-ops", RoleOps, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roToken, _, err := CreateAPIKey("w11-ro", RoleReadonly, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertRolesIdentity(t, consoleBoundaryRequest(t, http.MethodGet, "/jiying/api/roles", "", masterToken, nil), RoleMaster, "", false)
+	assertRolesIdentity(t, consoleBoundaryRequest(t, http.MethodGet, "/jiying/api/roles", "", opsToken, nil), RoleOps, "", false)
+	assertRolesIdentity(t, consoleBoundaryRequest(t, http.MethodGet, "/jiying/api/roles", "", roToken, nil), RoleReadonly, "", false)
+
+	assertRolesIdentity(t, consoleBoundaryRequest(t, http.MethodGet, "/jiying/api/roles", "", "", consoleSessionCookies(t, consoleAdminID)), RoleMaster, consoleAdminID, true)
+	assertRolesIdentity(t, consoleBoundaryRequest(t, http.MethodGet, "/jiying/api/roles", "", "", consoleSessionCookies(t, "wave11-reader")), RoleReadonly, "wave11-reader", false)
 }
 
 func TestAPIKeyKeepsAutomationRoutes(t *testing.T) {

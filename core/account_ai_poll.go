@@ -73,7 +73,29 @@ func accountAIStatusSnapshot() accountAIStatus {
 	status.AccountEmail = UserSessionEmail()
 	status.PollIntervalSeconds = int(accountAIPollInterval() / time.Second)
 	status.AppCooldownSeconds = int(accountAIAppCooldown() / time.Second)
+	applyAccountAIPersistedStats(&status)
 	return status
+}
+
+func applyAccountAIPersistedStats(status *accountAIStatus) {
+	email := strings.TrimSpace(status.AccountEmail)
+	if email == "" {
+		status.TotalReplies = 0
+		status.TodayReplyCount = 0
+		status.LastReplyAt = ""
+		status.LastReplyConversationID = ""
+		return
+	}
+	st := loadAccountAIAccountState(email)
+	today := accountAINow().Format("2006-01-02")
+	status.TotalReplies = st.TotalReplies
+	status.LastReplyAt = st.LastReplyAt
+	status.LastReplyConversationID = st.LastReplyConversationID
+	if st.TodayDate == today {
+		status.TodayReplyCount = st.TodayReplyCount
+		return
+	}
+	status.TodayReplyCount = 0
 }
 
 func accountAIPollerLifecycle() (running, active bool) {
@@ -328,9 +350,11 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 		}
 		ordered := append([]accountAIMessage(nil), page.Messages...)
 		sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Seq < ordered[j].Seq })
+		windowComplete := true
 		for _, msg := range ordered {
 			if err := ctx.Err(); err != nil {
 				result.LastError = "账号 AI 轮询已取消"
+				windowComplete = false
 				break
 			}
 			if msg.Seq <= st.LastSeq || msg.Seq > maxSeq {
@@ -339,6 +363,7 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 			result.Checked++
 			if !accountSessionValid() {
 				result.LastError = "账号会话已变化，已中止本轮"
+				windowComplete = false
 				break
 			}
 			prompt, ok := accountAIMatchingPrompt(cfg, conv, st, msg, selfID)
@@ -371,17 +396,17 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 				continue
 			}
 			if !tryAcquireMsgExec() {
-				GetMyLog().Warn("账号 AI 自动回复并发已满，跳过 conv=%s", conv.ID)
+				GetMyLog().Warn("账号 AI 自动回复并发已满，本轮中断 conv=%s seq=%d", conv.ID, msg.Seq)
 				result.Skipped++
-				st.LastSeq = msg.Seq
-				changed = true
-				continue
+				windowComplete = false
+				break
 			}
 			runCtx, runCancel := context.WithTimeout(ctx, 3*time.Minute)
 			if err := runCtx.Err(); err != nil {
 				runCancel()
 				releaseMsgExec()
 				result.LastError = "账号 AI 轮询已取消"
+				windowComplete = false
 				break
 			}
 			out, err := accountAIAgentRunner(runCtx, conv.ID, msg.Sender.ID, prompt, msg.Seq, accountAgentContext{
@@ -393,7 +418,8 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 			runCancel()
 			releaseMsgExec()
 			if err := ctx.Err(); err != nil {
-				result.LastError = ""
+				result.LastError = "账号 AI 轮询已取消"
+				windowComplete = false
 				break
 			}
 			if err != nil {
@@ -415,23 +441,24 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 			result.Matched++
 			if err := ctx.Err(); err != nil {
 				result.LastError = "账号 AI 轮询已取消"
+				windowComplete = false
 				break
 			}
 			if !accountSessionValid() {
 				result.LastError = "账号会话已变化，已中止本轮"
-				st.LastSeq = msg.Seq
-				changed = true
+				windowComplete = false
 				break
 			}
 			sentID, sendErr := accountAISendMessage(ctx, conv.ID, msg.ID, map[string]any{"type": "markdown", "content": out})
-			if ctx.Err() != nil {
-				result.LastError = "账号 AI 轮询已取消"
-				break
-			}
-			if sendErr != nil {
+			if sendErr != nil && ctx.Err() == nil {
 				sentID, sendErr = accountAISendMessage(ctx, conv.ID, msg.ID, map[string]any{"type": "text", "content": out})
 			}
 			if sendErr != nil {
+				if ctx.Err() != nil {
+					result.LastError = "账号 AI 轮询已取消"
+					windowComplete = false
+					break
+				}
 				result.LastError = accountAIPollResultError(sendErr)
 				accountAIPoller.statusMu.Lock()
 				accountAIPoller.status.LastError = result.LastError
@@ -445,24 +472,29 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 			st.LastReplyAt = accountAINow().Format(time.RFC3339)
 			st.LastReplyMsgID = sentID
 			st.UpdatedAt = accountAINow().Format(time.RFC3339Nano)
+			recordAccountAIReply(&st)
+			recordAccountAIAccountStats(&state, conv.ID, st.LastReplyAt)
 			changed = true
-			accountAIPoller.statusMu.Lock()
-			accountAIPoller.status.LastReplyAt = st.LastReplyAt
-			accountAIPoller.status.LastReplyConversationID = conv.ID
-			accountAIPoller.status.TodayReplyCount++
-			accountAIPoller.status.TotalReplies++
-			accountAIPoller.statusMu.Unlock()
+			if ctx.Err() != nil {
+				result.LastError = "账号 AI 轮询已取消"
+				windowComplete = false
+				break
+			}
 		}
 		if !accountSessionValid() {
 			result.LastError = "账号会话已变化，已中止本轮"
 			break
 		}
-		if st.LastSeq < maxSeq {
+		if windowComplete && st.LastSeq < maxSeq {
 			st.LastSeq = maxSeq
 		}
 		st.UpdatedAt = accountAINow().Format(time.RFC3339Nano)
 		state.Convs[conv.ID] = st
 		changed = true
+		if ctx.Err() != nil {
+			result.LastError = "账号 AI 轮询已取消"
+			break
+		}
 	}
 	if changed {
 		if !accountSessionValid() {
@@ -526,6 +558,7 @@ func accountAIMatchingPrompt(cfg AccountAIConfig, conv accountAIConversation, st
 }
 
 func allowAccountAIReply(st *accountAIConvState) bool {
+	// 只判断当前窗口是否仍有额度；会话计数在发送成功后由 recordAccountAIReply 增加。
 	cfg := LoadAccountAIConfig()
 	now := accountAINow()
 	today := now.Format("2006-01-02")
@@ -541,7 +574,33 @@ func allowAccountAIReply(st *accountAIConvState) bool {
 	if st.DayCount >= cfg.DailyLimitPerConversation || st.BurstCount >= cfg.BurstLimitPerMinute {
 		return false
 	}
+	return true
+}
+
+func recordAccountAIReply(st *accountAIConvState) {
+	now := accountAINow()
+	today := now.Format("2006-01-02")
+	minute := now.Format("2006-01-02T15:04")
+	if st.Day != today {
+		st.Day = today
+		st.DayCount = 0
+	}
+	if st.BurstMinute != minute {
+		st.BurstMinute = minute
+		st.BurstCount = 0
+	}
 	st.DayCount++
 	st.BurstCount++
-	return true
+}
+
+func recordAccountAIAccountStats(state *accountAIAccountState, convID, replyAt string) {
+	today := accountAINow().Format("2006-01-02")
+	if state.TodayDate != today {
+		state.TodayReplyCount = 0
+		state.TodayDate = today
+	}
+	state.TodayReplyCount++
+	state.TotalReplies++
+	state.LastReplyAt = replyAt
+	state.LastReplyConversationID = convID
 }

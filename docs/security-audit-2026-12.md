@@ -42,7 +42,7 @@
 
 以下项目本轮未改动，建议后续处理：
 
-1. **内部 API 出站客户端未统一走 `safeOutboundHTTPClient`**：`core/jiying_user.go` 与 `core/media_io.go` 仍有独立 `http.Client`；地址虽在配置入口经 `validateOutboundURL` 校验，但未具备连接阶段 DNS 复验与重定向复验。Agent 模型请求已在 Wave 8 改用 `safeOutboundHTTPClient`。
+1. **内部 API 出站客户端未统一走 `safeOutboundHTTPClient`**：已关闭。`core/jiying_user.go` 使用 `newAccountHTTPClient`（cookie jar + 连接/重定向复验），`core/media_io.go` 使用 `safeOutboundHTTPClient`。Agent 模型请求在 Wave 8 起同样走该守卫。
 2. **Agent `base_url` 配置保存前未做出口地址校验**：已在 Wave 8 关闭。`POST /jiying/api/agent/config` 保存前与 `callChat` 运行期均调用 `validateOutboundURL`；模型请求改用 `safeOutboundHTTPClient`。默认拒绝回环、私网与云元数据地址；内网模型需显式 `JIYING_ALLOW_PRIVATE_HOSTS=1`，元数据地址始终拒绝。
 3. **`/ext/ping` 匿名可用**：仅返回 `pong`，但会暴露服务存在与存活状态；如需收敛可加登录或纳入反向代理访问限制。
 4. **指标令牌仅支持单一静态值**：无多令牌或轮转机制，需配合部署侧及时更换。

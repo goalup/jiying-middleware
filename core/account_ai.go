@@ -147,7 +147,12 @@ type accountAIState struct {
 }
 
 type accountAIAccountState struct {
-	Convs map[string]accountAIConvState `json:"convs"`
+	Convs                   map[string]accountAIConvState `json:"convs"`
+	TotalReplies            int64                         `json:"total_replies"`
+	TodayReplyCount         int                           `json:"today_reply_count"`
+	TodayDate               string                        `json:"today_date"`
+	LastReplyAt             string                        `json:"last_reply_at"`
+	LastReplyConversationID string                        `json:"last_reply_conversation_id"`
 }
 
 type accountAIStateStore struct {
@@ -221,6 +226,11 @@ func loadAccountAIAccountState(email string) accountAIAccountState {
 	for k, v := range account.Convs {
 		out.Convs[k] = v
 	}
+	out.TotalReplies = account.TotalReplies
+	out.TodayReplyCount = account.TodayReplyCount
+	out.TodayDate = account.TodayDate
+	out.LastReplyAt = account.LastReplyAt
+	out.LastReplyConversationID = account.LastReplyConversationID
 	return out
 }
 

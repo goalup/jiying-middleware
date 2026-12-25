@@ -454,9 +454,9 @@
 ### 个人账号 AI 自动回复（Wave 4）
 
 - 后台轮询：个人账号通过 HTTP 轮询 `/api/client/conversations` 与消息接口，轮询器单例启动、single-flight 防重入，首轮只初始化会话水位，不回放历史消息。后台 tick 与手动检查共用同一轮互斥状态。
-- 配置与持久化：`relay_account_ai_config` 保存默认关闭的 `enabled/mode/whitelist/allow_app_conversations/prompt/daily_limit_per_conversation/burst_limit_per_minute`；`relay_account_ai_state` 按邮箱隔离保存水位、日期/分钟计数和最近回复信息。状态不含消息正文、token 或服务地址。
-- 触发护栏：默认白名单模式；群聊必须带精确 `{(@user/<selfUserID>)}` 标记；内置助手、撤回、空文本、非文本消息、系统/机器人发送者与自己的消息全部跳过；应用会话必须白名单且开启 `allow_app_conversations`，并带冷却与 `reply_to_message_id` 防回环。
-- Agent 与发送：账号自动回复读取账号接口历史构建上下文，发送者 ID 始终使用触发消息的实际发送者；独立于应用插件，只使用全局单一模型、账号专用提示与固定安全提示，不下发任何工具；回复以账号快照通过 `SendMessageAsUser` 发送，Markdown 失败回退纯文本，失败不发送错误提示并推进水位。
+- 配置与持久化：`relay_account_ai_config` 保存默认关闭的 `enabled/mode/whitelist/allow_app_conversations/prompt/daily_limit_per_conversation/burst_limit_per_minute`；`allow_app_conversations` 仅兼容保留。`relay_account_ai_state` 按邮箱隔离保存水位、会话配额计数、账号级统计（累计/当日回复、最近回复会话）和最近回复信息。状态不含消息正文、token 或服务地址。
+- 触发护栏：默认白名单模式；群聊必须带精确 `{(@user/<selfUserID>)}` 标记；内置助手、撤回、空文本、非文本消息、系统/机器人发送者与自己的消息全部跳过；应用归属会话始终不由账号 AI 回复。
+- Agent 与发送：账号自动回复读取账号接口历史构建上下文，发送者 ID 始终使用触发消息的实际发送者；独立于应用插件，只使用全局单一模型、账号专用提示与固定安全提示，不下发任何工具；回复以账号快照通过 `SendMessageAsUser` 发送，Markdown 失败回退纯文本，失败不发送错误提示并推进该条水位。每日/每分钟配额只在发送成功后计数。
 - API 与文档：新增 `GET/POST /jiying/api/account-ai/config`、`GET /jiying/api/account-ai/conversations` 与 `POST /jiying/api/account-ai/poll`，分别要求 readonly/master/readonly/ops；`/jiying/ai.txt`、`/jiying/openapi.json` 与接入页控制台已同步。
 
 完整设计与边界见 `docs/account-ai-auto-reply.md`。
@@ -486,3 +486,9 @@
 - 高危写接口在既有 `requireRole` 之后追加 `requireConsoleSession`：权限表、连接凭据、Agent 配置、账号 AI 配置/预览、钉钉配置与启停。API Key 调用返回 403「该操作需要在控制台登录后执行」，配置保持不变。
 - `GET /jiying/api/roles` 仍可供 API Key 调用，仅浏览器控制台 master 会话返回 `roles`/`app_roles`/`masters`。
 - `agent.run`、`feature.run`、`script.run`、`skill.run`、`dingtalk.tool` 的审计 detail 只记 trim 后的 UTF-8 字符数（`"%d 字符"`），不保存 prompt/args 正文；错误信息仍会 redact 后写入 result。查询权限与 500 条上限不变，旧记录不迁移。
+
+### 账号 AI 统计与水位可靠性（Wave 10）
+
+- 统计：`GET /jiying/api/account-ai/config` 的 `total_replies` / `today_reply_count` / `last_reply_*` 先解锁内存状态再按当前登录邮箱读取 `relay_account_ai_state`。跨日 `today_reply_count` 显示为 0；进程重启后计数仍在。未登录时计数为零。
+- 配额：`allowAccountAIReply` 只重置窗口并判断上限；`recordAccountAIReply` 在真实发送成功后才增加会话 `DayCount` / `BurstCount` 与账号统计。
+- 水位：`tryAcquireMsgExec` 失败、发送前取消、会话变化中止时，不把 `LastSeq` 一次性推到窗口 `maxSeq`，也不推进当前未完成消息。过滤、限频、模型失败与发送失败仍逐条推进。仅窗口正常处理完才补齐到已见最新序号。

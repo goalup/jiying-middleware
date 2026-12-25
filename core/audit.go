@@ -14,13 +14,15 @@ import (
 
 // AuditEntry 记录主控敏感操作，便于事后追溯。
 type AuditEntry struct {
-	Time   string `json:"time"`
-	Actor  string `json:"actor"`
-	AppID  string `json:"app_id,omitempty"`
-	Action string `json:"action"`
-	Target string `json:"target"`
-	Detail string `json:"detail"`
-	Result string `json:"result"`
+	Time     string `json:"time"`
+	Actor    string `json:"actor"`
+	AppID    string `json:"app_id,omitempty"`
+	Identity string `json:"identity,omitempty"`
+	Channel  string `json:"channel,omitempty"`
+	Action   string `json:"action"`
+	Target   string `json:"target"`
+	Detail   string `json:"detail"`
+	Result   string `json:"result"`
 }
 
 const auditKeep = 500
@@ -115,14 +117,26 @@ func RecordAudit(actor, action, target, detail, result string) {
 
 // RecordAuditApp 在审计记录中附带应用归属，便于按应用过滤与追溯越权尝试。
 func RecordAuditApp(appID, actor, action, target, detail, result string) {
+	recordAuditFields(appID, "", "", actor, action, target, detail, result)
+}
+
+// RecordAuditIdentity 记录消息发送使用的身份与通道，便于追溯跨身份路由与拒绝。
+// 只记录 identity/channel/appID，不写入消息正文、token 或密钥。
+func RecordAuditIdentity(appID, identity, channel, actor, action, target, detail, result string) {
+	recordAuditFields(appID, identity, channel, actor, action, target, detail, result)
+}
+
+func recordAuditFields(appID, identity, channel, actor, action, target, detail, result string) {
 	entry := AuditEntry{
-		Time:   time.Now().Format(time.RFC3339),
-		Actor:  sanitizeLogText(redactSecretText(strings.TrimSpace(actor))),
-		AppID:  sanitizeLogText(redactSecretText(strings.TrimSpace(appID))),
-		Action: sanitizeLogText(redactSecretText(strings.TrimSpace(action))),
-		Target: sanitizeLogText(redactSecretText(strings.TrimSpace(target))),
-		Detail: sanitizeLogText(redactSecretText(truncateRunes(strings.TrimSpace(detail), 200))),
-		Result: sanitizeLogText(redactSecretText(strings.TrimSpace(result))),
+		Time:     time.Now().Format(time.RFC3339),
+		Actor:    sanitizeLogText(redactSecretText(strings.TrimSpace(actor))),
+		AppID:    sanitizeLogText(redactSecretText(strings.TrimSpace(appID))),
+		Identity: sanitizeLogText(redactSecretText(strings.TrimSpace(identity))),
+		Channel:  sanitizeLogText(redactSecretText(strings.TrimSpace(channel))),
+		Action:   sanitizeLogText(redactSecretText(strings.TrimSpace(action))),
+		Target:   sanitizeLogText(redactSecretText(strings.TrimSpace(target))),
+		Detail:   sanitizeLogText(redactSecretText(truncateRunes(strings.TrimSpace(detail), 200))),
+		Result:   sanitizeLogText(redactSecretText(strings.TrimSpace(result))),
 	}
 	if entry.Actor == "" {
 		entry.Actor = "unknown"
@@ -139,6 +153,16 @@ func RecordAuditApp(appID, actor, action, target, detail, result string) {
 		bucket := BucketApp
 		auditCache.timer = time.AfterFunc(auditFlushDelay, func() { flushAuditTo(bucket) })
 	}
+}
+
+// RouteAudit 按会话权威归属记录消息审计：只写入 identity、channel 与 appID。
+func RouteAudit(c *gin.Context, action, conversationID, identity, result string) {
+	route := ResolveConversationRoute(conversationID)
+	channel := route.Channel
+	if identity == "user" {
+		channel = conversationChannelAccount
+	}
+	RecordAuditIdentity(route.AppID, identity, channel, consoleUser(c), action, conversationID, "", result)
 }
 
 // ListAudit 按时间顺序返回最近 limit 条审计记录。

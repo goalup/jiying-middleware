@@ -110,6 +110,11 @@ func saveAccountAIConfig(cfg AccountAIConfig) (AccountAIConfig, error) {
 	if err != nil {
 		return AccountAIConfig{}, err
 	}
+	for _, id := range normalized.Whitelist {
+		if route := ResolveConversationRoute(id); route.Channel == conversationChannelApp {
+			return AccountAIConfig{}, fmt.Errorf("白名单包含应用归属会话，账号 AI 只能回复纯账号会话: %s", id)
+		}
+	}
 	if BucketApp == nil {
 		return normalized, nil
 	}
@@ -500,6 +505,9 @@ func accountAIConversationVisible(cfg AccountAIConfig, conv accountAIConversatio
 	if !validConversationID(conv.ID) {
 		return false, "会话 ID 无效"
 	}
+	if route := ResolveConversationRoute(conv.ID); route.Channel == conversationChannelApp {
+		return false, "应用归属会话不能由账号 AI 回复"
+	}
 	kind := strings.ToLower(strings.TrimSpace(conv.Type))
 	if kind != "direct" && kind != "group" && kind != "app" {
 		return false, "会话类型不支持"
@@ -512,13 +520,7 @@ func accountAIConversationVisible(cfg AccountAIConfig, conv accountAIConversatio
 		}
 	}
 	if kind == "app" {
-		if !cfg.AllowAppConversations {
-			return false, "应用会话未授权"
-		}
-		if !whitelisted {
-			return false, "应用会话未加入白名单"
-		}
-		return true, ""
+		return false, "账号 AI 仅回复纯账号会话"
 	}
 	if kind == "group" {
 		if cfg.Mode == accountAIModeWhitelist && !whitelisted {

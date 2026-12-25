@@ -244,15 +244,6 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 	state := loadAccountAIAccountState(email)
 	changed := false
 	polledConvs := 0
-	rememberIDs := make([]string, 0, len(convs))
-	for _, conv := range convs {
-		if validConversationID(conv.ID) {
-			rememberIDs = append(rememberIDs, conv.ID)
-		}
-	}
-	if len(rememberIDs) > 0 {
-		rememberAccountConvs(rememberIDs)
-	}
 	for _, conv := range convs {
 		if err := ctx.Err(); err != nil {
 			result.LastError = "账号 AI 轮询已取消"
@@ -263,6 +254,11 @@ func runAccountAIPollOnce(ctx context.Context) (accountAIPollResult, error) {
 			break
 		}
 		if !validConversationID(conv.ID) {
+			result.Skipped++
+			continue
+		}
+		// 已知应用归属的会话永远不能由个人账号身份回复，也不能因轮询被改写成账号会话。
+		if route := ResolveConversationRoute(conv.ID); route.Channel == conversationChannelApp {
 			result.Skipped++
 			continue
 		}

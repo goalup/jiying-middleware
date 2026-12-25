@@ -20,17 +20,21 @@ func (c *JiyingClient) SendMessage(ctx context.Context, conversationID, replyTo 
 	return c.SendTo(ctx, convTarget("conversation", conversationID), replyTo, message)
 }
 
-// SendMediaToConv 按会话归属发送媒体消息。
-// 账号会话优先用当前账号身份，避免把媒体误发到默认应用；应用归属会话仍走应用通道。
+// SendMediaToConv 按权威会话归属发送媒体消息；未知归属失败关闭。
 func SendMediaToConv(ctx context.Context, conversationID, replyTo string, message map[string]any) (string, error) {
-	if IsAccountConversation(conversationID) && userLoggedIn() {
+	route := ResolveConversationRoute(conversationID)
+	switch route.Channel {
+	case conversationChannelAccount:
 		return SendMessageAsUser(ctx, conversationID, replyTo, message)
+	case conversationChannelApp:
+		c := clientForConv(conversationID)
+		if c == nil {
+			return "", errJiyingNotConnected
+		}
+		return c.SendMessage(ctx, conversationID, replyTo, message)
+	default:
+		return "", errConversationUnknown
 	}
-	c := clientForConv(conversationID)
-	if c == nil {
-		return "", errJiyingNotConnected
-	}
-	return c.SendMessage(ctx, conversationID, replyTo, message)
 }
 
 // looksLikeURL 判断媒体来源是否已是可直接拉取的绝对 URL。
@@ -311,6 +315,10 @@ func registerSendApis(rt *goja.Runtime, convID, replyTo string) {
 	// sendChoice(content, [{id, label}, ...]) -> 选择消息 ID；失败返回空串。
 	_ = rt.Set("sendChoice", func(call goja.FunctionCall) goja.Value {
 		if convID == "" {
+			return rt.ToValue("")
+		}
+		if route := ResolveConversationRoute(convID); route.Channel != conversationChannelApp {
+			GetMyLog().Warn("脚本发送选择消息失败：会话不是应用归属")
 			return rt.ToValue("")
 		}
 		options := choiceOptionsFromJS(call.Argument(1).Export())

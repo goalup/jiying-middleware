@@ -33,6 +33,8 @@ type SendOptions struct {
 type SendResult struct {
 	ConversationID string `json:"conversation_id"`
 	Identity       string `json:"identity"`
+	Channel        string `json:"channel,omitempty"`
+	AppID          string `json:"app_id,omitempty"`
 	Text           string `json:"text"`
 	ReplyTo        string `json:"reply_to,omitempty"`
 	DryRun         bool   `json:"dry_run"`
@@ -44,12 +46,14 @@ type SendResult struct {
 // ConversationCapabilities 描述指定会话可以使用的发送身份与应用归属。
 type ConversationCapabilities struct {
 	ConversationID string `json:"conversation_id"`
+	Channel        string `json:"channel"`
 	CanSendAsUser  bool   `json:"can_send_as_user"`
 	CanSendAsApp   bool   `json:"can_send_as_app"`
 	AppID          string `json:"app_id,omitempty"`
 	AppName        string `json:"app_name,omitempty"`
 	AppOnline      bool   `json:"app_online"`
 	AppKnown       bool   `json:"app_known"`
+	Account        bool   `json:"account"`
 	AccountEmail   string `json:"account_email,omitempty"`
 	Reason         string `json:"reason"`
 }
@@ -60,47 +64,55 @@ func ownedAppForConv(conversationID string) (string, bool) {
 }
 
 func conversationCapabilities(conversationID string) ConversationCapabilities {
-	appID, appName, appOnline, appKnown := ConvAppOwner(conversationID)
-	appReason := "会话未记录应用归属"
-	switch {
-	case appKnown && appOnline:
-		appReason = "应用通道可用"
-	case appKnown:
-		appReason = "应用通道离线"
-	}
-	userOK := userLoggedIn()
-	userReason := "账号通道可用"
-	accountEmail := ""
-	if !accountChannelEnabled() {
-		userOK = false
-		userReason = "账号通道已在本实例停用"
-	} else if !userOK {
-		userReason = "账号通道未登录"
-	} else {
-		accountEmail = UserSessionEmail()
-	}
-	reason := appReason + "；" + userReason
-	return ConversationCapabilities{
+	route := ResolveConversationRoute(conversationID)
+	cap := ConversationCapabilities{
 		ConversationID: conversationID,
-		CanSendAsUser:  userOK,
-		CanSendAsApp:   appKnown && appOnline,
-		AppID:          appID,
-		AppName:        appName,
-		AppOnline:      appOnline,
-		AppKnown:       appKnown,
-		AccountEmail:   accountEmail,
-		Reason:         reason,
+		Channel:        route.Channel,
+		AppID:          route.AppID,
+		AppName:        route.AppName,
+		AppOnline:      route.AppOnline,
+		AppKnown:       route.AppKnown,
+		Account:        route.Account,
 	}
+	accountReady := accountChannelEnabled() && userLoggedIn()
+	if accountReady {
+		cap.AccountEmail = UserSessionEmail()
+	}
+	switch route.Channel {
+	case conversationChannelApp:
+		cap.CanSendAsApp = route.AppOnline
+		if route.AppOnline {
+			cap.Reason = "应用归属会话仅可使用应用身份；应用通道可用"
+		} else {
+			cap.Reason = "应用归属会话仅可使用应用身份；应用通道离线"
+		}
+	case conversationChannelAccount:
+		cap.CanSendAsUser = accountReady
+		if !accountChannelEnabled() {
+			cap.Reason = "账号归属会话仅可使用账号身份；账号通道已在本实例停用"
+		} else if !userLoggedIn() {
+			cap.Reason = "账号归属会话仅可使用账号身份；账号通道未登录"
+		} else {
+			cap.Reason = "账号归属会话仅可使用账号身份；账号通道可用"
+		}
+	default:
+		cap.Reason = "会话归属未知，默认失败关闭"
+	}
+	return cap
 }
 
 func resolveSendIdentity(conversationID, identity, explicitAppID string) (string, error) {
 	identity = strings.ToLower(strings.TrimSpace(identity))
 	explicitAppID = strings.TrimSpace(explicitAppID)
+	route := ResolveConversationRoute(conversationID)
 	if explicitAppID != "" {
 		if !appConnExists(explicitAppID) {
 			return "", fmt.Errorf("指定的应用不存在")
 		}
-		if owner, _, _, known := ConvAppOwner(conversationID); known && owner != "" && !strings.EqualFold(owner, explicitAppID) {
+		if route.Channel == conversationChannelAccount {
+			return "", errConversationAccountOnlyUser
+		}
+		if route.Channel == conversationChannelApp && !strings.EqualFold(route.AppID, explicitAppID) {
 			return "", fmt.Errorf("会话归属应用与指定应用不一致")
 		}
 		if !appOnline(explicitAppID) {
@@ -111,33 +123,36 @@ func resolveSendIdentity(conversationID, identity, explicitAppID string) (string
 		}
 		return "app", nil
 	}
-	if identity == "" || identity == "auto" {
-		cap := conversationCapabilities(conversationID)
-		if cap.CanSendAsApp {
+	switch route.Channel {
+	case conversationChannelApp:
+		switch identity {
+		case "", "auto", "app":
+			if !route.AppOnline {
+				return "", fmt.Errorf("会话所属应用通道离线，无法以应用身份发送")
+			}
 			return "app", nil
+		case "user":
+			return "", errConversationAppOnlyApp
+		default:
+			return "", fmt.Errorf("不支持的发送身份: %s", identity)
 		}
-		return "", errIdentityUnavailable
-	}
-	switch identity {
-	case "app":
-		appID, _, online, known := ConvAppOwner(conversationID)
-		if !known || appID == "" {
-			return "", fmt.Errorf("会话未记录应用归属，无法以应用身份发送")
+	case conversationChannelAccount:
+		switch identity {
+		case "", "auto", "user":
+			if !accountChannelEnabled() {
+				return "", errAccountChannelDisabled
+			}
+			if !userLoggedIn() {
+				return "", errAccountNotLoggedIn
+			}
+			return "user", nil
+		case "app":
+			return "", errConversationAccountOnlyUser
+		default:
+			return "", fmt.Errorf("不支持的发送身份: %s", identity)
 		}
-		if !online {
-			return "", fmt.Errorf("会话所属应用通道离线，无法以应用身份发送")
-		}
-		return "app", nil
-	case "user":
-		if !accountChannelEnabled() {
-			return "", errAccountChannelDisabled
-		}
-		if !userLoggedIn() {
-			return "", errAccountNotLoggedIn
-		}
-		return "user", nil
 	default:
-		return "", fmt.Errorf("不支持的发送身份: %s", identity)
+		return "", errConversationUnknown
 	}
 }
 
@@ -159,6 +174,16 @@ func SendMessageAsUser(ctx context.Context, conversationID, replyTo string, mess
 	}
 	if len(message) == 0 {
 		return "", fmt.Errorf("消息体为空")
+	}
+	switch route := ResolveConversationRoute(conversationID); route.Channel {
+	case conversationChannelAccount:
+	case conversationChannelApp:
+		return "", errConversationAppOnlyApp
+	default:
+		return "", errConversationUnknown
+	}
+	if !accountChannelEnabled() {
+		return "", errAccountChannelDisabled
 	}
 	if !userLoggedIn() {
 		return "", errAccountNotLoggedIn
@@ -212,9 +237,21 @@ func SendMessage(ctx context.Context, opts SendOptions) (SendResult, error) {
 	if err != nil {
 		return SendResult{}, err
 	}
+	route := ResolveConversationRoute(convID)
+	channel := route.Channel
+	appID := route.AppID
+	if identity == "user" {
+		channel = conversationChannelAccount
+		appID = ""
+	} else if strings.TrimSpace(opts.AppID) != "" {
+		channel = conversationChannelApp
+		appID = strings.TrimSpace(opts.AppID)
+	}
 	out := SendResult{
 		ConversationID: convID,
 		Identity:       identity,
+		Channel:        channel,
+		AppID:          appID,
 		Text:           text,
 		ReplyTo:        strings.TrimSpace(opts.ReplyTo),
 		DryRun:         opts.DryRun,

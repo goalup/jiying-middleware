@@ -1415,35 +1415,44 @@ func jiyingAPISendUnified(c *gin.Context) {
 		AppID:          appID,
 	})
 	if err != nil {
-		RecordAudit(consoleUser(c), "message.send", convID, identity, "失败: "+err.Error())
+		RouteAudit(c, "message.send", convID, identity, "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	summary := truncateText(text, 50)
 	if dryRun {
-		RecordAudit(consoleUser(c), "message.dry_run", convID, result.Identity, summary)
+		RouteAudit(c, "message.dry_run", convID, result.Identity, "预演")
 	} else {
-		RecordAudit(consoleUser(c), "message.send", convID, result.Identity, summary)
+		RouteAudit(c, "message.send", convID, result.Identity, "成功")
 	}
 	jiyingJSON(c, result)
 }
 
-// conversationSendable 判断会话是否有可用发送通道：账号会话可用账号身份，
-// 其余会话必须有归属应用通道。用于旧发送接口在发起前失败关闭。
+// conversationSendable 判断会话是否有可用发送通道：账号会话仅可用账号身份，
+// 应用归属会话仅可用应用身份，未知归属失败关闭。
 func conversationSendable(conversationID string) bool {
-	if IsAccountConversation(conversationID) && userLoggedIn() {
-		return true
+	route := ResolveConversationRoute(conversationID)
+	switch route.Channel {
+	case conversationChannelAccount:
+		return accountChannelEnabled() && userLoggedIn()
+	case conversationChannelApp:
+		return clientForConv(conversationID) != nil
+	default:
+		return false
 	}
-	return clientForConv(conversationID) != nil
 }
 
-// sendTextToConversation 按会话类型选择账号或应用通道发送文本。
+// sendTextToConversation 按权威会话归属选择账号或应用通道发送文本。
 func sendTextToConversation(ctx context.Context, conversationID, replyTo, text string) error {
-	if IsAccountConversation(conversationID) && userLoggedIn() {
+	route := ResolveConversationRoute(conversationID)
+	switch route.Channel {
+	case conversationChannelAccount:
 		_, err := SendTextAsUser(ctx, conversationID, replyTo, text)
 		return err
+	case conversationChannelApp:
+		return SendTextToConv(ctx, conversationID, replyTo, text)
+	default:
+		return errConversationUnknown
 	}
-	return SendTextToConv(ctx, conversationID, replyTo, text)
 }
 
 func jiyingAPISend(c *gin.Context) {
@@ -1486,11 +1495,11 @@ func jiyingAPISendMedia(c *gin.Context, action string, message map[string]any) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 	if _, err := SendMediaToConv(ctx, convID, strings.TrimSpace(c.PostForm("reply_to")), message); err != nil {
-		RecordAudit(consoleUser(c), action, convID, "", "失败: "+err.Error())
+		RouteAudit(c, action, convID, "", "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), action, convID, "", "成功")
+	RouteAudit(c, action, convID, "", "成功")
 	jiyingJSON(c, "ok")
 }
 
@@ -1512,16 +1521,16 @@ func jiyingAPISendResolvedMedia(c *gin.Context, action string, build func(ctx co
 	defer cancel()
 	message, err := build(ctx)
 	if err != nil {
-		RecordAudit(consoleUser(c), action, convID, "", "失败: "+err.Error())
+		RouteAudit(c, action, convID, "", "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
 	if _, err := SendMediaToConv(ctx, convID, strings.TrimSpace(c.PostForm("reply_to")), message); err != nil {
-		RecordAudit(consoleUser(c), action, convID, "", "失败: "+err.Error())
+		RouteAudit(c, action, convID, "", "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), action, convID, "", "成功")
+	RouteAudit(c, action, convID, "", "成功")
 	jiyingJSON(c, "ok")
 }
 

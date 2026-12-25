@@ -123,7 +123,9 @@ func TestAppReadTemporaryURLAccountSessionAutoLogsIn(t *testing.T) {
 	setActiveAccountEmail("account@example.com")
 	SetUserSession("", "")
 	const conv = "account-auto-login-conv"
+	SetUserSession("account@example.com", "tok-bootstrap")
 	rememberAccountConv(conv)
+	SetUserSession("", "")
 
 	got, err := appReadTemporaryURL(context.Background(), conv, "", "f1")
 	if err != nil || got != "https://cdn.example.com/f1" {
@@ -145,7 +147,9 @@ func TestAppReadTemporaryURLAccountSessionCodeLoginRequiresCode(t *testing.T) {
 	setActiveAccountEmail("code@example.com")
 	SetUserSession("", "")
 	const conv = "account-code-conv"
+	SetUserSession("code@example.com", "tok-bootstrap")
 	rememberAccountConv(conv)
+	SetUserSession("", "")
 
 	if _, err := appReadTemporaryURL(context.Background(), conv, "", "f1"); err == nil || !strings.Contains(err.Error(), "重新获取验证码") {
 		t.Fatalf("验证码账号应提示重新获取验证码，got %v", err)

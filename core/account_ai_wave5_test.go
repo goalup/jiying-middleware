@@ -14,13 +14,13 @@ import (
 func TestAccountAIIsIndependentFromAppAgent(t *testing.T) {
 	setupAccountAITest(t, "account-ai-independent")
 	saveTestAccountAIConfig(t, AccountAIConfig{
-		Enabled: true, Mode: accountAIModeWhitelist, Whitelist: []string{testAppConvID},
+		Enabled: true, Mode: accountAIModeWhitelist, Whitelist: []string{testDirectConvID},
 		AllowAppConversations: true, Prompt: "ACCOUNT_SYSTEM_SENTINEL",
 	})
 	writeTestAccountAIState(t, testAccountEmail, accountAIAccountState{Convs: map[string]accountAIConvState{
-		testAppConvID: {LastSeq: 1},
+		testDirectConvID: {LastSeq: 1},
 	}})
-	rememberConvApp(testAppConvID, "app-a")
+	rememberAccountConv(testDirectConvID)
 
 	var requestBody map[string]any
 	var modelCalls int32
@@ -44,9 +44,9 @@ func TestAccountAIIsIndependentFromAppAgent(t *testing.T) {
 		case "/api/client/me":
 			return []byte(`{"data":{"user":{"id":"` + testAccountID + `"}}}`), nil
 		case "/api/client/conversations":
-			return []byte(`{"data":{"conversations":[{"id":"` + testAppConvID + `","type":"app","last_message_seq":2}]}}`), nil
-		case "/api/client/conversations/" + testAppConvID + "/messages":
-			return []byte(`{"data":{"messages":[{"id":"app-msg","seq":2,"sender":{"id":"bot","type":"app"},"body":{"type":"text","content":"ping"}}],"page":{"newest_seq":2}}}`), nil
+			return []byte(`{"data":{"conversations":[{"id":"` + testDirectConvID + `","type":"direct","last_message_seq":2}]}}`), nil
+		case "/api/client/conversations/" + testDirectConvID + "/messages":
+			return []byte(`{"data":{"messages":[{"id":"msg-2","seq":2,"sender":{"id":"u","type":"user"},"body":{"type":"text","content":"ping"}}],"page":{"newest_seq":2}}}`), nil
 		}
 		t.Fatalf("unexpected account call %s", path)
 		return nil, nil

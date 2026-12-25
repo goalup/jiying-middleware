@@ -138,6 +138,8 @@ type accountAIConversationItem struct {
 	IsBuiltinAssistant bool   `json:"is_builtin_assistant"`
 	Whitelisted        bool   `json:"whitelisted"`
 	Eligible           bool   `json:"eligible"`
+	Channel            string `json:"channel"`
+	AppKnown           bool   `json:"app_known"`
 	Note               string `json:"note"`
 }
 
@@ -165,6 +167,8 @@ func accountAIAPIConversations(c *gin.Context) {
 	items := make([]accountAIConversationItem, 0, len(convs))
 	for _, conv := range convs {
 		ok, note := accountAIConversationVisible(cfg, conv)
+		route := ResolveConversationRoute(conv.ID)
+		appOwned := route.Channel == conversationChannelApp
 		if conv.IsBuiltinAssistant {
 			ok, note = false, "内置助手不可用"
 		}
@@ -179,8 +183,10 @@ func accountAIAPIConversations(c *gin.Context) {
 			LastActiveAt:       conv.LastActiveAt,
 			LastMessageAt:      conv.LastMessageAt,
 			IsBuiltinAssistant: conv.IsBuiltinAssistant,
-			Whitelisted:        white[conv.ID] && !conv.IsBuiltinAssistant,
+			Whitelisted:        white[conv.ID] && !conv.IsBuiltinAssistant && !appOwned,
 			Eligible:           ok,
+			Channel:            route.Channel,
+			AppKnown:           route.AppKnown,
 			Note:               note,
 		})
 	}

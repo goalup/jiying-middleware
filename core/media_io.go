@@ -169,20 +169,20 @@ func accountReadTemporaryURL(ctx context.Context, fileID string) (string, error)
 // appReadTemporaryURL 优先用应用通道申请临时文件读取地址；应用通道需要会话与消息上下文授权，
 // 会话归属决定身份；不提供跨身份回退，未知归属失败关闭。
 func appReadTemporaryURL(ctx context.Context, convID, msgID, fileID string) (string, error) {
-	if convID != "" && IsAccountConversation(convID) {
+	route := ResolveConversationRoute(convID)
+	switch route.Channel {
+	case conversationChannelAccount:
 		return accountReadTemporaryURL(ctx, fileID)
-	}
-	appID, _, _, known := ConvAppOwner(convID)
-	if convID != "" && known && appID != "" {
+	case conversationChannelApp:
 		if msgID == "" {
 			return "", fmt.Errorf("缺少消息上下文，无法读取应用临时文件")
 		}
-		c := clientForConv(convID)
+		c := clientForConv(route.ConversationID)
 		if c == nil {
 			return "", errJiyingNotConnected
 		}
 		raw, err := c.Call(ctx, "temporary_files.read_urls", map[string]any{
-			"conversation_id": convID,
+			"conversation_id": route.ConversationID,
 			"message_id":      msgID,
 			"file_ids":        []string{fileID},
 		})
@@ -190,28 +190,15 @@ func appReadTemporaryURL(ctx context.Context, convID, msgID, fileID string) (str
 			return "", fmt.Errorf("应用通道读取临时文件失败: %w", err)
 		}
 		return parseTemporaryReadURL(raw, fileID)
-	}
-	if convID != "" {
+	default:
+		if route.ConversationID == "" {
+			return "", fmt.Errorf("无法确定临时文件会话归属")
+		}
 		if appConnPoolCount() > 1 || strings.TrimSpace(CurrentAppConfig().AppID) == "" {
 			return "", fmt.Errorf("无法确定临时文件会话归属")
 		}
+		return "", errConversationUnknown
 	}
-	c := clientForConv(convID)
-	if c == nil {
-		return "", errJiyingNotConnected
-	}
-	if msgID == "" {
-		return "", fmt.Errorf("缺少消息上下文，无法读取应用临时文件")
-	}
-	raw, err := c.Call(ctx, "temporary_files.read_urls", map[string]any{
-		"conversation_id": convID,
-		"message_id":      msgID,
-		"file_ids":        []string{fileID},
-	})
-	if err != nil {
-		return "", fmt.Errorf("应用通道读取临时文件失败: %w", err)
-	}
-	return parseTemporaryReadURL(raw, fileID)
 }
 
 func parseTemporaryReadURL(raw []byte, fileID string) (string, error) {

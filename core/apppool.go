@@ -22,6 +22,29 @@ const convAccountsKey = "relay_conv_accounts"
 // convAppsLimit 限制归属映射规模，超出后按最近使用顺序淘汰最旧记录。
 const convAppsLimit = 2000
 
+const (
+	conversationChannelApp     = "app"
+	conversationChannelAccount = "account"
+	conversationChannelUnknown = "unknown"
+)
+
+var (
+	errConversationUnknown         = fmt.Errorf("无法确定会话归属，默认拒绝发送")
+	errConversationAccountOnlyUser = fmt.Errorf("账号会话只能由账号身份发送")
+	errConversationAppOnlyApp      = fmt.Errorf("应用归属会话只能由应用身份发送")
+)
+
+// ConversationRoute 是会话归属与发送通道的唯一权威解析结果。
+type ConversationRoute struct {
+	ConversationID string
+	Channel        string
+	AppID          string
+	AppName        string
+	AppOnline      bool
+	AppKnown       bool
+	Account        bool
+}
+
 type appRuntime struct {
 	cfg    AppConn
 	client *JiyingClient
@@ -155,12 +178,43 @@ func (p *appPool) ensureAccountConvsLocked(scope string) {
 	}
 	for _, id := range stored.Order {
 		id = strings.TrimSpace(id)
-		if id == "" || p.accountConv[id] || len(p.accountConv) >= convAppsLimit {
+		if id == "" || p.accountConv[id] {
 			continue
 		}
 		p.accountConv[id] = true
 		p.accountOrder = append(p.accountOrder, id)
 	}
+	p.removeAccountOverlapLocked()
+	for len(p.accountOrder) > convAppsLimit {
+		oldest := p.accountOrder[0]
+		p.accountOrder = p.accountOrder[1:]
+		delete(p.accountConv, oldest)
+	}
+}
+
+// removeAccountOverlapLocked 清理旧版本遗留的应用/账号双标记录。
+// 应用归属永远优先于账号标记；调用方必须持有 appConnPool.mu。
+func (p *appPool) removeAccountOverlapLocked() int {
+	p.ensureConvAppsLocked()
+	removed := 0
+	for id := range p.accountConv {
+		if _, owned := p.convApp[id]; owned {
+			delete(p.accountConv, id)
+			removed++
+		}
+	}
+	if removed == 0 {
+		return 0
+	}
+	kept := p.accountOrder[:0]
+	for _, id := range p.accountOrder {
+		if p.accountConv[id] {
+			kept = append(kept, id)
+		}
+	}
+	p.accountOrder = kept
+	p.persistAccountConvsLocked()
+	return removed
 }
 
 // persistAccountConvsLocked 把账号会话标记写回存储；调用方必须持有 appConnPool.mu。
@@ -384,9 +438,26 @@ func rememberConvApp(conversationID, appID string) {
 	if conversationID == "" || appID == "" {
 		return
 	}
+	scope := accountConversationScope()
 	appConnPool.mu.Lock()
 	defer appConnPool.mu.Unlock()
 	appConnPool.ensureConvAppsLocked()
+	appConnPool.ensureAccountConvsLocked(scope)
+	accountChanged := false
+	if appConnPool.accountConv[conversationID] {
+		delete(appConnPool.accountConv, conversationID)
+		accountChanged = true
+	}
+	if accountChanged {
+		kept := appConnPool.accountOrder[:0]
+		for _, id := range appConnPool.accountOrder {
+			if id != conversationID && appConnPool.accountConv[id] {
+				kept = append(kept, id)
+			}
+		}
+		appConnPool.accountOrder = kept
+		appConnPool.persistAccountConvsLocked()
+	}
 	if old, ok := appConnPool.convApp[conversationID]; ok && old == appID {
 		return
 	}
@@ -410,13 +481,20 @@ func rememberConvApp(conversationID, appID string) {
 // 这类会话允许回退默认应用执行工具，未知来源的跨应用会话仍然失败关闭。
 func rememberAccountConvs(conversationIDs []string) {
 	scope := accountConversationScope()
+	if scope == "" {
+		return
+	}
 	appConnPool.mu.Lock()
 	defer appConnPool.mu.Unlock()
+	appConnPool.ensureConvAppsLocked()
 	appConnPool.ensureAccountConvsLocked(scope)
 	changed := false
 	for _, conversationID := range conversationIDs {
 		conversationID = strings.TrimSpace(conversationID)
 		if conversationID == "" || appConnPool.accountConv[conversationID] {
+			continue
+		}
+		if _, owned := appConnPool.convApp[conversationID]; owned {
 			continue
 		}
 		appConnPool.accountConv[conversationID] = true
@@ -441,15 +519,37 @@ func rememberAccountConv(conversationID string) {
 
 // IsAccountConversation 报告会话是否来自账号可见列表且没有创建应用。
 func IsAccountConversation(conversationID string) bool {
+	return ResolveConversationRoute(conversationID).Channel == conversationChannelAccount
+}
+
+// ResolveConversationRoute 解析会话唯一归属：已知应用归属永远优先于账号标记，
+// 其次才是账号会话；两者都不存在时为未知归属并失败关闭。
+func ResolveConversationRoute(conversationID string) ConversationRoute {
 	conversationID = strings.TrimSpace(conversationID)
+	route := ConversationRoute{ConversationID: conversationID, Channel: conversationChannelUnknown}
 	if conversationID == "" {
-		return false
+		return route
 	}
 	scope := accountConversationScope()
 	appConnPool.mu.Lock()
 	defer appConnPool.mu.Unlock()
+	appConnPool.ensureConvAppsLocked()
 	appConnPool.ensureAccountConvsLocked(scope)
-	return appConnPool.accountConv[conversationID]
+	if appID, ok := appConnPool.convApp[conversationID]; ok && appID != "" {
+		route.Channel = conversationChannelApp
+		route.AppID = appID
+		route.AppKnown = true
+		if rt, exists := appConnPool.items[appID]; exists && rt != nil {
+			route.AppName = rt.profile.Name
+			route.AppOnline = rt.client != nil && rt.client.Connected()
+		}
+		return route
+	}
+	if appConnPool.accountConv[conversationID] {
+		route.Channel = conversationChannelAccount
+		route.Account = true
+	}
+	return route
 }
 
 // KnownConvApps 返回会话到所属应用的快照，供轮询等只读场景使用。
@@ -466,18 +566,16 @@ func KnownConvApps() map[string]string {
 
 // ConvAppOwner 返回会话归属的应用资料。known 为 false 表示尚未记录归属。
 func ConvAppOwner(conversationID string) (appID, name string, online, known bool) {
-	appConnPool.mu.Lock()
-	defer appConnPool.mu.Unlock()
-	appConnPool.ensureConvAppsLocked()
-	appID, known = appConnPool.convApp[conversationID]
-	if !known {
+	route := ResolveConversationRoute(conversationID)
+	if route.Channel != conversationChannelApp {
 		return "", "", false, false
 	}
-	rt, ok := appConnPool.items[appID]
-	if !ok || rt == nil {
-		return appID, "", false, true
-	}
-	return appID, rt.profile.Name, rt.client.Connected(), true
+	return route.AppID, route.AppName, route.AppOnline, route.AppKnown
+}
+
+// KnownConversationRoute 返回当前线程安全的会话路由快照。
+func KnownConversationRoute(conversationID string) ConversationRoute {
+	return ResolveConversationRoute(conversationID)
 }
 
 // appIDForConversation 返回会话所属应用；未记录归属时返回空字符串。
@@ -486,10 +584,11 @@ func appIDForConversation(conversationID string) string {
 	if conversationID == "" {
 		return strings.TrimSpace(CurrentAppConfig().AppID)
 	}
-	if appID, _, _, known := ConvAppOwner(conversationID); known && appID != "" {
-		return appID
+	route := ResolveConversationRoute(conversationID)
+	if route.Channel == conversationChannelApp && route.AppID != "" {
+		return route.AppID
 	}
-	if !IsAccountConversation(conversationID) {
+	if route.Channel != conversationChannelAccount {
 		return ""
 	}
 	if appID := strings.TrimSpace(CurrentAppConfig().AppID); appID != "" {
@@ -500,31 +599,36 @@ func appIDForConversation(conversationID string) string {
 	return strings.TrimSpace(appConnPool.defaultID)
 }
 
-// clientForConv 返回处理该会话的客户端。
-// 已知归属但应用缺失时失败关闭；账号会话回退默认应用；未知会话只在单应用兼容模式下回退，
-// 多应用部署必须已有归属，避免把消息、历史或脚本回执发到错误应用。
+// clientForConv 返回应用通道客户端。只有已证实归属应用的会话才可能返回客户端；
+// 账号会话与未归属会话均失败关闭，发送身份不得回退到默认应用。
 func clientForConv(conversationID string) *JiyingClient {
-	scope := accountConversationScope()
-	appConnPool.mu.Lock()
-	defer appConnPool.mu.Unlock()
-	appConnPool.ensureConvAppsLocked()
-	appConnPool.ensureAccountConvsLocked(scope)
-	if strings.TrimSpace(conversationID) == "" {
-		return appConnPool.defaultClientLocked()
-	}
-	if appID, ok := appConnPool.convApp[conversationID]; ok {
-		if rt, ok := appConnPool.items[appID]; ok && rt != nil {
-			return rt.client
-		}
+	route := ResolveConversationRoute(conversationID)
+	if route.Channel != conversationChannelApp || route.AppID == "" {
 		return nil
 	}
-	if appConnPool.accountConv[conversationID] {
-		return appConnPool.defaultClientLocked()
-	}
-	if len(appConnPool.items) <= 1 {
-		return appConnPool.defaultClientLocked()
+	appConnPool.mu.Lock()
+	defer appConnPool.mu.Unlock()
+	if rt, ok := appConnPool.items[route.AppID]; ok && rt != nil {
+		return rt.client
 	}
 	return nil
+}
+
+// resolveClient 解析应用归属会话的发送客户端；账号会话与未知会话都返回明确错误。
+func resolveClient(conversationID string) (*JiyingClient, ConversationRoute, error) {
+	route := ResolveConversationRoute(conversationID)
+	switch route.Channel {
+	case conversationChannelApp:
+		client := clientForConv(conversationID)
+		if client == nil {
+			return nil, route, errJiyingNotConnected
+		}
+		return client, route, nil
+	case conversationChannelAccount:
+		return nil, route, errConversationAccountOnlyUser
+	default:
+		return nil, route, errConversationUnknown
+	}
 }
 
 // defaultClientLocked 返回默认应用客户端；调用方必须持有 appConnPool.mu。
@@ -585,9 +689,9 @@ func refreshAppProfile(ctx context.Context, client *JiyingClient, appID string) 
 
 // SendTextToConv 按会话归属选择应用通道发送文本。
 func SendTextToConv(ctx context.Context, conversationID, replyTo, text string) error {
-	c := clientForConv(conversationID)
-	if c == nil {
-		return errJiyingNotConnected
+	c, _, err := resolveClient(conversationID)
+	if err != nil {
+		return err
 	}
 	return c.SendText(ctx, conversationID, replyTo, text)
 }

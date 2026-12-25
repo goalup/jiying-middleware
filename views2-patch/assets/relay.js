@@ -1933,7 +1933,7 @@
     var dict = {
       "title": { zh: "个人账号 AI 自动回复", en: "Personal account AI auto-reply" },
       "hint": { zh: "默认关闭 · 以本人账号名义发送", en: "Off by default · replies as the account owner" },
-      "notice": { zh: "仅主控可修改。个人账号 AI 使用全局单一模型与下方专用提示，不继承任何应用提示、模型覆盖或工具；独立开关会实际启动/停止轮询器，不影响应用接入。", en: "Only owners can edit. Account AI uses the single global model and the dedicated prompt below with no app prompts, overrides, or tools. This switch starts and stops its poller independently of app access." },
+      "notice": { zh: "仅主控可修改。个人账号 AI 使用全局单一模型与下方专用提示，不继承任何应用提示、模型覆盖或工具；独立开关会实际启动/停止轮询器，不影响应用接入。仅回复纯账号会话，应用归属会话永远由应用身份处理。", en: "Only owners can edit. Account AI uses the single global model and the dedicated prompt below with no app prompts, overrides, or tools. Its switch starts and stops its poller independently of app access. It replies only to account-only conversations; app-owned conversations are always handled with the app identity." },
       "switch": { zh: "启用个人账号自动回复（独立轮询）", en: "Enable personal account auto-reply (independent poller)" },
       "model": { zh: "使用模型", en: "Model" },
       "model_global": { zh: "全局单一模型", en: "single global model" },
@@ -1952,7 +1952,7 @@
       "scope": { zh: "回复范围", en: "Reply scope" },
       "scope_whitelist": { zh: "仅白名单会话", en: "Selected conversations only" },
       "scope_all": { zh: "全部私聊（群聊仅 @ 我）", en: "All direct chats (groups only when mentioned)" },
-      "app": { zh: "允许白名单中的应用会话自测（如与机器人应用对话，回复后冷却防互刷）", en: "Allow selected app conversations for testing (replies cool down to avoid bot loops)" },
+      "app": { zh: "应用归属会话由应用身份处理", en: "App-owned conversations use the app identity" },
       "prompt": { zh: "补充提示", en: "Additional prompt" },
       "prompt_ph": { zh: "可选：补充账号专用回复风格与边界，最多 4000 字", en: "Optional: tone and boundaries for this account, up to 4000 chars" },
       "daily": { zh: "每会话每日上限", en: "Daily limit per conversation" },
@@ -2025,7 +2025,6 @@
       + '<div class="field mt-12"><label>' + esc(accountAIText("scope")) + '</label><select class="select" id="accountAIMode"' + (editable ? "" : " disabled") + '>'
       + '<option value="whitelist"' + (cfg.mode !== "all_direct" ? " selected" : "") + ">" + esc(accountAIText("scope_whitelist")) + "</option>"
       + '<option value="all_direct"' + (cfg.mode === "all_direct" ? " selected" : "") + ">" + esc(accountAIText("scope_all")) + "</option></select></div>"
-      + '<div class="mt-8"><label class="rl-switch"><input class="form-check-input" id="accountAIApp" type="checkbox"' + (cfg.allow_app_conversations ? " checked" : "") + (editable ? "" : " disabled") + '> <span>' + esc(accountAIText("app")) + "</span></label></div>"
       + '<div class="field mt-12"><label>' + esc(accountAIText("prompt")) + '</label><textarea class="input" id="accountAIPrompt" rows="3" maxlength="4000" placeholder="' + esc(accountAIText("prompt_ph")) + '"' + (editable ? "" : " disabled") + ">" + esc(cfg.prompt || "") + "</textarea></div>"
       + '<div class="input-row mt-12"><div class="field" style="flex:1"><label>' + esc(accountAIText("daily")) + '</label><input class="input" id="accountAIDaily" type="number" min="1" max="200" value="' + esc(cfg.daily_limit_per_conversation || 40) + '"' + (editable ? "" : " disabled") + '></div>'
       + '<div class="field" style="flex:1"><label>' + esc(accountAIText("burst")) + '</label><input class="input" id="accountAIBurst" type="number" min="1" max="60" value="' + esc(cfg.burst_limit_per_minute || 12) + '"' + (editable ? "" : " disabled") + "></div></div>"
@@ -2045,6 +2044,7 @@
     var query = String(accountAIState.query || "").trim().toLowerCase();
     var items = (accountAIState.conversations || []).filter(function (item) {
       if (item.is_builtin_assistant) return false;
+      if (item.channel === "app" || item.app_known) return false;
       if (!query) return true;
       return String(item.name || "").toLowerCase().indexOf(query) >= 0 || String(item.id || "").toLowerCase().indexOf(query) >= 0 || String(item.type || "").toLowerCase().indexOf(query) >= 0;
     });
@@ -2128,7 +2128,7 @@
           enabled: $("#accountAIEnabled") && $("#accountAIEnabled").checked ? "true" : "false",
           mode: $("#accountAIMode") ? $("#accountAIMode").value : "whitelist",
           whitelist: JSON.stringify(ids),
-          allow_app_conversations: $("#accountAIApp") && $("#accountAIApp").checked ? "true" : "false",
+          allow_app_conversations: "false",
           prompt: $("#accountAIPrompt") ? $("#accountAIPrompt").value : "",
           daily_limit_per_conversation: $("#accountAIDaily") ? $("#accountAIDaily").value : "40",
           burst_limit_per_minute: $("#accountAIBurst") ? $("#accountAIBurst").value : "12"
@@ -2807,7 +2807,9 @@
       if (caps.can_send_as_user) can.push(t("chat.user"));
       var route = caps.app_known
         ? t("chat.app") + (LANG === "en" ? ": " : "：") + (caps.app_name || shortID(caps.app_id))
-        : t("chat.noAssignment");
+        : caps.channel === "account"
+          ? t("chat.account") + (caps.account_email ? (LANG === "en" ? ": " : "：") + caps.account_email : "")
+          : t("chat.noAssignment");
       if (caps.app_known && !caps.app_online) route += " · " + t("chat.appOffline");
       var reason = capsReasonText(caps.reason);
       el.textContent = can.length
@@ -2830,6 +2832,14 @@
       if (o.value === "app") o.disabled = caps ? !caps.can_send_as_app : false;
       if (o.value === "user") o.disabled = caps ? !caps.can_send_as_user : false;
     });
+    var allowed = caps
+      ? (caps.can_send_as_app ? "app" : caps.can_send_as_user ? "user" : "")
+      : "";
+    if (allowed) {
+      sel.value = allowed;
+    } else if (caps) {
+      sel.value = "auto";
+    }
   }
 
   function loadChat() {

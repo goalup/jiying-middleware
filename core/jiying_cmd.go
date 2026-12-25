@@ -392,6 +392,12 @@ func dispatchMiddleware(sender Sender, msg string) (handled bool, ok bool) {
 	if f.Confirm {
 		var client *JiyingClient
 		if js, ok := sender.(*JiyingSender); ok {
+			if route := ResolveConversationRoute(chatID); route.Channel == conversationChannelApp {
+				if owner := strings.TrimSpace(js.client.cfg.AppID); owner != "" && !strings.EqualFold(owner, route.AppID) {
+					sender.Reply("确认卡片发送失败")
+					return true, true
+				}
+			}
 			client = js.client
 		}
 		if client == nil {

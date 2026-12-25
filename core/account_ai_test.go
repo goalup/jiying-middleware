@@ -353,13 +353,15 @@ func TestAccountAIPollGroupRequiresExactMention(t *testing.T) {
 	}
 }
 
-func TestAccountAIPollAppCooldownAndWatermark(t *testing.T) {
+func TestAccountAIPollRejectsAppOwnedConversationWithoutSideEffects(t *testing.T) {
 	setupAccountAITest(t, "account-ai-app")
 	saveTestAccountAIConfig(t, AccountAIConfig{Enabled: true, Mode: accountAIModeWhitelist, Whitelist: []string{testAppConvID}, AllowAppConversations: true, BurstLimitPerMinute: 60})
 	writeTestAccountAIState(t, testAccountEmail, accountAIAccountState{Convs: map[string]accountAIConvState{
 		testAppConvID: {LastSeq: 1},
 	}})
+	rememberConvApp(testAppConvID, "app-a")
 	var agentCalls int32
+	var sendCalls int32
 	currentSeq := int64(2)
 	accountAIUserCall = func(_ context.Context, method, path string, _ any) ([]byte, error) {
 		switch path {
@@ -384,32 +386,22 @@ func TestAccountAIPollAppCooldownAndWatermark(t *testing.T) {
 		atomic.AddInt32(&agentCalls, 1)
 		return "pong", nil
 	}
-	accountAISendMessage = func(context.Context, string, string, map[string]any) (string, error) { return "reply-1", nil }
-	if _, err := runAccountAIPollOnce(context.Background()); err != nil {
+	accountAISendMessage = func(context.Context, string, string, map[string]any) (string, error) {
+		atomic.AddInt32(&sendCalls, 1)
+		return "reply-1", nil
+	}
+	result, err := runAccountAIPollOnce(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if atomic.LoadInt32(&agentCalls) != 1 {
-		t.Fatal("first app message should trigger")
+	if atomic.LoadInt32(&agentCalls) != 0 || atomic.LoadInt32(&sendCalls) != 0 || result.Replied != 0 || result.Fetched != 0 {
+		t.Fatalf("应用归属会话不得触发账号 AI 或读取消息: calls=%d sends=%d result=%+v", agentCalls, sendCalls, result)
 	}
-	currentSeq = 3
-	accountAINow = func() time.Time { return time.Date(2026, 12, 24, 10, 0, 5, 0, time.Local) }
-	if _, err := runAccountAIPollOnce(context.Background()); err != nil {
-		t.Fatal(err)
+	if got := ResolveConversationRoute(testAppConvID).Channel; got != conversationChannelApp {
+		t.Fatalf("轮询不得改写应用归属，got %q", got)
 	}
-	if atomic.LoadInt32(&agentCalls) != 1 {
-		t.Fatal("app message inside cooldown must be skipped")
-	}
-	state := loadAccountAIAccountState(testAccountEmail)
-	if state.Convs[testAppConvID].LastSeq != 3 {
-		t.Fatalf("cooldown must advance watermark: %+v", state.Convs[testAppConvID])
-	}
-	accountAINow = func() time.Time { return time.Date(2026, 12, 24, 10, 0, 20, 0, time.Local) }
-	currentSeq = 4
-	if _, err := runAccountAIPollOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if atomic.LoadInt32(&agentCalls) != 2 {
-		t.Fatal("app message after cooldown should trigger")
+	if state := loadAccountAIAccountState(testAccountEmail); state.Convs[testAppConvID].LastSeq != 1 {
+		t.Fatalf("跳过应用归属会话不得推进账号水位: %+v", state.Convs[testAppConvID])
 	}
 }
 

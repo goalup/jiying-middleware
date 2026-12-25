@@ -120,7 +120,7 @@ func TestClientForConvRoutesByRememberedApp(t *testing.T) {
 	}
 }
 
-func TestSingleAppKeepsLegacyUnknownFallback(t *testing.T) {
+func TestSingleAppStillFailsClosedForUnknownConversation(t *testing.T) {
 	setupAppPoolBucket(t, "apppool-single-legacy")
 	a := NewJiyingClient(JiyingConfig{AppID: "app-a"}, nil)
 	appConnPool.mu.Lock()
@@ -128,8 +128,8 @@ func TestSingleAppKeepsLegacyUnknownFallback(t *testing.T) {
 	appConnPool.defaultID = "app-a"
 	appConnPool.syncDefaultLocked()
 	appConnPool.mu.Unlock()
-	if got := clientForConv("conv-unknown"); got != a {
-		t.Fatal("single-app deployment may keep the legacy default fallback")
+	if got := clientForConv("conv-unknown"); got != nil {
+		t.Fatal("发送身份不得回退默认应用，未知归属会话必须失败关闭")
 	}
 }
 
@@ -244,8 +244,8 @@ func TestConvAppOwnershipPersistsAndFailsClosed(t *testing.T) {
 	if got := clientForConv("conv-b"); got != nil {
 		t.Fatal("known conversation without app must fail closed")
 	}
-	if got := clientForConv("conv-unknown"); got != a {
-		t.Fatal("unknown conversation may fall back to default")
+	if got := clientForConv("conv-unknown"); got != nil {
+		t.Fatal("unknown conversation must fail closed for send identity")
 	}
 }
 
@@ -298,8 +298,10 @@ func TestAnnotateConversationsAddsAppOwnership(t *testing.T) {
 	}
 }
 
-func TestAccountConversationFallsBackToDefaultApp(t *testing.T) {
+func TestAccountConversationIsolatedFromDefaultApp(t *testing.T) {
 	setupAppPoolBucket(t, "apppool-account")
+	SetUserSession("account@example.com", "tok")
+	defer SetUserSession("", "")
 	a := NewJiyingClient(JiyingConfig{AppID: "app-a"}, nil)
 	appConnPool.mu.Lock()
 	appConnPool.items["app-a"] = &appRuntime{cfg: AppConn{AppID: "app-a"}, client: a}
@@ -314,8 +316,8 @@ func TestAccountConversationFallsBackToDefaultApp(t *testing.T) {
 	if got := appIDForConversation("conv-account"); got != "app-a" {
 		t.Fatalf("account conversation should fall back to default app, got %q", got)
 	}
-	if got := clientForConv("conv-account"); got != a {
-		t.Fatal("account conversation should use default client")
+	if got := clientForConv("conv-account"); got != nil {
+		t.Fatal("账号会话发送通道不得回退默认应用客户端")
 	}
 
 	// 上游明确带创建应用的会话仍锁定该应用，不因账号可见而改写归属。
@@ -342,6 +344,8 @@ func TestAccountConversationFallsBackToDefaultApp(t *testing.T) {
 
 func TestAnnotateConversationsDistinguishesAccountAndMissingApp(t *testing.T) {
 	setupAppPoolBucket(t, "apppool-annotate-states")
+	SetUserSession("account@example.com", "tok")
+	defer SetUserSession("", "")
 	rememberAccountConv("conv-account")
 	rememberConvApp("conv-missing", "app-missing")
 
@@ -387,6 +391,8 @@ func TestEnqueueTaskCapturesConversationApp(t *testing.T) {
 
 func TestAccountConversationTaskUsesDefaultWithoutClaimingOwnership(t *testing.T) {
 	setupAppPoolBucket(t, "apppool-account-task")
+	SetUserSession("account@example.com", "tok")
+	defer SetUserSession("", "")
 	a := NewJiyingClient(JiyingConfig{AppID: "app-a"}, nil)
 	appConnPool.mu.Lock()
 	appConnPool.items["app-a"] = &appRuntime{cfg: AppConn{AppID: "app-a"}, client: a}

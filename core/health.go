@@ -19,15 +19,15 @@ func registerHealthAPI() {
 	Server.GET("/metrics", requireMetricsAuth(), metrics)
 }
 
-// requireMetricsAuth 校验 JIYING_METRICS_TOKEN；未配置且未显式放开匿名访问时拒绝请求。
+// requireMetricsAuth 校验 JIYING_METRICS_TOKEN 与可选的 JIYING_METRICS_TOKEN_PREVIOUS；未配置且未显式放开匿名访问时拒绝请求。
 func requireMetricsAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if MetricsAllowAnonymous() {
 			c.Next()
 			return
 		}
-		token := strings.TrimSpace(os.Getenv("JIYING_METRICS_TOKEN"))
-		if token == "" {
+		tokens := metricsAuthTokens()
+		if len(tokens) == 0 {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
 			return
 		}
@@ -38,12 +38,39 @@ func requireMetricsAuth() gin.HandlerFunc {
 			return
 		}
 		got := strings.TrimSpace(authorization[len(prefix):])
-		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+		if !metricsTokenMatches(got, tokens) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
 			return
 		}
 		c.Next()
 	}
+}
+
+// metricsAuthTokens 返回当前有效的指标令牌：主令牌 JIYING_METRICS_TOKEN，
+// 以及可选的 JIYING_METRICS_TOKEN_PREVIOUS（逗号分隔的旧令牌，用于平滑轮换）。
+// 轮换步骤：先把旧令牌写入 PREVIOUS、新令牌写入主变量，等采集器切到新令牌后再清空 PREVIOUS。
+func metricsAuthTokens() []string {
+	out := make([]string, 0, 4)
+	if token := strings.TrimSpace(os.Getenv("JIYING_METRICS_TOKEN")); token != "" {
+		out = append(out, token)
+	}
+	for _, item := range strings.Split(os.Getenv("JIYING_METRICS_TOKEN_PREVIOUS"), ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func metricsTokenMatches(got string, tokens []string) bool {
+	gotBytes := []byte(got)
+	matched := 0
+	for _, token := range tokens {
+		matched |= subtle.ConstantTimeCompare(gotBytes, []byte(token))
+	}
+	return matched == 1
 }
 
 func healthz(c *gin.Context) {

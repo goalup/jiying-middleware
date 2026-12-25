@@ -498,3 +498,9 @@
 - `GET /jiying/api/roles` 的 `me` 改为 `requestRole(c)`：API Key 返回自身 scope（master/ops/readonly），浏览器会话仍按用户角色返回；`me_id` 保持 `consoleUser(c)`。API Key 仍只返回 `me`/`me_id`，不返回权限表。
 - HTTP 服务器：`ReadHeaderTimeout=10s`、`ReadTimeout=60s`、`IdleTimeout=120s`、`MaxHeaderBytes=256 KiB`；不设置 `WriteTimeout`，保留 `/sselogs` 长连接。
 - 停机顺序：收到 SIGINT/SIGTERM 后先 `srv.Shutdown`（最多 10 秒，等待在途请求），再停止账号 AI 轮询，最后依次 `FlushMsgStats`、`FlushAudit` 后退出。未启动的账号轮询器停止时立即返回。
+
+### 指标令牌热轮换（Wave 12）
+
+- `/metrics` 与 `/readyz` 接受主令牌 `JIYING_METRICS_TOKEN`，以及可选旧令牌 `JIYING_METRICS_TOKEN_PREVIOUS`（逗号分隔，忽略空项）。任一有效即可通过；两者都为空仍 401。`metrics.allow_anonymous` 仍直接放行。
+- 轮换：先设置 previous=旧令牌、primary=新令牌，等采集器切到新令牌后再清空 previous。旧令牌应尽快撤销。
+- 账号 AI：发送失败（markdown 与 text 回退均失败）推进该条水位，不增加会话配额与账号统计。

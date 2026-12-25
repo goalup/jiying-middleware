@@ -45,7 +45,7 @@
 1. **内部 API 出站客户端未统一走 `safeOutboundHTTPClient`**：已关闭。`core/jiying_user.go` 使用 `newAccountHTTPClient`（cookie jar + 连接/重定向复验），`core/media_io.go` 使用 `safeOutboundHTTPClient`。Agent 模型请求在 Wave 8 起同样走该守卫。
 2. **Agent `base_url` 配置保存前未做出口地址校验**：已在 Wave 8 关闭。`POST /jiying/api/agent/config` 保存前与 `callChat` 运行期均调用 `validateOutboundURL`；模型请求改用 `safeOutboundHTTPClient`。默认拒绝回环、私网与云元数据地址；内网模型需显式 `JIYING_ALLOW_PRIVATE_HOSTS=1`，元数据地址始终拒绝。
 3. **`/ext/ping` 匿名可用**：仅返回 `pong`，但会暴露服务存在与存活状态；如需收敛可加登录或纳入反向代理访问限制。
-4. **指标令牌仅支持单一静态值**：无多令牌或轮转机制，需配合部署侧及时更换。
+4. **指标令牌仅支持单一静态值**：已在 Wave 12 关闭。`/metrics` 与 `/readyz` 同时接受 `JIYING_METRICS_TOKEN` 与可选的 `JIYING_METRICS_TOKEN_PREVIOUS`（逗号分隔旧令牌）。轮换时先把旧令牌写入 previous、新令牌写入主变量，等采集器切到新令牌后再清空 previous。旧令牌应尽快撤销。
 5. **`safeOutboundHTTPClient` 的私网放行开关全局生效**：开启 `JIYING_ALLOW_PRIVATE_HOSTS=1` 后同一进程的所有出站都将允许私网，建议按功能拆分更细的放行策略。
 
 ## 7. Wave 9 控制台边界（2026-12-25）
@@ -73,3 +73,10 @@ Wave 11 补充：`GET /roles` 的 `me` 改用 `requestRole(c)`，与 API Key sco
 - `fix(security): 补齐发送路由鉴权、CSRF 与口令强度校验`
 - `fix(security): 扩展日志脱敏、SSRF 与上传路径校验并修复前端头像协议注入`
 - `docs(security): 同步默认监听、指标令牌与代理部署说明`
+
+## 8. Wave 12 指标令牌轮换（2026-12-25）
+
+| 编号 | 级别 | 发现 | 修复 | 验证 |
+| --- | --- | --- | --- | --- |
+| W12-1 | 中 | `/metrics` 与 `/readyz` 只接受单一静态令牌，轮换必须重启且旧采集器立刻 401 | `requireMetricsAuth` 同时校验主令牌与 `JIYING_METRICS_TOKEN_PREVIOUS`；对全部候选做常量时间比较后累积匹配 | `TestMetricsPrimaryTokenOnly`、`TestMetricsPreviousTokensDuringRotation`、`TestMetricsPreviousOnlyWhenPrimaryEmpty`、`TestMetricsBothTokensEmptyUnauthorized`、`TestMetricsAnonymousStillBypassesRotation` |
+| W12-2 | 低 | Wave 10 发送失败不扣配额缺少回归测试 | 新增发送 markdown/text 连续失败后再成功的配额断言 | `TestAccountAISendFailureDoesNotConsumeQuota` |

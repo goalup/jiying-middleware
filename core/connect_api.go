@@ -14,15 +14,15 @@ func registerConnectAPI() {
 	g := Server.Group("/jiying/api/connect", requireLogin)
 	g.GET("/status", connectStatus)
 	g.GET("/readiness", connectReadiness)
-	g.POST("/app", requireRole(RoleOps), connectApp)
-	g.POST("/test-app", requireRole(RoleOps), connectTestApp)
-	g.POST("/account", requireRole(RoleOps), connectAccount)
-	g.POST("/test-account", requireRole(RoleOps), connectTestAccount)
-	g.POST("/account/logout", requireRole(RoleOps), connectAccountLogout)
+	g.POST("/app", requireRole(RoleOps), requireConsoleSession, connectApp)
+	g.POST("/test-app", requireRole(RoleOps), requireConsoleSession, connectTestApp)
+	g.POST("/account", requireRole(RoleOps), requireConsoleSession, connectAccount)
+	g.POST("/test-account", requireRole(RoleOps), requireConsoleSession, connectTestAccount)
+	g.POST("/account/logout", requireRole(RoleOps), requireConsoleSession, connectAccountLogout)
 	g.GET("/account/health", connectAccountHealth)
-	g.POST("/account/health/check", requireRole(RoleOps), connectAccountHealthCheck)
-	g.POST("/request-code", requireRole(RoleOps), connectRequestCode)
-	g.POST("/login-code", requireRole(RoleOps), connectLoginCode)
+	g.POST("/account/health/check", requireRole(RoleOps), requireConsoleSession, connectAccountHealthCheck)
+	g.POST("/request-code", requireRole(RoleOps), requireConsoleSession, connectRequestCode)
+	g.POST("/login-code", requireRole(RoleOps), requireConsoleSession, connectLoginCode)
 }
 
 func maskSecret(s string) string {

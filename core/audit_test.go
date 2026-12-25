@@ -96,3 +96,15 @@ func TestAuditURLStripsSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditArgsSummaryOmitsBody(t *testing.T) {
+	if got := auditArgsSummary("  hello  "); got != "5 字符" {
+		t.Fatalf("ascii summary=%q", got)
+	}
+	if got := auditArgsSummary("你好"); got != "2 字符" {
+		t.Fatalf("rune summary=%q", got)
+	}
+	if got := auditArgsSummary(" \n\t "); got != "0 字符" {
+		t.Fatalf("blank summary=%q", got)
+	}
+}

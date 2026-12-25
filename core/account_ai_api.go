@@ -16,10 +16,10 @@ import (
 func registerAccountAIAPI() {
 	g := Server.Group("/jiying/api", requireLogin)
 	g.GET("/account-ai/config", requireRole(RoleReadonly), accountAIAPIConfigGet)
-	g.POST("/account-ai/config", requireRole(RoleMaster), accountAIAPIConfigPost)
+	g.POST("/account-ai/config", requireRole(RoleMaster), requireConsoleSession, accountAIAPIConfigPost)
 	g.GET("/account-ai/conversations", requireRole(RoleReadonly), accountAIAPIConversations)
 	g.POST("/account-ai/poll", requireRole(RoleOps), accountAIAPollHandler)
-	g.POST("/account-ai/preview", requireRole(RoleMaster), accountAIAPIPreview)
+	g.POST("/account-ai/preview", requireRole(RoleMaster), requireConsoleSession, accountAIAPIPreview)
 }
 
 func accountAIAPIConfigGet(c *gin.Context) {

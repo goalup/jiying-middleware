@@ -25,12 +25,12 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/feature/install", "安装 HTTP 功能（转发到外部地址）", "ops", []string{"name", "url"}, ""},
 	{"POST", "/jiying/api/feature/delete", "删除功能；脚本型功能会同步删除插件文件", "ops", []string{"name"}, "破坏性操作，执行前确认"},
 	{"POST", "/jiying/api/feature/update", "调整功能的权限范围、身份、确认、应用范围与账号身份授权范围", "ops", []string{"name", "target", "scope", "identity", "confirm", "apps", "user_apps", "reset_apps"}, "仅 http 功能可改 target；apps 支持 JSON 数组或逗号/空格分隔，* 表示全部应用；手动保存后 apps_locked=true，插件重装/重扫保留；user_apps 仅对 identity=user 生效，为空时仅允许默认应用，* 表示全部应用；reset_apps=true 恢复插件清单声明并解锁"},
-	{"POST", "/jiying/api/feature/run", "执行功能并返回输出", "ops", []string{"name", "args"}, "args 为字符串，按功能自行解析；按当前用户权限与会话归属应用校验"},
+	{"POST", "/jiying/api/feature/run", "执行功能并返回输出", "ops", []string{"name", "args"}, "args 为字符串，按功能自行解析；按当前用户权限与会话归属应用校验；审计只记 args 长度"},
 	{"GET", "/jiying/api/scripts", "插件列表与清单（title/class/service/apps/description/rules/config_schema）", "readonly", nil, "apps 为插件声明的应用范围；功能上的 apps_locked 表示控制台手动覆盖"},
 	{"POST", "/jiying/api/script/get", "读取插件源码与语言", "ops", []string{"name"}, ""},
 	{"POST", "/jiying/api/script/install", "安装或覆盖插件源码", "ops", []string{"name", "code", "confirm"}, "name 扩展名 .js/.py 决定运行方式；文件头可声明 class/service/apps 与 network，已有手动应用范围不会被覆盖；高风险代码需 confirm=true"},
 	{"POST", "/jiying/api/script/delete", "删除插件文件与配置", "ops", []string{"name"}, "破坏性操作，执行前确认"},
-	{"POST", "/jiying/api/script/run", "直接运行插件", "ops", []string{"name", "args"}, ""},
+	{"POST", "/jiying/api/script/run", "直接运行插件", "ops", []string{"name", "args"}, "审计只记 args 长度"},
 	{"POST", "/jiying/api/script/config", "读取插件配置 schema 与当前值", "ops", []string{"name"}, "secret 字段只返回是否已设置"},
 	{"POST", "/jiying/api/script/config/save", "保存插件配置", "ops", []string{"name", "values"}, "values 为 JSON 对象字符串"},
 	{"GET", "/jiying/api/crons", "定时任务列表（含下次运行时间与最近结果）", "readonly", nil, "主控返回全部，其他身份只返回本人创建的任务"},
@@ -58,43 +58,43 @@ var aiEndpoints = []apiDoc{
 	{"GET", "/jiying/api/logs", "读取运行日志", "ops", []string{"tail", "day"}, "tail 最大 2000；day 形如 20261017"},
 	{"GET", "/jiying/api/connect/status", "接入状态：应用列表、账号列表与资料、运行时就绪度", "readonly", nil, ""},
 	{"GET", "/jiying/api/connect/readiness", "接入就绪度检查", "readonly", nil, ""},
-	{"POST", "/jiying/api/connect/app", "配置即应应用（WebSocket 地址等）", "ops", []string{"ws_url", "app_id", "secret"}, "敏感字段用 **** 占位表示不修改"},
-	{"POST", "/jiying/api/connect/test-app", "测试应用连接", "ops", []string{"ws_url", "app_id", "secret"}, ""},
-	{"POST", "/jiying/api/connect/account", "配置账号", "ops", []string{"base_url", "email", "password", "code_login"}, ""},
-	{"POST", "/jiying/api/connect/test-account", "测试账号连接", "ops", []string{"base_url", "email", "password"}, ""},
-	{"POST", "/jiying/api/connect/account/logout", "退出即应账号", "ops", nil, ""},
+	{"POST", "/jiying/api/connect/app", "配置即应应用（WebSocket 地址等，仅浏览器会话）", "ops", []string{"ws_url", "app_id", "secret"}, "敏感字段用 **** 占位表示不修改；API Key 不能改凭据"},
+	{"POST", "/jiying/api/connect/test-app", "测试应用连接（仅浏览器会话）", "ops", []string{"ws_url", "app_id", "secret"}, ""},
+	{"POST", "/jiying/api/connect/account", "配置账号（仅浏览器会话）", "ops", []string{"base_url", "email", "password", "code_login"}, ""},
+	{"POST", "/jiying/api/connect/test-account", "测试账号连接（仅浏览器会话）", "ops", []string{"base_url", "email", "password"}, ""},
+	{"POST", "/jiying/api/connect/account/logout", "退出即应账号（仅浏览器会话）", "ops", nil, ""},
 	{"GET", "/jiying/api/connect/account/health", "账号健康快照", "readonly", nil, ""},
-	{"POST", "/jiying/api/connect/account/health/check", "立即检查账号健康", "ops", nil, ""},
-	{"POST", "/jiying/api/connect/request-code", "请求邮箱验证码", "ops", []string{"base_url", "email"}, "base_url 为空时使用该邮箱在账号池中保存的服务地址"},
-	{"POST", "/jiying/api/connect/login-code", "使用验证码登录", "ops", []string{"base_url", "email", "code"}, "base_url 为空时使用该邮箱在账号池中保存的服务地址"},
+	{"POST", "/jiying/api/connect/account/health/check", "立即检查账号健康（仅浏览器会话）", "ops", nil, ""},
+	{"POST", "/jiying/api/connect/request-code", "请求邮箱验证码（仅浏览器会话）", "ops", []string{"base_url", "email"}, "base_url 为空时使用该邮箱在账号池中保存的服务地址"},
+	{"POST", "/jiying/api/connect/login-code", "使用验证码登录（仅浏览器会话）", "ops", []string{"base_url", "email", "code"}, "base_url 为空时使用该邮箱在账号池中保存的服务地址"},
 	{"GET", "/jiying/api/connections", "连接池快照（应用与账号，含昵称与头像）", "readonly", nil, ""},
-	{"POST", "/jiying/api/connections/app", "新增或更新连接池应用", "ops", []string{"app_id", "ws_url", "app_secret"}, "app_secret 传 **** 表示沿用已存密钥"},
-	{"POST", "/jiying/api/connections/app/delete", "从连接池删除应用", "ops", []string{"app_id"}, "破坏性操作，执行前确认"},
-	{"POST", "/jiying/api/connections/app/default", "设置默认应用", "ops", []string{"app_id"}, ""},
-	{"POST", "/jiying/api/connections/account/select", "切换当前账号（必要时自动登录）", "ops", []string{"email"}, ""},
-	{"POST", "/jiying/api/connections/account/delete", "从连接池删除账号", "ops", []string{"email"}, "破坏性操作，执行前确认"},
+	{"POST", "/jiying/api/connections/app", "新增或更新连接池应用（仅浏览器会话）", "ops", []string{"app_id", "ws_url", "app_secret"}, "app_secret 传 **** 表示沿用已存密钥"},
+	{"POST", "/jiying/api/connections/app/delete", "从连接池删除应用（仅浏览器会话）", "ops", []string{"app_id"}, "破坏性操作，执行前确认"},
+	{"POST", "/jiying/api/connections/app/default", "设置默认应用（仅浏览器会话）", "ops", []string{"app_id"}, ""},
+	{"POST", "/jiying/api/connections/account/select", "切换当前账号（必要时自动登录，仅浏览器会话）", "ops", []string{"email"}, ""},
+	{"POST", "/jiying/api/connections/account/delete", "从连接池删除账号（仅浏览器会话）", "ops", []string{"email"}, "破坏性操作，执行前确认"},
 	{"POST", "/jiying/api/connections/account/profile", "刷新当前账号资料（昵称/头像）", "readonly", nil, "幂等刷新，无业务写入"},
 	{"GET", "/jiying/api/account-ai/config", "读取个人账号 AI 自动回复配置与轮询状态", "readonly", nil, "默认关闭；status 含只读全局 model/model_configured/running/active，不包含消息正文、token、密钥或服务地址"},
-	{"POST", "/jiying/api/account-ai/config", "保存个人账号 AI 自动回复配置", "master", []string{"enabled", "mode", "whitelist", "allow_app_conversations", "prompt", "daily_limit_per_conversation", "burst_limit_per_minute"}, "enabled 独立启停账号轮询器；白名单模式开启前必须至少选择一个会话；账号仅用全局单一模型、专用 prompt 与固定安全提示，不继承应用提示/覆盖/工具；审计不记录 prompt 正文"},
+	{"POST", "/jiying/api/account-ai/config", "保存个人账号 AI 自动回复配置（仅浏览器会话）", "master", []string{"enabled", "mode", "whitelist", "allow_app_conversations", "prompt", "daily_limit_per_conversation", "burst_limit_per_minute"}, "enabled 独立启停账号轮询器；白名单模式开启前必须至少选择一个会话；账号仅用全局单一模型、专用 prompt 与固定安全提示，不继承应用提示/覆盖/工具；审计不记录 prompt 正文"},
 	{"GET", "/jiying/api/account-ai/conversations", "个人账号 AI 自动回复可选会话（账号接口）", "readonly", nil, "返回安全子集与 eligible/whitelisted/note，不返回消息正文或敏感成员信息"},
 	{"POST", "/jiying/api/account-ai/poll", "立即执行一轮个人账号 AI 自动回复检查", "ops", nil, "受 single-flight 保护；未启用或账号未登录返回错误；只处理白名单/群聊@ 的纯账号会话；不启动停用的轮询器"},
-	{"POST", "/jiying/api/account-ai/preview", "试写预览个人账号 AI 回复", "master", []string{"text", "prompt"}, "text 必填且最多 1000 字符；prompt 可选、最多 4000 字符，未保存也可试写；只调用全局模型，不发送、不写水位或配额；失败脱敏；审计只记动作与状态"},
+	{"POST", "/jiying/api/account-ai/preview", "试写预览个人账号 AI 回复（仅浏览器会话）", "master", []string{"text", "prompt"}, "text 必填且最多 1000 字符；prompt 可选、最多 4000 字符，未保存也可试写；只调用全局模型，不发送、不写水位或配额；失败脱敏；审计只记动作与状态"},
 	{"GET", "/jiying/api/apps/profile", "刷新应用资料（名称/头像/描述）", "readonly", []string{"app_id"}, "省略 app_id 时取默认应用；会发起上游调用"},
 	{"GET", "/jiying/api/connections/app/matrix", "应用矩阵：功能、角色、会话与定时隔离情况", "ops", nil, "角色明细仅 master 可见"},
-	{"POST", "/jiying/api/app-roles", "设置应用级角色覆盖", "master", []string{"app_id", "user", "role"}, "role: readonly/ops/master；应用必须已接入"},
-	{"POST", "/jiying/api/app-roles/delete", "移除应用级角色覆盖", "master", []string{"app_id", "user"}, ""},
-	{"GET", "/jiying/api/roles", "角色列表（master 返回成员与主人列表，其他角色只返回自身）", "master", nil, "非 master 仅返回 me/me_id"},
+	{"POST", "/jiying/api/app-roles", "设置应用级角色覆盖（仅浏览器会话）", "master", []string{"app_id", "user", "role"}, "role: readonly/ops/master；应用必须已接入"},
+	{"POST", "/jiying/api/app-roles/delete", "移除应用级角色覆盖（仅浏览器会话）", "master", []string{"app_id", "user"}, ""},
+	{"GET", "/jiying/api/roles", "角色列表（控制台 master 返回成员与主人列表，其他角色与 API Key 只返回自身）", "master", nil, "非 master 仅返回 me/me_id；API Key 即使 master 也只返回 me/me_id"},
 	{"GET", "/jiying/api/dingtalk/status", "钉钉连接器状态与最近事件", "ops", nil, ""},
 	{"GET", "/jiying/api/dingtalk/events", "钉钉事件摘要", "ops", []string{"limit"}, "最多 200 条"},
-	{"POST", "/jiying/api/dingtalk/config", "保存钉钉连接器配置并启停", "master", []string{"enabled", "bin", "auto_push", "push_app_id", "push_conversation_id"}, "认证由本机 dws 持有"},
-	{"POST", "/jiying/api/dingtalk/start", "启动钉钉事件订阅", "master", nil, ""},
-	{"POST", "/jiying/api/dingtalk/stop", "停止钉钉事件订阅", "master", nil, ""},
-	{"POST", "/jiying/api/dingtalk/probe", "检查 dws 登录状态", "master", nil, ""},
-	{"POST", "/jiying/api/dingtalk/tool", "调用钉钉工具（排障用）", "master", []string{"name", "args"}, "args 为 JSON 对象"},
-	{"POST", "/jiying/api/roles", "设置用户角色", "master", []string{"user", "role"}, "role: readonly/ops/master"},
-	{"POST", "/jiying/api/roles/delete", "移除角色覆盖", "master", []string{"user"}, ""},
-	{"POST", "/jiying/api/masters", "添加 owner 用户", "master", []string{"user"}, ""},
-	{"POST", "/jiying/api/masters/delete", "移除 owner 用户", "master", []string{"user"}, ""},
+	{"POST", "/jiying/api/dingtalk/config", "保存钉钉连接器配置并启停（仅浏览器会话）", "master", []string{"enabled", "bin", "auto_push", "push_app_id", "push_conversation_id"}, "认证由本机 dws 持有"},
+	{"POST", "/jiying/api/dingtalk/start", "启动钉钉事件订阅（仅浏览器会话）", "master", nil, ""},
+	{"POST", "/jiying/api/dingtalk/stop", "停止钉钉事件订阅（仅浏览器会话）", "master", nil, ""},
+	{"POST", "/jiying/api/dingtalk/probe", "检查 dws 登录状态（仅浏览器会话）", "master", nil, ""},
+	{"POST", "/jiying/api/dingtalk/tool", "调用钉钉工具（排障用）", "master", []string{"name", "args"}, "args 为 JSON 对象；审计只记 args 长度"},
+	{"POST", "/jiying/api/roles", "设置用户角色（仅浏览器会话）", "master", []string{"user", "role"}, "role: readonly/ops/master"},
+	{"POST", "/jiying/api/roles/delete", "移除角色覆盖（仅浏览器会话）", "master", []string{"user"}, ""},
+	{"POST", "/jiying/api/masters", "添加 owner 用户（仅浏览器会话）", "master", []string{"user"}, ""},
+	{"POST", "/jiying/api/masters/delete", "移除 owner 用户（仅浏览器会话）", "master", []string{"user"}, ""},
 	{"GET", "/jiying/api/audit", "审计日志", "readonly", []string{"limit"}, ""},
 	{"GET", "/jiying/api/market", "插件市场列表", "readonly", nil, ""},
 	{"GET", "/jiying/api/market/publishers", "受信任插件发布者公钥列表", "master", nil, "公钥用于安装时校验发布者签名"},
@@ -105,15 +105,15 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/market/publish", "发布插件到市场", "ops", []string{"name", "version", "author", "description", "identity", "scope", "kind", "target", "content", "publisher", "signature", "force"}, "未指定 publisher 时用本机密钥自动签名；外部发布者需先登记公钥并提供签名"},
 	{"POST", "/jiying/api/market/delete", "从市场移除插件", "ops", []string{"name"}, ""},
 	{"GET", "/jiying/api/skills", "技能列表", "readonly", nil, ""},
-	{"POST", "/jiying/api/skill/run", "运行技能", "ops", []string{"name", "args"}, ""},
+	{"POST", "/jiying/api/skill/run", "运行技能", "ops", []string{"name", "args"}, "审计只记 args 长度"},
 	{"POST", "/jiying/api/skill/install", "安装技能", "ops", []string{"name", "code"}, ""},
 	{"POST", "/jiying/api/skill/delete", "删除技能", "ops", []string{"name"}, ""},
 	{"GET", "/jiying/api/agent/tools", "AI 工具能力列表", "ops", nil, ""},
 	{"GET", "/jiying/api/agent/config", "读取 Agent 模型配置（含 app_systems，密钥仅返回是否已设置）", "master", nil, ""},
-	{"POST", "/jiying/api/agent/config", "保存 Agent 模型配置", "master", []string{"enabled", "base_url", "model", "fallback_models", "system", "temperature", "api_key", "max_turns", "max_history", "max_tools", "max_context_kb"}, "api_key 传 **** 表示不修改；max_context_kb 限制 32-1024，max_tools 限制 1-32"},
-	{"POST", "/jiying/api/agent/app-system", "设置或清除单个应用的系统提示", "master", []string{"app_id", "system"}, "app_id 必填；system 最多 20000 字符，留空删除覆盖并继承全局提示"},
-	{"POST", "/jiying/api/agent/app-override", "设置应用级模型/轮次/温度", "master", []string{"app_id", "model", "max_turns", "temperature"}, "空值恢复继承全局配置"},
-	{"POST", "/jiying/api/agent/run", "调用内置 AI 代理", "ops", []string{"prompt", "conversation_id", "reset"}, "需要先在控制台配置模型；按会话归属应用选择系统提示与工具范围；reset=true 清空上下文"},
+	{"POST", "/jiying/api/agent/config", "保存 Agent 模型配置（仅浏览器会话）", "master", []string{"enabled", "base_url", "model", "fallback_models", "system", "temperature", "api_key", "max_turns", "max_history", "max_tools", "max_context_kb"}, "api_key 传 **** 表示不修改；max_context_kb 限制 32-1024，max_tools 限制 1-32"},
+	{"POST", "/jiying/api/agent/app-system", "设置或清除单个应用的系统提示（仅浏览器会话）", "master", []string{"app_id", "system"}, "app_id 必填；system 最多 20000 字符，留空删除覆盖并继承全局提示"},
+	{"POST", "/jiying/api/agent/app-override", "设置应用级模型/轮次/温度（仅浏览器会话）", "master", []string{"app_id", "model", "max_turns", "temperature"}, "空值恢复继承全局配置"},
+	{"POST", "/jiying/api/agent/run", "调用内置 AI 代理", "ops", []string{"prompt", "conversation_id", "reset"}, "需要先在控制台配置模型；按会话归属应用选择系统提示与工具范围；reset=true 清空上下文；审计只记 prompt 长度"},
 	{"GET", "/jiying/api/icon", "生成并缓存图标（需 msg 关键词）", "readonly", []string{"msg", "n"}, "n 非空时返回 PNG"},
 	{"GET", "/jiying/api/keys", "列出 API Key（仅浏览器会话）", "master", nil, "密钥不能管理自身"},
 	{"POST", "/jiying/api/keys", "创建 API Key（仅浏览器会话）", "master", []string{"label", "scope", "expires_days"}, "创建后明文只返回一次"},
@@ -302,9 +302,38 @@ func aiManifest(c *gin.Context) {
 }
 
 var aiSessionOnly = map[string]bool{
-	"/jiying/api/keys":        true,
-	"/jiying/api/keys/rotate": true,
-	"/jiying/api/keys/delete": true,
+	"GET /jiying/api/keys":                          true,
+	"POST /jiying/api/keys":                         true,
+	"POST /jiying/api/keys/rotate":                  true,
+	"POST /jiying/api/keys/delete":                  true,
+	"POST /jiying/api/masters":                      true,
+	"POST /jiying/api/masters/delete":               true,
+	"POST /jiying/api/roles":                        true,
+	"POST /jiying/api/roles/delete":                 true,
+	"POST /jiying/api/app-roles":                    true,
+	"POST /jiying/api/app-roles/delete":             true,
+	"POST /jiying/api/connect/app":                  true,
+	"POST /jiying/api/connect/test-app":             true,
+	"POST /jiying/api/connect/account":              true,
+	"POST /jiying/api/connect/test-account":         true,
+	"POST /jiying/api/connect/account/logout":       true,
+	"POST /jiying/api/connect/account/health/check": true,
+	"POST /jiying/api/connect/request-code":         true,
+	"POST /jiying/api/connect/login-code":           true,
+	"POST /jiying/api/connections/app":              true,
+	"POST /jiying/api/connections/app/delete":       true,
+	"POST /jiying/api/connections/app/default":      true,
+	"POST /jiying/api/connections/account/select":   true,
+	"POST /jiying/api/connections/account/delete":   true,
+	"POST /jiying/api/agent/config":                 true,
+	"POST /jiying/api/agent/app-system":             true,
+	"POST /jiying/api/agent/app-override":           true,
+	"POST /jiying/api/account-ai/config":            true,
+	"POST /jiying/api/account-ai/preview":           true,
+	"POST /jiying/api/dingtalk/config":              true,
+	"POST /jiying/api/dingtalk/start":               true,
+	"POST /jiying/api/dingtalk/stop":                true,
+	"POST /jiying/api/dingtalk/probe":               true,
 }
 
 // fieldExample 为常见参数给出可直接替换的示例值，避免文档里只有类型没有形状。
@@ -394,7 +423,7 @@ func buildOpenAPI(base, scope string, public bool) gin.H {
 	for _, ep := range visibleEndpoints(aiEndpoints, scope, public) {
 		path := ep.Path
 		security := []gin.H{{"bearerAuth": []string{}}}
-		if aiSessionOnly[path] {
+		if aiSessionOnly[ep.Method+" "+path] {
 			security = []gin.H{{"cookieAuth": []string{}}}
 		}
 		op := gin.H{
@@ -414,7 +443,7 @@ func buildOpenAPI(base, scope string, public bool) gin.H {
 		} else {
 			op["description"] = "所需角色：" + ep.Scope
 		}
-		if aiSessionOnly[path] {
+		if aiSessionOnly[ep.Method+" "+path] {
 			op["description"] = op["description"].(string) + "。仅限浏览器会话，不支持 API Key。"
 		}
 		if ep.Method == "GET" {
@@ -485,7 +514,7 @@ func buildAIGuide(base, scope string, public bool) string {
 在控制台「AI 接入」页创建 API Key，然后每个请求带上：
   Authorization: Bearer jy_xxxxxxxx
 密钥权限分为 readonly / ops / master，分别对应只读、日常操作与角色管理。
-密钥只在创建时显示一次；管理密钥本身仍要求浏览器登录。
+密钥只在创建时显示一次。密钥、权限表、连接凭据、Agent / 账号 AI / 钉钉写配置仅浏览器会话可改；API Key 不能自我复制或改控制面。
 `)
 	if public {
 		b.WriteString("当前为只读公开文档，只包含只读 GET 端点。写操作、管理能力与完整清单需要 API Key。\n\n")
@@ -546,8 +575,9 @@ func buildAIGuide(base, scope string, public bool) string {
 `)
 	}
 	if master {
-		b.WriteString(`- Agent 配置：GET/POST /jiying/api/agent/config
+		b.WriteString(`- Agent 配置读取：GET /jiying/api/agent/config；写入仅浏览器会话
 - API Key 管理（仅浏览器会话）：/jiying/api/keys、/keys/rotate、/keys/delete
+- 权限 / 连接凭据 / 账号 AI 配置 / 钉钉启停仅浏览器会话；GET /roles 的成员列表仅控制台 master
 `)
 	}
 	b.WriteString(`
@@ -585,10 +615,10 @@ chat_id 可选，用于把结果发回指定会话。
 	b.WriteString(`
 八、安全边界
 - 不要尝试读取或转储密钥、密码、Cookie
-- 不要绕过权限；403 表示当前 scope 不足
+- 不要绕过权限；403 表示当前 scope 不足，或该写操作仅限浏览器会话
 `)
 	if !public {
-		b.WriteString("- 不要在未确认时批量发送、删除或停用\n- 日志与审计只读，修改类操作都会记录操作者\n")
+		b.WriteString("- 不要在未确认时批量发送、删除或停用\n- 日志与审计只读，修改类操作都会记录操作者\n- agent.run / feature.run / script.run / skill.run / dingtalk.tool 的审计只记参数长度，不保存 prompt 或 args 正文\n")
 	}
 	return b.String()
 }

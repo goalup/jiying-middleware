@@ -191,11 +191,11 @@ func registerSkillsAPI() {
 		args := c.PostForm("args")
 		out, err := RunSkill(name, args)
 		if err != nil {
-			RecordAudit(consoleUser(c), "skill.run", name, args, "失败: "+err.Error())
+			RecordAudit(consoleUser(c), "skill.run", name, auditArgsSummary(args), "失败: "+err.Error())
 			jiyingErr(c, err.Error())
 			return
 		}
-		RecordAudit(consoleUser(c), "skill.run", name, args, "成功")
+		RecordAudit(consoleUser(c), "skill.run", name, auditArgsSummary(args), "成功")
 		jiyingJSON(c, out)
 	})
 }

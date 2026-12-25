@@ -964,7 +964,7 @@ func runAgentTool(ctx context.Context, feature, rawArgs, userID, convID string) 
 	appID := appIDForConversation(convID)
 	if strings.HasPrefix(feature, "dingtalk:") {
 		if !dingTalkToolAllowed(userID, appID) {
-			RecordAuditApp(appID, userID, "dingtalk.tool", strings.TrimPrefix(feature, "dingtalk:"), rawArgs, "拒绝: 无权限或应用未绑定")
+			RecordAuditApp(appID, userID, "dingtalk.tool", strings.TrimPrefix(feature, "dingtalk:"), auditArgsSummary(rawArgs), "拒绝: 无权限或应用未绑定")
 			return "FAILED: 无权限使用钉钉工具"
 		}
 		out := runDingTalkTool(strings.TrimPrefix(feature, "dingtalk:"), rawArgs)
@@ -972,7 +972,7 @@ func runAgentTool(ctx context.Context, feature, rawArgs, userID, convID string) 
 		if strings.HasPrefix(out, "FAILED:") {
 			result = "失败: " + strings.TrimPrefix(out, "FAILED: ")
 		}
-		RecordAuditApp(appID, userID, "dingtalk.tool", strings.TrimPrefix(feature, "dingtalk:"), rawArgs, result)
+		RecordAuditApp(appID, userID, "dingtalk.tool", strings.TrimPrefix(feature, "dingtalk:"), auditArgsSummary(rawArgs), result)
 		return out
 	}
 	params := []string{}
@@ -1083,7 +1083,7 @@ func registerAgentAPI() {
 			"has_key":           cfg.APIKey != "",
 		})
 	})
-	g.POST("/agent/config", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/agent/config", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		cfg := LoadAgentConfig()
 		cfg.Enabled = c.PostForm("enabled") == "true" || c.PostForm("enabled") == "1"
 		// 掩码值（如 http://********）表示前端未修改，不能当作真实地址落库。
@@ -1148,7 +1148,7 @@ func registerAgentAPI() {
 		RecordAudit(consoleUser(c), "agent.config", cfg.Model, fmt.Sprintf("enabled=%v", cfg.Enabled), "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/agent/app-system", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/agent/app-system", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		appID := strings.TrimSpace(c.PostForm("app_id"))
 		prompt := c.PostForm("system")
 		if err := SetAppSystem(appID, prompt); err != nil {
@@ -1158,7 +1158,7 @@ func registerAgentAPI() {
 		RecordAudit(consoleUser(c), "agent.app_system", appID, fmt.Sprintf("%d 字符", len([]rune(strings.TrimSpace(prompt)))), "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/agent/app-override", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/agent/app-override", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		appID := strings.TrimSpace(c.PostForm("app_id"))
 		var ov AppAgentOverride
 		ov.Model = c.PostForm("model")
@@ -1192,11 +1192,11 @@ func registerAgentAPI() {
 		defer cancel()
 		out, err := RunAgent(ctx, convID, consoleUser(c), prompt, 0)
 		if err != nil {
-			RecordAudit(consoleUser(c), "agent.run", convID, prompt, "失败: "+err.Error())
+			RecordAudit(consoleUser(c), "agent.run", convID, auditArgsSummary(prompt), "失败: "+err.Error())
 			jiyingErr(c, err.Error())
 			return
 		}
-		RecordAudit(consoleUser(c), "agent.run", convID, prompt, "成功")
+		RecordAudit(consoleUser(c), "agent.run", convID, auditArgsSummary(prompt), "成功")
 		jiyingJSON(c, out)
 	})
 }

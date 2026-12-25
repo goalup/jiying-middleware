@@ -48,6 +48,16 @@
 4. **指标令牌仅支持单一静态值**：无多令牌或轮转机制，需配合部署侧及时更换。
 5. **`safeOutboundHTTPClient` 的私网放行开关全局生效**：开启 `JIYING_ALLOW_PRIVATE_HOSTS=1` 后同一进程的所有出站都将允许私网，建议按功能拆分更细的放行策略。
 
+## 7. Wave 9 控制台边界（2026-12-25）
+
+| 编号 | 级别 | 发现 | 修复 | 验证 |
+| --- | --- | --- | --- | --- |
+| W9-1 | 高 | master/ops API Key 可写权限表、连接凭据、Agent/账号 AI/钉钉配置 | 高危写接口追加 `requireConsoleSession`；OpenAPI 按 method+path 标 `cookieAuth` | `TestAPIKeyCannotWriteConsoleBoundary`、`TestConsoleSessionCanWriteBoundary`、`TestOpenAPIMarksConsoleWritesCookieAuth` |
+| W9-2 | 中 | `GET /roles` 向 master API Key 返回全部成员与主人 | 仅非 API Key 的 master 控制台会话返回 `roles`/`app_roles`/`masters` | `TestGetRolesSensitiveFieldsNeedConsoleMaster` |
+| W9-3 | 中 | `agent.run` 等审计写入 prompt/args 正文 | `auditArgsSummary` 只记 trim 后 UTF-8 字符数；HTTP 与 Agent 内部 `dingtalk.tool` 共用 | `TestRunAuditsOmitPromptAndArgs`、`TestAuditArgsSummaryOmitsBody` |
+
+自动化能力保持 API Key 可用：`GET /agent/config`、`POST /agent/run`、`GET /agent/tools`、`GET /account-ai/config`、`POST /account-ai/poll`、`POST /dingtalk/tool`，以及发消息、任务、定时、feature/script/skill run。
+
 ## 5. 部署侧建议
 
 - 二进制部署保持默认 `http.bind: 127.0.0.1`，由本机反向代理对外；容器镜像已设置 `JIYING_BIND=0.0.0.0`，通过 `docker run -p 127.0.0.1:8080:8080` 控制暴露范围。

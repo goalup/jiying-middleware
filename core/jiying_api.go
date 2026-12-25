@@ -635,11 +635,11 @@ func jiyingAPIFeatureRun(c *gin.Context) {
 	defer cancel()
 	out, err := executeFeature(ctx, name, args, "system", "")
 	if err != nil {
-		RecordAudit(consoleUser(c), "feature.run", name, args, "失败: "+err.Error())
+		RecordAudit(consoleUser(c), "feature.run", name, auditArgsSummary(args), "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), "feature.run", name, args, "成功")
+	RecordAudit(consoleUser(c), "feature.run", name, auditArgsSummary(args), "成功")
 	jiyingJSON(c, out)
 }
 
@@ -785,11 +785,11 @@ func jiyingAPIScriptRun(c *gin.Context) {
 	args := c.PostForm("args")
 	out, err := runScriptFile(name, args)
 	if err != nil {
-		RecordAudit(consoleUser(c), "script.run", name, args, "失败: "+err.Error())
+		RecordAudit(consoleUser(c), "script.run", name, auditArgsSummary(args), "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), "script.run", name, args, "成功")
+	RecordAudit(consoleUser(c), "script.run", name, auditArgsSummary(args), "成功")
 	jiyingJSON(c, out)
 }
 

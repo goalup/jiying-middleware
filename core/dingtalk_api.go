@@ -15,10 +15,10 @@ func registerDingTalkAPI() {
 	g := Server.Group("/jiying/api", requireLogin)
 	g.GET("/dingtalk/status", requireRole(RoleOps), dingTalkAPIStatus)
 	g.GET("/dingtalk/events", requireRole(RoleOps), dingTalkAPIEvents)
-	g.POST("/dingtalk/config", requireRole(RoleMaster), dingTalkAPIConfig)
-	g.POST("/dingtalk/start", requireRole(RoleMaster), dingTalkAPIStart)
-	g.POST("/dingtalk/stop", requireRole(RoleMaster), dingTalkAPIStop)
-	g.POST("/dingtalk/probe", requireRole(RoleMaster), dingTalkAPIProbe)
+	g.POST("/dingtalk/config", requireRole(RoleMaster), requireConsoleSession, dingTalkAPIConfig)
+	g.POST("/dingtalk/start", requireRole(RoleMaster), requireConsoleSession, dingTalkAPIStart)
+	g.POST("/dingtalk/stop", requireRole(RoleMaster), requireConsoleSession, dingTalkAPIStop)
+	g.POST("/dingtalk/probe", requireRole(RoleMaster), requireConsoleSession, dingTalkAPIProbe)
 	g.POST("/dingtalk/tool", requireRole(RoleMaster), dingTalkAPITool)
 }
 
@@ -137,10 +137,10 @@ func dingTalkAPITool(c *gin.Context) {
 	}
 	out := runDingTalkTool(name, args)
 	if strings.HasPrefix(out, "FAILED:") {
-		RecordAudit(consoleUser(c), "dingtalk.tool", name, args, "失败: "+strings.TrimPrefix(out, "FAILED: "))
+		RecordAudit(consoleUser(c), "dingtalk.tool", name, auditArgsSummary(args), "失败: "+strings.TrimPrefix(out, "FAILED: "))
 		jiyingErr(c, strings.TrimSpace(strings.TrimPrefix(out, "FAILED:")))
 		return
 	}
-	RecordAudit(consoleUser(c), "dingtalk.tool", name, args, "成功")
+	RecordAudit(consoleUser(c), "dingtalk.tool", name, auditArgsSummary(args), "成功")
 	jiyingJSON(c, gin.H{"result": out})
 }

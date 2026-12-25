@@ -110,6 +110,11 @@ func auditURL(raw string) string {
 	return u.String()
 }
 
+// auditArgsSummary 只记录参数长度，不写入 prompt/args 正文。
+func auditArgsSummary(raw string) string {
+	return fmt.Sprintf("%d 字符", len([]rune(strings.TrimSpace(raw))))
+}
+
 // RecordAudit 落审计日志；失败只记警告，不影响主流程。
 func RecordAudit(actor, action, target, detail, result string) {
 	RecordAuditApp("", actor, action, target, detail, result)

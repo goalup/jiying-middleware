@@ -285,15 +285,16 @@ func registerRolesAPI() {
 			"me":    UserRole(consoleUser(c)),
 			"me_id": consoleUser(c),
 		}
-		// 主人列表属于权限面，只对 master 返回；其他角色仍可读取自身角色用于顶栏展示。
-		if requestHasRole(c, RoleMaster) {
+		// 成员与主人列表属于权限面：仅浏览器控制台 master 会话可见。
+		// API Key 即使 scope=master 也只返回 me/me_id，供调用方识别自身角色。
+		if _, isAPIKey := c.Get(ctxAPIKeyID); !isAPIKey && requestHasRole(c, RoleMaster) {
 			data["roles"] = ListUserRoles()
 			data["app_roles"] = ListAppRoles()
 			data["masters"] = ListMasters()
 		}
 		jiyingJSON(c, data)
 	})
-	g.POST("/masters", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/masters", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		user := strings.TrimSpace(c.PostForm("user"))
 		if err := AddMaster(user); err != nil {
 			jiyingErr(c, err.Error())
@@ -302,7 +303,7 @@ func registerRolesAPI() {
 		RecordAudit(consoleUser(c), "master.add", user, "", "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/masters/delete", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/masters/delete", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		user := strings.TrimSpace(c.PostForm("user"))
 		if err := RemoveMaster(user); err != nil {
 			jiyingErr(c, err.Error())
@@ -311,7 +312,7 @@ func registerRolesAPI() {
 		RecordAudit(consoleUser(c), "master.delete", user, "", "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/roles", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/roles", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		user := strings.TrimSpace(c.PostForm("user"))
 		role := strings.TrimSpace(c.PostForm("role"))
 		if err := SetUserRole(user, role); err != nil {
@@ -322,7 +323,7 @@ func registerRolesAPI() {
 		RecordAudit(consoleUser(c), "role.set", user, role, "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/app-roles", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/app-roles", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		appID := strings.TrimSpace(c.PostForm("app_id"))
 		user := strings.TrimSpace(c.PostForm("user"))
 		role := strings.TrimSpace(c.PostForm("role"))
@@ -334,7 +335,7 @@ func registerRolesAPI() {
 		RecordAudit(consoleUser(c), "app_role.set", appID+"/"+user, role, "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/app-roles/delete", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/app-roles/delete", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		appID := strings.TrimSpace(c.PostForm("app_id"))
 		user := strings.TrimSpace(c.PostForm("user"))
 		if err := DeleteAppUserRole(appID, user); err != nil {
@@ -345,7 +346,7 @@ func registerRolesAPI() {
 		RecordAudit(consoleUser(c), "app_role.delete", appID+"/"+user, "", "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/roles/delete", requireRole(RoleMaster), func(c *gin.Context) {
+	g.POST("/roles/delete", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		user := strings.TrimSpace(c.PostForm("user"))
 		if err := DeleteUserRole(user); err != nil {
 			RecordAudit(consoleUser(c), "role.delete", user, "", "失败: "+err.Error())

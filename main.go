@@ -110,6 +110,7 @@ func main() {
 		core.StopAccountAIPoller()
 		core.FlushMsgStats()
 		core.FlushAudit()
+		core.FlushBucketWrites()
 		os.Exit(0)
 	}()
 

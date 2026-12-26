@@ -28,6 +28,11 @@ func MakeBucket(name string, count int32) (Bucket, error) {
 	return a_boltdb.NewBucket(name, count)
 }
 
+// FlushBucketWrites 把进程内桶缓存的 dirty 立即落盘。
+func FlushBucketWrites() {
+	a_boltdb.Flush()
+}
+
 func MigrateBucket(from, to string) int {
 	src, err := a_boltdb.NewBucket(from, 6)
 	if err != nil || src == nil {

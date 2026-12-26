@@ -315,6 +315,9 @@ func doRestart(c *gin.Context) {
 	core.GetMyLog().Info("收到重启指令")
 	c.JSON(http.StatusOK, gin.H{"code": 200, "message": "重启中..."})
 	time.AfterFunc(200*time.Millisecond, func() {
+		core.FlushMsgStats()
+		core.FlushAudit()
+		core.FlushBucketWrites()
 		os.Exit(0)
 	})
 }

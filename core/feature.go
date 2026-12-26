@@ -802,11 +802,22 @@ func IsMaster(userID string) bool {
 		return false
 	}
 	raw := BucketApp.GetString("masters")
-	if raw == "" {
-		return false
+	bucket := bucketName()
+	ids, ok := mastersCache.lookup(bucket, raw)
+	if !ok {
+		ids = nil
+		if raw != "" {
+			for _, id := range strings.Split(raw, ",") {
+				id = strings.TrimSpace(id)
+				if id != "" {
+					ids = append(ids, id)
+				}
+			}
+		}
+		mastersCache.store(bucket, raw, ids)
 	}
-	for _, id := range strings.Split(raw, ",") {
-		if strings.TrimSpace(id) == userID {
+	for _, id := range ids {
+		if id == userID {
 			return true
 		}
 	}

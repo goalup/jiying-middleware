@@ -35,13 +35,19 @@ func loadAppRoles() map[string]map[string]string {
 		return out
 	}
 	raw := BucketApp.GetString(appRolesKey)
-	if raw == "" {
-		return out
+	bucket := bucketName()
+	if cached, ok := appRolesCache.lookup(bucket, raw); ok {
+		return cloneAppRolesMap(cached)
 	}
-	_ = json.Unmarshal([]byte(raw), &out)
-	if out == nil {
-		out = map[string]map[string]string{}
+	if raw != "" {
+		var parsed map[string]map[string]string
+		if json.Unmarshal([]byte(raw), &parsed) == nil {
+			cloned := cloneAppRolesMap(parsed)
+			appRolesCache.store(bucket, raw, cloned)
+			return cloneAppRolesMap(cloned)
+		}
 	}
+	appRolesCache.store(bucket, raw, map[string]map[string]string{})
 	return out
 }
 
@@ -55,16 +61,23 @@ func saveAppRoles(all map[string]map[string]string) {
 
 // loadRoles 读取显式角色表；不在表中的用户默认只读。
 func loadRoles() map[string]string {
-	out := map[string]string{}
 	if BucketApp == nil {
-		return out
+		return map[string]string{}
 	}
 	raw := BucketApp.GetString(rolesKey)
-	if raw == "" {
-		return out
+	bucket := bucketName()
+	if cached, ok := rolesCache.lookup(bucket, raw); ok {
+		return cloneStringMap(cached)
 	}
-	_ = json.Unmarshal([]byte(raw), &out)
-	return out
+	out := map[string]string{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &out)
+		if out == nil {
+			out = map[string]string{}
+		}
+	}
+	rolesCache.store(bucket, raw, cloneStringMap(out))
+	return cloneStringMap(out)
 }
 
 func saveRoles(roles map[string]string) {

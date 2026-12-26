@@ -114,65 +114,84 @@ func LoadAgentConfig() AgentConfig {
 		cfg.Model = m
 	}
 	cfg.Fallback = parseModelList(os.Getenv("USER_LLM_FALLBACK_MODELS"))
-	if BucketApp != nil {
-		if raw := BucketApp.GetString(agentConfigKey); raw != "" {
-			var stored AgentConfig
-			if json.Unmarshal([]byte(raw), &stored) == nil {
-				if stored.BaseURL != "" {
-					cfg.BaseURL = stored.BaseURL
-				}
-				if stored.Model != "" {
-					cfg.Model = stored.Model
-				}
-				if stored.System != "" {
-					cfg.System = stored.System
-				}
-				if len(stored.AppSystems) > 0 {
-					cfg.AppSystems = make(map[string]string, len(stored.AppSystems))
-					for id, prompt := range stored.AppSystems {
-						if id = strings.TrimSpace(id); id != "" {
-							cfg.AppSystems[id] = prompt
-						}
-					}
-				}
-				cfg.Temperature = normalizeTemperature(stored.Temperature)
-				if len(stored.AppOverrides) > 0 {
-					cfg.AppOverrides = make(map[string]AppAgentOverride, len(stored.AppOverrides))
-					for id, ov := range stored.AppOverrides {
-						if id = strings.TrimSpace(id); id != "" {
-							ov.Model = strings.TrimSpace(ov.Model)
-							ov.MaxTurns = clampInt(ov.MaxTurns, 0, agentMaxTurns)
-							ov.Temperature = normalizeTemperature(ov.Temperature)
-							cfg.AppOverrides[id] = ov
-						}
-					}
-				}
-				// 已保存的配置是权威来源，允许管理员清空后备模型列表。
-				cfg.Fallback = stored.Fallback
-				if stored.MaxTurns > 0 {
-					cfg.MaxTurns = stored.MaxTurns
-				}
-				if stored.MaxHistory > 0 {
-					cfg.MaxHistory = stored.MaxHistory
-				}
-				if stored.MaxContextBytes > 0 {
-					cfg.MaxContextBytes = stored.MaxContextBytes
-				}
-				if stored.MaxTools > 0 {
-					cfg.MaxTools = stored.MaxTools
-				}
-				if stored.TimeoutSeconds > 0 {
-					cfg.TimeoutSeconds = stored.TimeoutSeconds
-				}
-				cfg.Enabled = stored.Enabled
-				if key := openSecret(stored.APIKey); key != "" {
-					cfg.APIKey = key
-				}
-			}
-		}
+	if stored, ok := cachedStoredAgentConfig(); ok {
+		overlayStoredAgentConfig(&cfg, stored)
 	}
 	normalizeAgentLimits(&cfg)
 	return cfg
+}
+
+func cachedStoredAgentConfig() (AgentConfig, bool) {
+	if BucketApp == nil {
+		return AgentConfig{}, false
+	}
+	raw := BucketApp.GetString(agentConfigKey)
+	if raw == "" {
+		return AgentConfig{}, false
+	}
+	bucket := bucketName()
+	if stored, ok := agentStoredCache.lookup(bucket, raw); ok {
+		return cloneAgentConfig(stored), true
+	}
+	var stored AgentConfig
+	if json.Unmarshal([]byte(raw), &stored) != nil {
+		return AgentConfig{}, false
+	}
+	stored.APIKey = openSecret(stored.APIKey)
+	agentStoredCache.store(bucket, raw, cloneAgentConfig(stored))
+	return cloneAgentConfig(stored), true
+}
+
+func overlayStoredAgentConfig(cfg *AgentConfig, stored AgentConfig) {
+	if stored.BaseURL != "" {
+		cfg.BaseURL = stored.BaseURL
+	}
+	if stored.Model != "" {
+		cfg.Model = stored.Model
+	}
+	if stored.System != "" {
+		cfg.System = stored.System
+	}
+	if len(stored.AppSystems) > 0 {
+		cfg.AppSystems = make(map[string]string, len(stored.AppSystems))
+		for id, prompt := range stored.AppSystems {
+			if id = strings.TrimSpace(id); id != "" {
+				cfg.AppSystems[id] = prompt
+			}
+		}
+	}
+	cfg.Temperature = normalizeTemperature(stored.Temperature)
+	if len(stored.AppOverrides) > 0 {
+		cfg.AppOverrides = make(map[string]AppAgentOverride, len(stored.AppOverrides))
+		for id, ov := range stored.AppOverrides {
+			if id = strings.TrimSpace(id); id != "" {
+				ov.Model = strings.TrimSpace(ov.Model)
+				ov.MaxTurns = clampInt(ov.MaxTurns, 0, agentMaxTurns)
+				ov.Temperature = normalizeTemperature(ov.Temperature)
+				cfg.AppOverrides[id] = ov
+			}
+		}
+	}
+	cfg.Fallback = stored.Fallback
+	if stored.MaxTurns > 0 {
+		cfg.MaxTurns = stored.MaxTurns
+	}
+	if stored.MaxHistory > 0 {
+		cfg.MaxHistory = stored.MaxHistory
+	}
+	if stored.MaxContextBytes > 0 {
+		cfg.MaxContextBytes = stored.MaxContextBytes
+	}
+	if stored.MaxTools > 0 {
+		cfg.MaxTools = stored.MaxTools
+	}
+	if stored.TimeoutSeconds > 0 {
+		cfg.TimeoutSeconds = stored.TimeoutSeconds
+	}
+	cfg.Enabled = stored.Enabled
+	if stored.APIKey != "" {
+		cfg.APIKey = stored.APIKey
+	}
 }
 
 func SaveAgentConfig(cfg AgentConfig) {

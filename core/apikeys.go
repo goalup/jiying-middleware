@@ -66,16 +66,35 @@ const (
 )
 
 func loadAPIKeys() map[string]savedAPIKey {
-	out := map[string]savedAPIKey{}
+	items, _ := cachedAPIKeys()
+	return cloneSavedAPIKeys(items)
+}
+
+func cachedAPIKeys() (map[string]savedAPIKey, map[string]string) {
+	items := map[string]savedAPIKey{}
+	byHash := map[string]string{}
 	if BucketApp == nil {
-		return out
+		return items, byHash
 	}
 	raw := BucketApp.GetString(apiKeysKey)
-	if raw == "" {
-		return out
+	bucket := bucketName()
+	if parsed, ok := apiKeysParsedCache.lookup(bucket, raw); ok {
+		return parsed.items, parsed.byHash
 	}
-	_ = json.Unmarshal([]byte(raw), &out)
-	return out
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &items)
+		if items == nil {
+			items = map[string]savedAPIKey{}
+		}
+	}
+	for id, item := range items {
+		if item.Hash != "" {
+			byHash[item.Hash] = id
+		}
+	}
+	parsed := apiKeyParsed{items: cloneSavedAPIKeys(items), byHash: cloneStringMap(byHash)}
+	apiKeysParsedCache.store(bucket, raw, parsed)
+	return parsed.items, parsed.byHash
 }
 
 func saveAPIKeys(items map[string]savedAPIKey) {
@@ -266,35 +285,40 @@ func verifyAPIKey(token string) *savedAPIKey {
 	hash := hashAPIKey(token)
 	apiKeysMu.Lock()
 	defer apiKeysMu.Unlock()
-	for id, item := range loadAPIKeys() {
-		if subtle.ConstantTimeCompare([]byte(item.Hash), []byte(hash)) != 1 {
-			continue
-		}
-		if item.ExpiresAt != "" {
-			if exp, err := time.Parse(time.RFC3339, item.ExpiresAt); err == nil && time.Now().After(exp) {
-				return nil
-			}
-		}
-		// 使用时间最多每分钟落盘一次，避免高频读取放大写入。
-		apiKeyUsage.Lock()
-		last := apiKeyUsage.lastSave[id]
-		touch := time.Since(last) >= time.Minute
-		if touch {
-			apiKeyUsage.lastSave[id] = time.Now()
-		}
-		apiKeyUsage.Unlock()
-		if touch {
-			items := loadAPIKeys()
-			if cur, ok := items[id]; ok {
-				cur.LastUsedAt = time.Now().Format(time.RFC3339)
-				items[id] = cur
-				saveAPIKeys(items)
-			}
-		}
-		item.LastUsedAt = time.Now().Format(time.RFC3339)
-		return &item
+	items, byHash := cachedAPIKeys()
+	id, ok := byHash[hash]
+	if !ok {
+		return nil
 	}
-	return nil
+	item, ok := items[id]
+	if !ok {
+		return nil
+	}
+	if subtle.ConstantTimeCompare([]byte(item.Hash), []byte(hash)) != 1 {
+		return nil
+	}
+	if item.ExpiresAt != "" {
+		if exp, err := time.Parse(time.RFC3339, item.ExpiresAt); err == nil && time.Now().After(exp) {
+			return nil
+		}
+	}
+	apiKeyUsage.Lock()
+	last := apiKeyUsage.lastSave[id]
+	touch := time.Since(last) >= time.Minute
+	if touch {
+		apiKeyUsage.lastSave[id] = time.Now()
+	}
+	apiKeyUsage.Unlock()
+	if touch {
+		copied := cloneSavedAPIKeys(items)
+		if cur, ok := copied[id]; ok {
+			cur.LastUsedAt = time.Now().Format(time.RFC3339)
+			copied[id] = cur
+			saveAPIKeys(copied)
+		}
+	}
+	item.LastUsedAt = time.Now().Format(time.RFC3339)
+	return &item
 }
 
 // allowAPIKeyRequest 对单把钥匙做固定窗口限流。

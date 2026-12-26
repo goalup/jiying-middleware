@@ -15,6 +15,9 @@ func reboot(reason string) {
 	GetMyLog().Warn("重启原因: %s", reason)
 	log := GetMyLog()
 	log.Sync()
+	FlushMsgStats()
+	FlushAudit()
+	FlushBucketWrites()
 	// 优先用 exec 替换当前进程，避免旧进程继续存活导致双实例与端口冲突。
 	if exe := utils.GetExecPath(); exe != "" {
 		argv := append([]string{exe}, os.Args[1:]...)

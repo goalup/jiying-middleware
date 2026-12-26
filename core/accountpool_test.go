@@ -57,6 +57,28 @@ func TestAccountPoolFallsBackToLegacyAccount(t *testing.T) {
 	}
 }
 
+func TestAccountPoolInvalidJSONDoesNotFallbackToLegacy(t *testing.T) {
+	setupAccountPoolBucket(t, "accountpool-invalid-json")
+	BucketApp.Set(accountPoolKey, `{not-json`)
+	BucketApp.Set("relay_conn", `{"account":{"base_url":"https://chat.example","email":"legacy@example.com","secret":"legacy-secret"}}`)
+	list := loadAccountConns()
+	if len(list) != 0 {
+		t.Fatalf("non-empty invalid pool JSON must not fall back to legacy: %+v", list)
+	}
+}
+
+func TestAccountPoolEmptyRawFallsBackAndTrimsLegacy(t *testing.T) {
+	setupAccountPoolBucket(t, "accountpool-legacy-trim")
+	BucketApp.Set("relay_conn", `{"account":{"base_url":" https://chat.example/ ","email":"  legacy@example.com  ","secret":"legacy-secret"}}`)
+	list := loadAccountConns()
+	if len(list) != 1 {
+		t.Fatalf("empty pool key should fall back: %+v", list)
+	}
+	if list[0].BaseURL != "https://chat.example" || list[0].Email != "legacy@example.com" || list[0].Secret != "legacy-secret" {
+		t.Fatalf("legacy fallback should trim fields: %+v", list[0])
+	}
+}
+
 func TestAccountPoolMigrationPreservesLegacyAccount(t *testing.T) {
 	setupAccountPoolBucket(t, "accountpool-legacy-migrate")
 	BucketApp.Set("relay_conn", `{"account":{"base_url":"https://legacy.example","email":"legacy@example.com","secret":"legacy-secret"}}`)

@@ -509,3 +509,11 @@
 
 - HTTP handler panic 由 `panicRecoveryWithLogger` 捕获：经 `GetMyLog()` 记 Error（前缀 `panic recovered:`，含 panic 值与堆栈），并走统一 `redactSecretText` 脱敏。不记录请求头、Cookie、Authorization、请求体或查询串。
 - 响应尚未写出时返回 JSON 500 `{"code":500,"message":"服务器内部错误"}`；已写出则只 Abort。`http.ErrAbortHandler` 重新抛出，不记日志。
+
+### 热路径缓存与写合并（Wave 14）
+
+- 桶写入走进程内缓存，后台单 flusher 每 10ms 合并 dirty 再落盘。`GetBytes` 返回副本；`Keys()` 排序。`Flush()` / `FlushBucketWrites()` 阻塞到调用时 dirty 落盘。SIGINT/SIGTERM、控制台重启与 `doRestart` 在 `FlushMsgStats`、`FlushAudit` 之后、进程退出或 `syscall.Exec` 之前调用。崩溃窗口内未 Flush 的写入可能丢失。
+- 配置与鉴权按「桶名 + 原文」缓存解析结果，命中返回深拷贝：`LoadAgentConfig` 只缓存落盘 JSON 解析与解密，环境变量每次现算；`loadAppConns` / `loadAccountConns` / `loadRelayConn` / `loadRoles` / `loadAppRoles` / `IsMaster` / `loadAPIKeys` / `verifyAPIKey` 同样按原文失效。
+- `verifyAPIKey` 仍走哈希索引后 `ConstantTimeCompare`，过期拒绝与 `LastUsedAt` 分钟节流不变。
+- `mergedConversationList` 并发拉取账号通道（6s）与各在线应用（3s），外层 ctx 取消结束全部 goroutine；主协程按账号先、appID 升序合并去重后再注解一次。
+- accessLog 对 `/jiying/api/connect/status`、`/assets/` 与静态扩展名在 `time.Now` / defer 之前跳过。删除无调用方的 `utils.HTTPGet`。

@@ -1114,7 +1114,7 @@ func jiyingAPIConversations(c *gin.Context) {
 		jiyingErr(c, err.Error())
 		return
 	}
-	c.Data(http.StatusOK, "application/json; charset=utf-8", wrapJiyingData(annotateConversations(data)))
+	c.Data(http.StatusOK, "application/json; charset=utf-8", wrapJiyingData(data))
 }
 
 type appConversationSource struct {
@@ -1140,27 +1140,65 @@ func appConversationSources() []appConversationSource {
 // mergedConversationList 合并个人账号可见会话与各应用可见会话，按最近活跃时间排序。
 // 账号未登录或查询失败时仍返回应用会话，保证多应用场景不因个人账号缺失而空白。
 func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
-	root := map[string]any{"conversations": []any{}}
-	var accountErr error
+	sources := appConversationSources()
+	type accountResult struct {
+		root map[string]any
+		err  error
+	}
+	type appResult struct {
+		convs []JiyingConversation
+		err   error
+	}
+	var account accountResult
+	appOut := make([]appResult, len(sources))
+	var wg sync.WaitGroup
 	if userLoggedIn() {
-		callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
-		raw, err := UserCall(callCtx, http.MethodGet, "/api/client/conversations", nil)
-		cancel()
-		if err == nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			defer cancel()
+			raw, err := fetchAccountConversationRaw(callCtx)
+			if err != nil {
+				account.err = err
+				return
+			}
+			root := map[string]any{"conversations": []any{}}
 			var parsed struct {
 				Data json.RawMessage `json:"data"`
 			}
 			switch {
 			case json.Unmarshal(raw, &parsed) != nil || len(parsed.Data) == 0:
-				accountErr = fmt.Errorf("会话列表解析失败")
+				account.err = fmt.Errorf("会话列表解析失败")
 			case json.Unmarshal(parsed.Data, &root) != nil:
-				accountErr = fmt.Errorf("会话列表解析失败")
+				account.err = fmt.Errorf("会话列表解析失败")
 				root = map[string]any{"conversations": []any{}}
+			default:
+				account.root = root
 			}
-		} else {
-			accountErr = err
-		}
+			if account.root == nil && account.err == nil {
+				account.root = root
+			}
+		}()
 	}
+	for i, src := range sources {
+		i, src := i, src
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			convs, err := listAppConversations(callCtx, src)
+			appOut[i] = appResult{convs: convs, err: err}
+		}()
+	}
+	wg.Wait()
+
+	root := account.root
+	if root == nil {
+		root = map[string]any{"conversations": []any{}}
+	}
+	accountErr := account.err
 	list, _ := root["conversations"].([]any)
 	index := make(map[string]map[string]any, len(list))
 	for _, item := range list {
@@ -1170,17 +1208,13 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 			}
 		}
 	}
-	sources := appConversationSources()
-	added := 0
-	for _, src := range sources {
-		callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		convs, err := src.client.ListConversations(callCtx, "", 100)
-		cancel()
-		if err != nil {
-			GetMyLog().Warn("应用会话列表读取失败 %s: %v", src.appID, err)
+	for i, src := range sources {
+		res := appOut[i]
+		if res.err != nil {
+			GetMyLog().Warn("应用会话列表读取失败 %s: %v", src.appID, res.err)
 			continue
 		}
-		for _, conv := range convs {
+		for _, conv := range res.convs {
 			if conv.ID == "" {
 				continue
 			}
@@ -1198,7 +1232,6 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 				}
 				index[conv.ID] = row
 				list = append(list, row)
-				added++
 			}
 			if _, ok := row["relay_app_online"]; !ok {
 				row["relay_app_online"] = true
@@ -1208,9 +1241,6 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 	if accountErr != nil && len(list) == 0 && len(sources) == 0 {
 		return nil, accountErr
 	}
-	// 账号列表是判断「账号会话」的唯一可靠来源：有创建应用则锁定该应用，
-	// 否则登记为账号会话，允许工具回退默认应用；应用通道已登记的会话保持原归属。
-	// 账号会话批量落盘，避免首次加载时逐条重写整份映射。
 	accountIDs := make([]string, 0, len(index))
 	for _, conv := range index {
 		id, _ := conv["id"].(string)
@@ -1252,7 +1282,30 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 	})
 	root["conversations"] = list
 	root["total"] = len(list)
-	return json.Marshal(root)
+	raw, err := json.Marshal(root)
+	if err != nil {
+		return nil, err
+	}
+	return annotateConversations(raw), nil
+}
+
+var (
+	testFetchAccountConversations func(ctx context.Context) ([]byte, error)
+	testListAppConversations      func(ctx context.Context, appID string) ([]JiyingConversation, error)
+)
+
+func fetchAccountConversationRaw(ctx context.Context) ([]byte, error) {
+	if testFetchAccountConversations != nil {
+		return testFetchAccountConversations(ctx)
+	}
+	return UserCall(ctx, http.MethodGet, "/api/client/conversations", nil)
+}
+
+func listAppConversations(ctx context.Context, src appConversationSource) ([]JiyingConversation, error) {
+	if testListAppConversations != nil {
+		return testListAppConversations(ctx, src.appID)
+	}
+	return src.client.ListConversations(ctx, "", 100)
 }
 
 // annotateConversations 给上游会话列表补充本地应用归属，供控制台区分不同应用的会话。

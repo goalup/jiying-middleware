@@ -1,10 +1,7 @@
 package utils
 
 import (
-	"io"
 	"net"
-	"net/http"
-	"time"
 )
 
 func GetInternalIP() string {
@@ -28,14 +25,4 @@ func IsPrivateIP(ip string) bool {
 		return false
 	}
 	return parsed.IsPrivate() || parsed.IsLoopback() || parsed.IsLinkLocalUnicast()
-}
-
-func HTTPGet(url string) ([]byte, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
 }

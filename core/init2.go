@@ -56,12 +56,13 @@ func accessLog() gin.HandlerFunc {
 		".woff": true, ".woff2": true, ".ttf": true,
 	}
 	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if skip[path] || strings.HasPrefix(path, "/assets/") || staticExt[strings.ToLower(filepath.Ext(path))] {
+			c.Next()
+			return
+		}
 		t := time.Now()
 		defer func() {
-			path := c.Request.URL.Path
-			if skip[path] || strings.HasPrefix(path, "/assets/") || staticExt[strings.ToLower(filepath.Ext(path))] {
-				return
-			}
 			trace, _ := c.Get(traceIDContextKey)
 			GetMyLog().Debug("gin access %s %s %d %v trace=%v", c.Request.Method, path, c.Writer.Status(), time.Since(t), trace)
 		}()

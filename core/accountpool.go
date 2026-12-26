@@ -19,19 +19,30 @@ func loadAccountConns() []AccountConn {
 	if BucketApp == nil {
 		return nil
 	}
+	raw := BucketApp.GetString(accountPoolKey)
+	bucket := bucketName()
 	var list []AccountConn
-	if raw := BucketApp.GetString(accountPoolKey); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &list)
+	if cached, ok := accountConnsCache.lookup(bucket, raw); ok {
+		list = cloneAccountConns(cached)
 	} else {
+		if raw != "" {
+			_ = json.Unmarshal([]byte(raw), &list)
+			for i := range list {
+				list[i].Secret = openSecret(list[i].Secret)
+				list[i].BaseURL = strings.TrimRight(strings.TrimSpace(list[i].BaseURL), "/")
+				list[i].Email = strings.TrimSpace(list[i].Email)
+			}
+		}
+		accountConnsCache.store(bucket, raw, cloneAccountConns(list))
+	}
+	if raw == "" {
 		legacy := loadRelayConn().Account
 		if legacy.configured() {
+			legacy.Secret = openSecret(legacy.Secret)
+			legacy.BaseURL = strings.TrimRight(strings.TrimSpace(legacy.BaseURL), "/")
+			legacy.Email = strings.TrimSpace(legacy.Email)
 			list = []AccountConn{legacy}
 		}
-	}
-	for i := range list {
-		list[i].Secret = openSecret(list[i].Secret)
-		list[i].BaseURL = strings.TrimRight(strings.TrimSpace(list[i].BaseURL), "/")
-		list[i].Email = strings.TrimSpace(list[i].Email)
 	}
 	return list
 }

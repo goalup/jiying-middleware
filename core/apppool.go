@@ -305,12 +305,19 @@ func loadAppConns() []AppConn {
 	if BucketApp == nil {
 		return nil
 	}
+	raw := BucketApp.GetString(apppoolKey)
+	bucket := bucketName()
 	var list []AppConn
-	if raw := BucketApp.GetString(apppoolKey); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &list)
-	}
-	for i := range list {
-		list[i].AppSecret = openSecret(list[i].AppSecret)
+	if cached, ok := appConnsCache.lookup(bucket, raw); ok {
+		list = cloneAppConns(cached)
+	} else {
+		if raw != "" {
+			_ = json.Unmarshal([]byte(raw), &list)
+		}
+		for i := range list {
+			list[i].AppSecret = openSecret(list[i].AppSecret)
+		}
+		appConnsCache.store(bucket, raw, cloneAppConns(list))
 	}
 	if len(list) == 0 {
 		legacy := loadRelayConn().App

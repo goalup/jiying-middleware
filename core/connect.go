@@ -32,10 +32,15 @@ func loadRelayConn() RelayConn {
 	if BucketApp == nil {
 		return cfg
 	}
-	_ = json.Unmarshal([]byte(BucketApp.GetString("relay_conn")), &cfg)
-	// 密钥在库中以密文存放，读取后还原为明文供运行时使用。
+	raw := BucketApp.GetString("relay_conn")
+	bucket := bucketName()
+	if cached, ok := relayConnCache.lookup(bucket, raw); ok {
+		return cached
+	}
+	_ = json.Unmarshal([]byte(raw), &cfg)
 	cfg.App.AppSecret = openSecret(cfg.App.AppSecret)
 	cfg.Account.Secret = openSecret(cfg.Account.Secret)
+	relayConnCache.store(bucket, raw, cfg)
 	return cfg
 }
 

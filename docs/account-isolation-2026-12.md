@@ -67,7 +67,7 @@
 
 ### 脚本环境变量
 
-脚本可继续使用 `JIYING_PORT`、`JIYING_BASE_URL` 与控制台专用 `script` 凭据。只有执行 `identity=user` 功能时才额外注入：
+脚本可继续使用 `JIYING_PORT`、`JIYING_BASE_URL` 与一次性发送令牌 `JIYING_SCRIPT_TOKEN`；控制台专用 `script` 凭据已移除。只有执行 `identity=user` 功能时才额外注入：
 
 - `JIYING_ACCOUNT_BASE_URL`
 - `JIYING_ACCOUNT_EMAIL`

@@ -636,7 +636,7 @@ func registerMarketAPI() {
 		RecordAudit(consoleUser(c), "market.publisher.delete", name, "", "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/market/publish", requireRole(RoleOps), func(c *gin.Context) {
+	g.POST("/market/publish", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		meta := PluginMeta{
 			Name:        strings.TrimSpace(c.PostForm("name")),
 			Version:     strings.TrimSpace(c.PostForm("version")),
@@ -657,7 +657,7 @@ func registerMarketAPI() {
 		RecordAudit(consoleUser(c), "market.publish", meta.Name, meta.Kind, "成功")
 		jiyingJSON(c, "ok")
 	})
-	g.POST("/market/install", requireRole(RoleOps), func(c *gin.Context) {
+	g.POST("/market/install", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		name := strings.TrimSpace(c.PostForm("name"))
 		if msg := marketScriptRiskMessage(name); msg != "" && c.PostForm("confirm") != "true" {
 			RecordAudit(consoleUser(c), "market.install", name, "", "待确认: "+msg)
@@ -672,7 +672,7 @@ func registerMarketAPI() {
 		RecordAudit(consoleUser(c), "market.install", name, "", "成功")
 		jiyingJSON(c, "已安装 "+name)
 	})
-	g.POST("/market/delete", requireRole(RoleOps), func(c *gin.Context) {
+	g.POST("/market/delete", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		name := strings.TrimSpace(c.PostForm("name"))
 		if err := DeleteMarketPlugin(name); err != nil {
 			RecordAudit(consoleUser(c), "market.delete", name, "", "失败: "+err.Error())

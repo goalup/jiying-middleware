@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/robfig/cron/v3"
@@ -115,5 +117,79 @@ func TestCronUpdateAPIPartialAndOwnership(t *testing.T) {
 	}
 	if got = findCronByIDLocked(cmd.ID); got == nil || len(got.GroupManager) != 0 {
 		t.Fatalf("会话 ID 未清空: %+v", got)
+	}
+}
+
+func TestCronAddAndUpdateAPIOptionsValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withCronTestStore(t)
+	post := func(handler gin.HandlerFunc, body string) (int, map[string]interface{}, string) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/jiying/api/cron", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		c.Set(ctxAPIKeyUser, "ops1")
+		c.Set(ctxAPIKeyScope, RoleOps)
+		handler(c)
+		var resp map[string]interface{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		code := 0
+		if v, ok := resp["code"].(float64); ok {
+			code = int(v)
+		}
+		return code, resp, rec.Body.String()
+	}
+	bad := url.Values{
+		"name": {"bad-tz"}, "cron": {"0 * * * *"}, "command": {"status"}, "timezone": {"Mars/Olympus"},
+	}
+	if code, _, body := post(jiyingAPICronAdd, bad.Encode()); code == 200 {
+		t.Fatalf("非法时区应被拒绝: %s", body)
+	}
+	bad.Set("timezone", "Asia/Shanghai")
+	bad.Set("timeout_sec", "0")
+	if code, _, body := post(jiyingAPICronAdd, bad.Encode()); code == 200 {
+		t.Fatalf("非法 timeout_sec 应被拒绝: %s", body)
+	}
+	bad.Set("timeout_sec", "120")
+	bad.Set("max_retries", "6")
+	if code, _, body := post(jiyingAPICronAdd, bad.Encode()); code == 200 {
+		t.Fatalf("非法 max_retries 应被拒绝: %s", body)
+	}
+	bad.Set("max_retries", "2")
+	bad.Set("overlap", "sometimes")
+	if code, _, body := post(jiyingAPICronAdd, bad.Encode()); code == 200 {
+		t.Fatalf("非法 overlap 应被拒绝: %s", body)
+	}
+	good := url.Values{
+		"name": {"shanghai"}, "cron": {"0 0 9 * * *"}, "command": {"status"},
+		"timezone": {"Asia/Shanghai"}, "timeout_sec": {"30"}, "max_retries": {"2"},
+		"overlap": {"allow"}, "catch_up": {"true"},
+	}
+	code, resp, body := post(jiyingAPICronAdd, good.Encode())
+	if code != 200 {
+		t.Fatalf("合法选项应创建成功: %s", body)
+	}
+	data, _ := resp["data"].(map[string]interface{})
+	if data == nil || data["id"] == "" || data["next_run_at"] == "" {
+		t.Fatalf("创建响应缺少 id/next_run_at: %s", body)
+	}
+	id, _ := data["id"].(string)
+	cur := findCronByIDLocked(id)
+	if cur == nil || cur.Timezone != "Asia/Shanghai" || cur.TimeoutSec != 30 || cur.MaxRetries != 2 ||
+		cur.Overlap != cronOverlapAllow || !cur.CatchUp {
+		t.Fatalf("新字段未保存: %+v", cur)
+	}
+	upd := url.Values{"id": {id}, "max_retries": {"0"}, "timeout_sec": {"45"}, "overlap": {"skip"}}
+	if code, _, body := post(jiyingAPICronUpdate, upd.Encode()); code != 200 {
+		t.Fatalf("合法更新失败: %s", body)
+	}
+	cur = findCronByIDLocked(id)
+	if cur == nil || cur.MaxRetries != 0 || cur.TimeoutSec != 45 || cur.Overlap != cronOverlapSkip {
+		t.Fatalf("更新字段未生效: %+v", cur)
+	}
+	t.Setenv("TZ", "UTC")
+	next := nextCronRunFor(cur, time.Date(2026, 12, 26, 0, 30, 0, 0, time.UTC))
+	if next != "2026-12-26 09:00:00" {
+		t.Fatalf("下次运行时间未按任务时区: %q", next)
 	}
 }

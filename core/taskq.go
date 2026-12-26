@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,35 +19,59 @@ type Task struct {
 	Args           string `json:"args"`
 	ConversationID string `json:"conversation_id"`
 	// AppID 记录任务所属应用，重启或归属表淘汰后仍能把回复送回原通道。
-	AppID      string `json:"app_id,omitempty"`
-	UserID     string `json:"user_id"`
-	ReplyTo    string `json:"reply_to"`
-	Status     string `json:"status"`
-	Result     string `json:"result"`
-	Confirm    bool   `json:"confirm"`
-	Silent     bool   `json:"silent"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at,omitempty"`
-	StartedAt  string `json:"started_at,omitempty"`
-	FinishedAt string `json:"finished_at,omitempty"`
-	DurationMS int64  `json:"duration_ms,omitempty"`
-	RetryCount int    `json:"retry_count,omitempty"`
-	ErrorCode  string `json:"error_code,omitempty"`
+	AppID         string `json:"app_id,omitempty"`
+	UserID        string `json:"user_id"`
+	ReplyTo       string `json:"reply_to"`
+	Status        string `json:"status"`
+	Result        string `json:"result"`
+	Confirm       bool   `json:"confirm"`
+	Silent        bool   `json:"silent"`
+	Source        string `json:"source,omitempty"`
+	WebhookBody   string `json:"-"`
+	ScheduledAt   string `json:"scheduled_at,omitempty"`
+	TimeoutSec    int    `json:"timeout_sec,omitempty"`
+	MaxRetriesSet bool   `json:"max_retries_set,omitempty"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
+	StartedAt     string `json:"started_at,omitempty"`
+	FinishedAt    string `json:"finished_at,omitempty"`
+	DurationMS    int64  `json:"duration_ms,omitempty"`
+	RetryCount    int    `json:"retry_count,omitempty"`
+	ErrorCode     string `json:"error_code,omitempty"`
+	Attempt       int    `json:"attempt,omitempty"`
+	MaxRetries    int    `json:"max_retries,omitempty"`
+	NextRetryAt   string `json:"next_retry_at,omitempty"`
+	CanceledAt    string `json:"canceled_at,omitempty"`
+	Error         string `json:"error,omitempty"`
 	// enqueuedAt 仅用于排队等待指标，不参与序列化。
 	enqueuedAt time.Time
+	// maxRetriesSet 区分显式配置的 0 次重试与未配置时的全局默认值。
+	maxRetriesSet bool
+	timeout       time.Duration
 }
 
 const (
-	taskPending             = "pending"
+	taskQueued              = "queued"
+	taskPending             = "pending" // 兼容旧测试与旧记录；运行时统一归一化为 queued
 	taskWaitingConfirmation = "waiting_confirmation"
 	taskRunning             = "running"
-	taskDone                = "done"
+	taskSucceeded           = "succeeded"
+	taskDone                = taskSucceeded
 	taskFailed              = "failed"
 	taskCanceled            = "canceled"
-	taskTimeout             = "timeout"
+	taskTimeout             = "timeout" // 兼容旧测试与旧记录
+	taskRetrying            = "retrying"
+	taskDeadLetter          = "dead_letter"
 )
 
-const taskRunTimeout = 2 * time.Minute
+const (
+	taskRunTimeout          = 2 * time.Minute
+	taskHistoryLimit        = 200
+	taskDefaultWorkers      = 2
+	taskDefaultMaxRetries   = 1
+	taskMaxRetriesUpper     = 5
+	taskDefaultRetryBackoff = 2 * time.Second
+)
 
 type taskQueue struct {
 	mu sync.Mutex
@@ -58,28 +84,211 @@ type taskQueue struct {
 	waits map[string]chan *Task
 	// silentRecent 保留最近的静默任务，供控制台排查 Agent 工具调用，不进入持久层。
 	silentRecent []*Task
+	// runs 保存运行中任务的取消函数，供 API 取消真正中断执行。
+	runs map[string]context.CancelFunc
 }
 
 // silentTaskHistory 是静默任务环形缓冲的容量上限。
 const silentTaskHistory = 50
 
-var tasks = &taskQueue{items: map[string]*Task{}, wake: make(chan struct{}, 1), waits: map[string]chan *Task{}}
+var tasks = &taskQueue{items: map[string]*Task{}, wake: make(chan struct{}, 1), waits: map[string]chan *Task{}, runs: map[string]context.CancelFunc{}}
 
 var taskLoopStarted atomic.Bool
+var taskLoopsMu sync.Mutex
+var taskLoopCount int
+var taskLoopTarget int
 
-// taskWorkers 是任务消费并发数；单个慢插件不再阻塞后续任务。
-const taskWorkers = 2
+var taskWorkers = taskWorkerCount()
+
+var (
+	taskNow                                                                                                = time.Now
+	taskExecute      func(context.Context, string, string, string, string, string, string) (string, error) = executeFeatureWithContext
+	taskRunTimeoutFn                                                                                       = taskTimeoutDuration
+)
+
+func taskWorkerCount() int {
+	v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("JIYING_TASK_WORKERS")))
+	if err != nil || v <= 0 {
+		return taskDefaultWorkers
+	}
+	if v > 64 {
+		return 64
+	}
+	return v
+}
+
+func taskTimeoutDuration() time.Duration {
+	v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("JIYING_TASK_TIMEOUT_SEC")))
+	if err != nil || v <= 0 {
+		return taskRunTimeout
+	}
+	return time.Duration(v) * time.Second
+}
+
+func taskConfigMaxRetries() int {
+	raw := strings.TrimSpace(os.Getenv("JIYING_TASK_MAX_RETRIES"))
+	if raw == "" {
+		return taskDefaultMaxRetries
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return taskDefaultMaxRetries
+	}
+	if v < 0 {
+		return 0
+	}
+	if v > taskMaxRetriesUpper {
+		return taskMaxRetriesUpper
+	}
+	return v
+}
+
+func taskRetryBackoff(attempt int) time.Duration {
+	raw := strings.TrimSpace(os.Getenv("JIYING_TASK_RETRY_BACKOFF_SEC"))
+	if raw == "" {
+		return taskDefaultRetryBackoff
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) > 1 {
+		idx := attempt
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= len(parts) {
+			idx = len(parts) - 1
+		}
+		if sec, err := strconv.ParseFloat(strings.TrimSpace(parts[idx]), 64); err == nil && sec >= 0 {
+			return time.Duration(sec * float64(time.Second))
+		}
+	}
+	if sec, err := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64); err == nil && sec >= 0 {
+		if attempt <= 0 {
+			return time.Duration(sec * float64(time.Second))
+		}
+		return time.Duration(sec*float64(time.Second)) * time.Duration(1<<attempt)
+	}
+	return taskDefaultRetryBackoff
+}
+
+// normalizeTaskStatus 兼容历史 JSON 中的 pending/done/timeout 状态。
+func normalizeTaskStatus(status string) string {
+	switch status {
+	case "", taskPending:
+		return taskQueued
+	case "done":
+		return taskSucceeded
+	case taskTimeout:
+		return taskTimeout
+	default:
+		return status
+	}
+}
+
+func isTaskActiveStatus(status string) bool {
+	switch normalizeTaskStatus(status) {
+	case taskQueued, taskRunning, taskRetrying:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTaskKeepingStatus(status string) bool {
+	switch normalizeTaskStatus(status) {
+	case taskQueued, taskWaitingConfirmation, taskRunning, taskRetrying:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTaskTerminalStatus(status string) bool {
+	switch normalizeTaskStatus(status) {
+	case taskSucceeded, taskFailed, taskCanceled, taskTimeout, taskDeadLetter:
+		return true
+	default:
+		return false
+	}
+}
+
+func taskMaxRetriesFor(t *Task) int {
+	if t != nil && t.maxRetriesSet {
+		if t.MaxRetries < 0 {
+			return 0
+		}
+		if t.MaxRetries > taskMaxRetriesUpper {
+			return taskMaxRetriesUpper
+		}
+		return t.MaxRetries
+	}
+	if t != nil && (t.MaxRetries > 0 || t.Attempt > 0 || t.RetryCount > 0 || strings.TrimSpace(t.NextRetryAt) != "") {
+		return t.MaxRetries
+	}
+	return taskConfigMaxRetries()
+}
+
+func (t *Task) applyConfiguredRetries() {
+	if t == nil {
+		return
+	}
+	if t.MaxRetriesSet {
+		t.maxRetriesSet = true
+	}
+}
+
+func taskTerminalAt(t *Task) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	for _, raw := range []string{t.FinishedAt, t.CanceledAt, t.UpdatedAt, t.CreatedAt} {
+		if raw == "" {
+			continue
+		}
+		if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+			return parsed
+		}
+	}
+	return time.Time{}
+}
 
 func initTaskQueue() {
 	if BucketApp != nil {
 		tasks.bucket.Store(BucketApp)
 	}
-	tasks.load()
-	if !taskLoopStarted.Swap(true) {
-		for i := 0; i < taskWorkers; i++ {
-			go tasks.loop()
+	taskWorkers = taskWorkerCount()
+	if !taskLoopStarted.Load() {
+		tasks.load()
+	}
+	tasks.startLoops(taskWorkers)
+	kickTaskLoop()
+}
+
+func (q *taskQueue) startLoops(n int) {
+	if n <= 0 {
+		n = taskDefaultWorkers
+	}
+	taskLoopsMu.Lock()
+	started := taskLoopCount
+	shouldStart := n > taskLoopTarget
+	if shouldStart {
+		taskLoopTarget = n
+		if started > n {
+			started = n
 		}
 	}
+	taskLoopsMu.Unlock()
+	taskLoopStarted.Store(true)
+	if !shouldStart {
+		return
+	}
+	for i := started; i < n; i++ {
+		go q.loop()
+	}
+	taskLoopsMu.Lock()
+	if taskLoopCount < n {
+		taskLoopCount = n
+	}
+	taskLoopsMu.Unlock()
 }
 
 func (q *taskQueue) load() {
@@ -98,51 +307,197 @@ func (q *taskQueue) load() {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.items = map[string]*Task{}
+	q.order = nil
+	now := time.Now().UTC()
 	for _, t := range list {
-		// 进程重启时仍处于 running 的任务无法确认副作用是否已发生，
-		// 不能再自动放回 pending 重放；标记失败并保留记录等待人工处理。
-		if t.Status == taskRunning {
-			t.Status = taskFailed
-			t.ErrorCode = "PROCESS_RESTARTED"
-			t.Result = "服务重启，任务未完成，请人工确认后重试"
-			t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-			t.UpdatedAt = t.FinishedAt
+		if t == nil {
+			continue
 		}
-		if t.Confirm && (t.Status == "" || t.Status == taskPending) {
+		if t.ID == "" {
+			continue
+		}
+		t.Status = normalizeTaskStatus(t.Status)
+		t.MaxRetries = taskMaxRetriesFor(t)
+		if t.Status == taskRunning {
+			t.ErrorCode = "PROCESS_RESTARTED"
+			t.Error = "服务重启，任务执行已中断"
+			t.Result = t.Error
+			if t.Attempt < 1 {
+				t.Attempt = 1
+			}
+			if t.Attempt <= t.MaxRetries {
+				t.Attempt++
+				t.Status = taskRetrying
+				t.NextRetryAt = now.Format(time.RFC3339)
+				t.FinishedAt = ""
+			} else if t.MaxRetries > 0 {
+				t.Status = taskDeadLetter
+				t.FinishedAt = now.Format(time.RFC3339)
+			} else {
+				t.Status = taskFailed
+				t.FinishedAt = now.Format(time.RFC3339)
+			}
+			t.UpdatedAt = now.Format(time.RFC3339)
+		}
+		if t.Confirm && (t.Status == "" || t.Status == taskQueued) {
 			t.Status = taskWaitingConfirmation
+		}
+		if strings.HasPrefix(t.Source, "webhook:") && t.WebhookBody == "" {
+			t.WebhookBody = truncateWebhookBody(t.Args)
 		}
 		q.items[t.ID] = t
 		q.order = append(q.order, t.ID)
 	}
+	// 重启恢复后立即保留所有活跃任务，再触发调度。
+	q.saveLockedLocked()
 }
 
 func (q *taskQueue) saveLocked() {
+	q.saveLockedLocked()
+}
+
+// SaveTaskSnapshot 持久化当前队列快照，供测试验证裁剪与恢复行为。
+func SaveTaskSnapshot() {
+	tasks.mu.Lock()
+	defer tasks.mu.Unlock()
+	tasks.saveLockedLocked()
+}
+
+// StartTaskWorkers 启动消费协程，供测试验证配置化 worker 数量。
+func StartTaskWorkers() {
+	q := tasks
+	q.startLoops(taskWorkerCount())
+}
+
+// CancelTaskAs 按操作者权限取消任务；运行中任务通过上下文中断执行。
+func CancelTaskAs(id, actor string, all bool) error {
+	tasks.mu.Lock()
+	t := tasks.items[id]
+	if !taskAccessibleLocked(t, actor, all) {
+		tasks.mu.Unlock()
+		return fmt.Errorf("任务不存在或无权操作")
+	}
+	status := normalizeTaskStatus(t.Status)
+	switch status {
+	case taskQueued, taskRetrying:
+		t.Status = taskCanceled
+		t.Result = "已取消"
+		t.Error = ""
+		t.ErrorCode = "TASK_CANCELED"
+		t.Confirm = false
+		t.NextRetryAt = ""
+		now := taskNow().UTC().Format(time.RFC3339)
+		t.CanceledAt = now
+		t.FinishedAt = now
+		t.UpdatedAt = now
+		waiter := tasks.waits[id]
+		tasks.saveLocked()
+		tasks.mu.Unlock()
+		tasks.notifyWaiter(id, waiter, true)
+		return nil
+	case taskRunning:
+		t.Status = taskCanceled
+		t.Result = "已取消"
+		t.Error = ""
+		t.ErrorCode = "TASK_CANCELED"
+		t.Confirm = false
+		t.NextRetryAt = ""
+		now := taskNow().UTC().Format(time.RFC3339)
+		t.CanceledAt = now
+		t.FinishedAt = now
+		t.UpdatedAt = now
+		cancel := tasks.runs[id]
+		waiter := tasks.waits[id]
+		tasks.saveLocked()
+		tasks.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		tasks.notifyWaiter(id, waiter, true)
+		return nil
+	default:
+		tasks.mu.Unlock()
+		return fmt.Errorf("仅可取消排队或执行中的任务")
+	}
+}
+
+func (q *taskQueue) saveLockedLocked() {
 	if q.bucket.Load() == nil {
 		return
 	}
 	bucket := q.bucket.Load().(Bucket)
-	// 内存中保留全部任务但限制规模；持久层只落非静默任务，避免 Agent 工具调用冲刷队列。
-	if len(q.order) > 200 {
-		drop := q.order[:len(q.order)-200]
-		for _, id := range drop {
-			delete(q.items, id)
+	// 保留全部活跃任务与最近 200 条终态任务；不能因为旧终态过多截断活跃任务。
+	kept := make([]string, 0, len(q.order))
+	var active, terminal []string
+	for _, id := range q.order {
+		t := q.items[id]
+		if t == nil {
+			continue
 		}
-		q.order = append([]string(nil), q.order[len(q.order)-200:]...)
+		if isTaskKeepingStatus(t.Status) || !isTaskTerminalStatus(t.Status) {
+			active = append(active, id)
+		} else {
+			terminal = append(terminal, id)
+		}
 	}
+	if len(terminal) > taskHistoryLimit {
+		terminal = terminal[len(terminal)-taskHistoryLimit:]
+	}
+	kept = append(kept, active...)
+	kept = append(kept, terminal...)
+	// 内存顺序保持原 order 的相对顺序，只移除被上限淘汰的终态任务。
+	keepSet := make(map[string]struct{}, len(kept))
+	for _, id := range kept {
+		keepSet[id] = struct{}{}
+	}
+	for _, id := range q.order {
+		if _, ok := keepSet[id]; ok {
+			continue
+		}
+		delete(q.items, id)
+	}
+	ordered := make([]string, 0, len(kept))
+	for _, id := range q.order {
+		if _, ok := keepSet[id]; ok {
+			ordered = append(ordered, id)
+		}
+	}
+	for _, id := range kept {
+		if _, ok := q.items[id]; ok && !containsString(ordered, id) {
+			ordered = append(ordered, id)
+		}
+	}
+	q.order = ordered
 	list := make([]*Task, 0, len(q.order))
 	for _, id := range q.order {
 		if t := q.items[id]; t != nil && !t.Silent {
 			list = append(list, t)
 		}
 	}
-	if len(list) > 200 {
-		list = list[len(list)-200:]
-	}
 	raw, _ := json.Marshal(list)
 	bucket.Set("jiying_tasks", string(raw))
 }
 
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
 func EnqueueTask(t Task) (*Task, error) {
+	return enqueueTask(t, false)
+}
+
+// EnqueueCronTask 在队列锁内原子检查同名 cron 是否已有活跃任务，避免并发触发绕过 overlap=skip。
+func EnqueueCronTask(t Task) (*Task, error) {
+	return enqueueTask(t, true)
+}
+
+func enqueueTask(t Task, cronSkipOverlap bool) (*Task, error) {
 	if strings.TrimSpace(t.Feature) == "" {
 		return nil, fmt.Errorf("缺少功能名")
 	}
@@ -157,9 +512,16 @@ func EnqueueTask(t Task) (*Task, error) {
 		if t.Confirm {
 			t.Status = taskWaitingConfirmation
 		} else {
-			t.Status = taskPending
+			t.Status = taskQueued
 		}
+	} else {
+		t.Status = normalizeTaskStatus(t.Status)
 	}
+	t.applyConfiguredRetries()
+	if t.TimeoutSec > 0 {
+		t.timeout = time.Duration(t.TimeoutSec) * time.Second
+	}
+	t.MaxRetries = taskMaxRetriesFor(&t)
 	now := time.Now().UTC()
 	t.enqueuedAt = time.Now()
 	if t.CreatedAt == "" {
@@ -172,6 +534,10 @@ func EnqueueTask(t Task) (*Task, error) {
 	}
 	t.UpdatedAt = now.Format(time.RFC3339)
 	tasks.mu.Lock()
+	if cronSkipOverlap && cronSourceActiveLocked(t.Source) {
+		tasks.mu.Unlock()
+		return nil, errCronOverlapSkipped
+	}
 	cp := t
 	tasks.items[t.ID] = &cp
 	tasks.order = append(tasks.order, t.ID)
@@ -183,13 +549,36 @@ func EnqueueTask(t Task) (*Task, error) {
 	return &cp, nil
 }
 
+var errCronOverlapSkipped = errors.New("cron overlap skipped")
+
+func cronSourceActiveLocked(source string) bool {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return false
+	}
+	for _, id := range tasks.order {
+		t := tasks.items[id]
+		if t == nil || t.Source != source {
+			continue
+		}
+		status := normalizeTaskStatus(t.Status)
+		if status == taskQueued || status == taskRunning || status == taskRetrying {
+			return true
+		}
+	}
+	return false
+}
+
 func (q *taskQueue) loop() {
 	for {
 		t := q.next()
 		if t == nil {
+			q.mu.Lock()
+			wait := taskNextWaitLocked(q, taskNow())
+			q.mu.Unlock()
 			select {
 			case <-q.wake:
-			case <-time.After(30 * time.Second):
+			case <-time.After(wait):
 			}
 			continue
 		}
@@ -209,22 +598,69 @@ func (q *taskQueue) hasRunnable() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, id := range q.order {
-		if t := q.items[id]; t != nil && t.Status == taskPending && !t.Confirm {
+		if t := q.items[id]; t != nil && taskRunnableLocked(t, taskNow()) {
 			return true
 		}
 	}
 	return false
 }
 
+func taskRunnableLocked(t *Task, now time.Time) bool {
+	if t == nil || t.Confirm {
+		return false
+	}
+	status := normalizeTaskStatus(t.Status)
+	if status == taskQueued {
+		return true
+	}
+	if status != taskRetrying {
+		return false
+	}
+	if strings.TrimSpace(t.NextRetryAt) == "" {
+		return true
+	}
+	at, err := time.Parse(time.RFC3339, t.NextRetryAt)
+	return err != nil || !at.After(now)
+}
+
+func taskNextWaitLocked(q *taskQueue, now time.Time) time.Duration {
+	wait := 30 * time.Second
+	for _, id := range q.order {
+		t := q.items[id]
+		if t == nil || normalizeTaskStatus(t.Status) != taskRetrying || t.Confirm || strings.TrimSpace(t.NextRetryAt) == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, t.NextRetryAt)
+		if err != nil {
+			return 0
+		}
+		d := at.Sub(now)
+		if d <= 0 {
+			return 0
+		}
+		if d < wait {
+			wait = d
+		}
+	}
+	return wait
+}
+
 func (q *taskQueue) next() *Task {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	now := taskNow()
 	for _, id := range q.order {
 		t := q.items[id]
-		if t != nil && t.Status == taskPending && !t.Confirm {
+		if t != nil && taskRunnableLocked(t, now) {
 			t.Status = taskRunning
-			t.StartedAt = time.Now().UTC().Format(time.RFC3339)
+			if t.Attempt < 1 {
+				t.Attempt = 1
+			}
+			t.StartedAt = now.UTC().Format(time.RFC3339)
 			t.UpdatedAt = t.StartedAt
+			t.NextRetryAt = ""
+			t.Error = ""
+			t.CanceledAt = ""
 			t.ErrorCode = ""
 			q.saveLocked()
 			cp := *t
@@ -252,67 +688,99 @@ func taskRoute(t *Task) (appID string, remember bool) {
 }
 
 func (q *taskQueue) run(t *Task) {
-	started := time.Now()
+	started := taskNow()
 	appID, remember := taskRoute(t)
 	if remember {
 		rememberConvApp(t.ConversationID, appID)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), taskRunTimeout)
+	parent, cancelRun := context.WithCancel(context.Background())
+	timeout := taskRunTimeoutFn()
+	if t.timeout > 0 {
+		timeout = t.timeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	q.mu.Lock()
+	q.runs[t.ID] = func() {
+		cancel()
+		cancelRun()
+	}
+	q.mu.Unlock()
 	result, err := safeExecute(func() (string, error) {
-		return executeFeatureForApp(ctx, t.Feature, t.Args, t.UserID, t.ConversationID, appID)
+		if cronCmdID := cronTaskSourceID(t.Source); cronCmdID != "" {
+			return runCronQueuedTask(ctx, t, cronCmdID)
+		}
+		return taskExecute(ctx, t.Feature, t.Args, t.UserID, t.ConversationID, appID, t.WebhookBody)
 	})
 	cancel()
+	cancelRun()
 	// 功能输出可能包含脚本回显的凭据；任务详情与审计统一使用脱敏后的文本。
 	result = redactSecretText(result)
 	q.mu.Lock()
 	cur := q.items[t.ID]
+	q.removeRunLocked(t.ID)
 	text := result
 	finishedStatus := taskFailed
+	wasRetrying := false
 	if cur != nil {
-		finished := time.Now().UTC()
+		if normalizeTaskStatus(cur.Status) == taskCanceled {
+			waiter := q.waits[t.ID]
+			q.mu.Unlock()
+			observeTaskFinished(taskCanceled, taskNow().Sub(started))
+			q.notifyWaiter(t.ID, waiter, true)
+			return
+		}
+		finished := taskNow().UTC()
 		cur.FinishedAt = finished.Format(time.RFC3339)
 		cur.UpdatedAt = cur.FinishedAt
-		cur.DurationMS = time.Since(started).Milliseconds()
+		cur.DurationMS = taskNow().Sub(started).Milliseconds()
 		if err != nil {
 			cur.Status = taskFailed
 			cur.Result = redactSecretText(err.Error())
+			cur.Error = cur.Result
 			cur.ErrorCode = "EXECUTION_FAILED"
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				cur.Status = taskTimeout
 				cur.ErrorCode = "EXECUTION_TIMEOUT"
 			}
 			text = "失败: " + redactSecretText(err.Error())
+			if cur.Attempt <= cur.MaxRetries {
+				backoffAttempt := cur.Attempt - 1
+				cur.Attempt++
+				cur.Status = taskRetrying
+				cur.NextRetryAt = finished.Add(taskRetryBackoff(backoffAttempt)).Format(time.RFC3339)
+				cur.FinishedAt = ""
+				text = ""
+				wasRetrying = true
+			} else if cur.MaxRetries > 0 {
+				cur.Status = taskDeadLetter
+			}
 		} else {
-			cur.Status = taskDone
+			cur.Status = taskSucceeded
 			cur.Result = result
+			cur.Error = ""
+			cur.ErrorCode = ""
 		}
 		finishedStatus = cur.Status
 		q.saveLocked()
+	}
+	if cronCmdID := cronTaskSourceID(t.Source); cronCmdID != "" {
+		recordCronTaskOutcome(cronCmdID, t.ID, finishedStatus, result, err)
 	}
 	conv := t.ConversationID
 	reply := t.ReplyTo
 	waiter := q.waits[t.ID]
 	q.mu.Unlock()
-	observeTaskFinished(finishedStatus, time.Since(started))
+	observeTaskFinished(finishedStatus, taskNow().Sub(started))
 	if t.Silent {
-		q.mu.Lock()
-		fin := q.items[t.ID]
-		var cp *Task
-		if fin != nil {
-			c := *fin
-			cp = &c
-			q.appendSilentLocked(cp)
+		if wasRetrying {
+			kickTaskLoop()
+			return
 		}
-		delete(q.waits, t.ID)
-		q.mu.Unlock()
-		if waiter != nil {
-			select {
-			case waiter <- cp:
-			default:
-			}
-		}
+		q.notifyWaiter(t.ID, waiter, true)
 		// 静默任务报完结果即从队列清除，只保留在内存环形缓冲中供排查。
 		DeleteTask(t.ID)
+		return
+	}
+	if wasRetrying {
 		return
 	}
 	if conv != "" && clientForConv(conv) != nil && text != "" && !topicClosed(conv) {
@@ -336,7 +804,7 @@ func safeExecute(run func() (string, error)) (result string, err error) {
 // waitableTaskStatus 判断任务是否已进入终态。调用方必须持有 tasks.mu。
 func waitableTaskStatus(status string) bool {
 	switch status {
-	case taskDone, taskFailed, taskTimeout, taskCanceled:
+	case taskSucceeded, taskFailed, taskTimeout, taskCanceled, taskDeadLetter:
 		return true
 	}
 	return false
@@ -404,7 +872,8 @@ func ConfirmTask(id string, ok bool) error {
 		t.Result = "已取消"
 		t.Confirm = false
 		t.ErrorCode = "TASK_CANCELED"
-		t.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		t.CanceledAt = taskNow().UTC().Format(time.RFC3339)
+		t.UpdatedAt = t.CanceledAt
 		tasks.saveLocked()
 		tasks.mu.Unlock()
 		if conv != "" && clientForConv(conv) != nil && !topicClosed(conv) {
@@ -415,8 +884,8 @@ func ConfirmTask(id string, ok bool) error {
 		return nil
 	}
 	t.Confirm = false
-	t.Status = taskPending
-	t.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	t.Status = taskQueued
+	t.UpdatedAt = taskNow().UTC().Format(time.RFC3339)
 	tasks.saveLocked()
 	tasks.mu.Unlock()
 	kickTaskLoop()
@@ -439,7 +908,7 @@ func ListTasks(limit int) string {
 		if t == nil || t.Silent {
 			continue
 		}
-		fmt.Fprintf(&b, "%s %s %s\n", t.ID, t.Feature, t.Status)
+		fmt.Fprintf(&b, "%s %s %s\n", t.ID, t.Feature, normalizeTaskStatus(t.Status))
 	}
 	if b.Len() == 0 {
 		return "没有任务"
@@ -456,14 +925,14 @@ func TaskCounts() (pending, running, done, failed int) {
 		if t == nil {
 			continue
 		}
-		switch t.Status {
-		case taskPending:
+		switch normalizeTaskStatus(t.Status) {
+		case taskPending, taskQueued, taskRetrying:
 			pending++
 		case taskRunning:
 			running++
-		case taskDone:
+		case taskSucceeded:
 			done++
-		case taskFailed:
+		case taskFailed, taskDeadLetter:
 			failed++
 		}
 	}
@@ -478,7 +947,7 @@ func TaskStatusCounts() map[string]int {
 	for _, id := range tasks.order {
 		t := tasks.items[id]
 		if t != nil {
-			counts[t.Status]++
+			counts[normalizeTaskStatus(t.Status)]++
 		}
 	}
 	return counts
@@ -510,7 +979,7 @@ func countActiveLocked(field, value string) int {
 	n := 0
 	for _, id := range tasks.order {
 		t := tasks.items[id]
-		if t == nil || (t.Status != taskPending && t.Status != taskWaitingConfirmation && t.Status != taskRunning) {
+		if t == nil || !isTaskKeepingStatus(t.Status) {
 			continue
 		}
 		switch field {
@@ -535,6 +1004,37 @@ func taskLoopReady() bool {
 
 func ListTaskItems(limit int) []*Task {
 	return listTaskItems(TaskFilter{Limit: limit})
+}
+
+func (q *taskQueue) removeRunLocked(id string) {
+	if q.runs != nil {
+		delete(q.runs, id)
+	}
+}
+
+func (q *taskQueue) notifyWaiter(id string, waiter chan *Task, remove bool) {
+	q.mu.Lock()
+	if waiter == nil {
+		waiter = q.waits[id]
+	}
+	var cp *Task
+	if fin := q.items[id]; fin != nil {
+		c := *fin
+		cp = &c
+		if fin.Silent {
+			q.appendSilentLocked(&c)
+		}
+	}
+	if remove {
+		delete(q.waits, id)
+	}
+	q.mu.Unlock()
+	if waiter != nil {
+		select {
+		case waiter <- cp:
+		default:
+		}
+	}
 }
 
 // appendSilentLocked 在持有锁时写入静默任务环形缓冲。
@@ -594,7 +1094,7 @@ func listTaskItems(filter TaskFilter) []*Task {
 		if t == nil || t.Silent {
 			continue
 		}
-		if filter.Status != "" && t.Status != filter.Status {
+		if filter.Status != "" && normalizeTaskStatus(t.Status) != normalizeTaskStatus(filter.Status) {
 			continue
 		}
 		if filter.Feature != "" && t.Feature != filter.Feature {
@@ -648,16 +1148,22 @@ func RetryTaskAs(id, actor string, all bool) error {
 		tasks.mu.Unlock()
 		return fmt.Errorf("任务不存在或无权操作")
 	}
-	if t.Status == taskRunning || t.Status == taskPending {
+	status := normalizeTaskStatus(t.Status)
+	if status == taskRunning || status == taskQueued || status == taskRetrying {
 		tasks.mu.Unlock()
 		return fmt.Errorf("任务正在等待或执行中")
 	}
-	t.Status = taskPending
+	t.Status = taskQueued
 	t.Confirm = false
 	t.RetryCount++
+	t.Attempt = 0
 	t.ErrorCode = ""
-	t.enqueuedAt = time.Now()
-	t.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	t.Error = ""
+	t.NextRetryAt = ""
+	t.CanceledAt = ""
+	t.FinishedAt = ""
+	t.enqueuedAt = taskNow()
+	t.UpdatedAt = taskNow().UTC().Format(time.RFC3339)
 	tasks.saveLocked()
 	tasks.mu.Unlock()
 	kickTaskLoop()
@@ -706,6 +1212,7 @@ func resetTaskQueue() {
 	tasks.items = map[string]*Task{}
 	tasks.order = nil
 	tasks.waits = map[string]chan *Task{}
+	tasks.runs = map[string]context.CancelFunc{}
 	tasks.mu.Unlock()
 }
 
@@ -722,10 +1229,14 @@ func failTasksForConversation(convID string) {
 		if t == nil || t.ConversationID != convID {
 			continue
 		}
-		if t.Status == taskPending || t.Confirm {
+		if normalizeTaskStatus(t.Status) == taskQueued || t.Confirm {
 			t.Status = taskFailed
 			t.Result = "话题已关闭"
+			t.Error = t.Result
 			t.Confirm = false
+			now := taskNow().UTC().Format(time.RFC3339)
+			t.FinishedAt = now
+			t.UpdatedAt = now
 			changed = true
 		}
 	}

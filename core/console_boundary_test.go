@@ -91,6 +91,55 @@ func consoleBoundaryPayload(t *testing.T, rec *httptest.ResponseRecorder) map[st
 	return payload
 }
 
+func TestMasterConsoleOnlyCodeMutationRoutes(t *testing.T) {
+	setupConsoleBoundary(t)
+	opsToken, _, err := CreateAPIKey("w15-ops", RoleOps, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	masterToken, _, err := CreateAPIKey("w15-master", RoleMaster, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetUserRole("wave15-ops", RoleOps); err != nil {
+		t.Fatal(err)
+	}
+	opsCookies := consoleSessionCookies(t, "wave15-ops")
+	masterCookies := consoleSessionCookies(t, consoleAdminID)
+	routes := []string{
+		"/jiying/api/feature/install",
+		"/jiying/api/feature/update",
+		"/jiying/api/feature/delete",
+		"/jiying/api/script/install",
+		"/jiying/api/script/delete",
+		"/jiying/api/skill/install",
+		"/jiying/api/skill/delete",
+		"/jiying/api/market/install",
+		"/jiying/api/market/delete",
+		"/jiying/api/market/publish",
+	}
+	for _, path := range routes {
+		cases := []struct {
+			name    string
+			token   string
+			cookies []*http.Cookie
+			want    int
+		}{
+			{"anonymous", "", nil, http.StatusUnauthorized},
+			{"ops-bearer", opsToken, nil, http.StatusForbidden},
+			{"ops-session", "", opsCookies, http.StatusForbidden},
+			{"master-bearer", masterToken, nil, http.StatusForbidden},
+			{"master-session", "", masterCookies, http.StatusOK},
+		}
+		for _, tc := range cases {
+			rec := consoleBoundaryRequest(t, http.MethodPost, path, "name=wave15-missing", tc.token, tc.cookies)
+			if rec.Code != tc.want {
+				t.Fatalf("%s %s: want %d, got %d body=%s", tc.name, path, tc.want, rec.Code, rec.Body.String())
+			}
+		}
+	}
+}
+
 func TestAPIKeyCannotWriteConsoleBoundary(t *testing.T) {
 	setupConsoleBoundary(t)
 	masterToken, _, err := CreateAPIKey("w9-master", RoleMaster, 0)

@@ -69,11 +69,21 @@ func TestOpenAPIHasSecuritySchemesAndPaths(t *testing.T) {
 	if !ok || schemes["bearerAuth"] == nil || schemes["cookieAuth"] == nil {
 		t.Fatal("OpenAPI 缺少 bearerAuth 或 cookieAuth")
 	}
+	install := paths["/jiying/api/feature/install"].(gin.H)["post"].(gin.H)["requestBody"].(gin.H)["content"].(gin.H)["application/x-www-form-urlencoded"].(gin.H)["schema"].(gin.H)["properties"].(gin.H)
+	for _, field := range []string{"auth_type", "auth_header", "auth_secret", "timeout_seconds", "max_retries"} {
+		if install[field] == nil {
+			t.Fatalf("OpenAPI feature/install 缺少字段 %s", field)
+		}
+	}
+	update := paths["/jiying/api/feature/update"].(gin.H)["post"].(gin.H)["description"].(string)
+	if !strings.Contains(update, "auth_secret") || !strings.Contains(update, "留空保存保持原值") {
+		t.Fatalf("OpenAPI feature/update 未说明密钥更新语义: %s", update)
+	}
 }
 
 func TestAIDocsCoverMultiAppContract(t *testing.T) {
 	guide := buildAIGuide("http://127.0.0.1:8080", RoleMaster, false)
-	for _, want := range []string{"多应用与会话归属", "relay_app_id", "source=app", "apps_locked", "reset_apps", "app_systems", "apps: app-id-1", "user_apps", "identity=auto"} {
+	for _, want := range []string{"多应用与会话归属", "relay_app_id", "source=app", "apps_locked", "reset_apps", "app_systems", "apps: app-id-1", "user_apps", "identity=auto", "auth_type=none|bearer|header|hmac_sha256", "auth_secret_set"} {
 		if !strings.Contains(guide, want) {
 			t.Errorf("ai.txt 缺少多应用说明: %q", want)
 		}
@@ -83,7 +93,7 @@ func TestAIDocsCoverMultiAppContract(t *testing.T) {
 		docs[ep.Method+" "+ep.Path] = ep.Summary + " " + ep.Notes
 	}
 	checks := map[string][]string{
-		"POST /jiying/api/feature/update":           {"apps_locked", "reset_apps", "user_apps"},
+		"POST /jiying/api/feature/update":           {"apps_locked", "reset_apps", "user_apps", "auth_secret_set"},
 		"GET /jiying/api/conversations":             {"relay_app_"},
 		"GET /jiying/api/messages":                  {"source=app"},
 		"GET /jiying/api/conversation/capabilities": {"app_online", "app_known"},
@@ -120,11 +130,14 @@ func TestAIDocsAreFilteredByScope(t *testing.T) {
 	if strings.Contains(readonlyGuide, "script/install") {
 		t.Fatal("只读密钥指南不应包含写接口")
 	}
-	if !strings.Contains(buildAIGuide("http://example.test", RoleOps, false), "script/install") {
-		t.Fatal("ops 指南应包含插件安装入口")
+	if strings.Contains(buildAIGuide("http://example.test", RoleOps, false), "script/install") {
+		t.Fatal("ops 指南不应包含仅主控可用的插件安装入口")
 	}
-	if !strings.Contains(buildAIGuide("http://example.test", RoleMaster, false), "/jiying/api/keys") {
-		t.Fatal("master 指南应包含密钥管理入口")
+	masterGuide := buildAIGuide("http://example.test", RoleMaster, false)
+	for _, want := range []string{"/jiying/api/keys", "script/install", "仅主控控制台"} {
+		if !strings.Contains(masterGuide, want) {
+			t.Fatalf("master 指南应包含 %q", want)
+		}
 	}
 
 	cases := map[string]int{

@@ -105,11 +105,6 @@ func UserRole(userID string) string {
 	if userID == "" {
 		return ""
 	}
-	// 插件脚本使用专用口令登录，只授予执行与写入插件所需的最小权限。
-	// 它不能继承控制台管理员身份，避免用户可编辑的脚本获得主控权限。
-	if userID == ScriptConsoleUser {
-		return RoleOps
-	}
 	if IsMaster(userID) || IsConsoleAdmin(userID) {
 		return RoleMaster
 	}

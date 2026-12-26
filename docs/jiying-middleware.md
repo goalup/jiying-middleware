@@ -62,11 +62,22 @@
 
 ## 任务
 
-聊天、定时、外部 webhook 进同一个队列。一条任务记录功能名、参数、会话、发起人、状态和结果。状态为待执行、待确认、执行中、完成、失败、已取消、超时，单任务执行超时默认 2 分钟；记录耗时、重试次数与错误码。重启时，执行中的任务改回待执行。
+聊天、定时、Webhook 进同一个队列。一条任务记录功能名、参数、会话、发起人、状态和结果。状态为 `queued`、`waiting_confirmation`、`running`、`succeeded`、`failed`、`retrying`、`dead_letter`、`canceled`，兼容旧记录中的 `pending`、`done`、`timeout` 并归一化；单任务执行超时默认 2 分钟，记录耗时、尝试次数、最大重试次数与错误码。重启时，`running` 任务会记录 `PROCESS_RESTARTED`，仍有重试额度则进入 `retrying`，额度用尽进入 `dead_letter`，关闭重试则落 `failed`。
 
-定时沿用现有 cron 调度器。到点由调度器直接异步执行，执行结果写入任务记录；纯文本命令会派发回绑定的会话。
+定时沿用现有 cron 调度器。到点由调度器创建 `source=cron:<id>` 的统一队列任务，队列负责超时、取消与自动重试；手动 `/cron/run` 同样落入任务记录，纯文本命令仍可派发回绑定的会话。
+
+Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `source=webhook:<id>` 的队列任务并执行目标功能。原始正文同时作为任务 `args` 传递；JavaScript 通过全局 `webhookBody` 读取，Python 通过环境变量 `JIYING_WEBHOOK_BODY` 读取。Webhook 配置与密钥加密落盘规则见下节。
 
 需要确认的功能先发选择卡片，用户点确认才入队执行。取消则标记失败，不调用外部服务。
+
+## 签名入站 Webhook
+
+- 源配置：`id`、`name`、`enabled`、`secret`、`target_feature_id`（必须指向已存在功能）、`max_body_bytes`（默认 65536，范围 1-1 MiB）、`rate_limit_per_min`（默认 60，范围 1-100000）、`ip_allowlist`（IP/CIDR 列表）以及创建/更新时间。配置持久化到 bbolt 桶键 `jiying_webhooks`；secret 复用 `enc:v1:` 加密存储，管理列表、更新响应和审计均不回显，只有创建响应返回一次明文 secret。
+- 管理接口：`GET /jiying/api/webhooks`、`POST /jiying/api/webhooks`、`POST /jiying/api/webhooks/update`、`POST /jiying/api/webhooks/delete`、`POST /jiying/api/webhooks/toggle`。全部要求登录后的主控浏览器会话；API Key 即使具备 master scope 也被拒绝。
+- 入站入口：`POST /webhook/<source_id>`，不挂控制台登录组，不要求 Cookie 或 API Key；非 POST 统一返回 405。校验顺序为源存在且启用、来源 IP 白名单、请求体大小、三个签名头齐全、时间戳在 ±300 秒、Nonce 为 8-128 个安全字符且同源 10 分钟内不可重复、HMAC-SHA256 常量时间比较、固定一分钟限流与 Nonce 记录。
+- 签名格式：`hex(HMAC-SHA256(secret, timestamp + "." + nonce + "." + rawBody))`，请求头为 `X-Relay-Timestamp`、`X-Relay-Nonce`、`X-Relay-Signature`。缺头或错签返回 401，过期返回 401，重放 Nonce 返回 409，IP 拒绝返回 403，正文超限返回 413，限流返回 429 并带 `Retry-After`，源不存在或未启用返回 404。
+- 入队执行：校验通过后以 `Silent=true` 创建统一队列任务，`source` 为 `webhook:<id>`，默认执行超时为 120 秒；成功返回 202 `{task_id, status:"queued"}`。审计记录 `webhook.trigger`，只包含 `source_id`、任务 ID、状态码和正文大小，不记录 secret 或正文。原始正文传给功能时保留在任务上下文中，同时按 16 KiB 上限截断后作为 `args` 与脚本上下文传递。
+- 控制台：提供 Webhook 列表、新建、编辑、启停、删除与签名示例；配置弹窗可选择已启用功能，示例弹窗用浏览器 WebCrypto 在本地按相同规则生成签名与 curl 命令，secret 不提交到服务端。
 
 ## 功能目录
 
@@ -75,7 +86,7 @@
 类型三种：
 
 - 内置：状态、日志、帮助、插件列表、定时列表、任务列表。
-- HTTP：主控登记一个地址。调用时 POST JSON，带功能名、参数和用户 ID。
+- HTTP：主控登记一个地址。调用时 POST JSON，带功能名、参数和用户 ID。可选鉴权支持 `none`、`bearer`、自定义请求头 `header` 与 `hmac_sha256`；`auth_secret` 使用本地静态密钥加密保存，列表只返回 `auth_secret_set`，编辑留空保持原值。`timeout_seconds` 取值 5-120，默认 60；`max_retries` 取值 0-3，默认 0，仅对网络错误及 `408/429/502/503/504` 重试，退避带抖动并服从请求取消。HMAC 发送 `X-Relay-Timestamp` 与 `X-Relay-Signature`，签名为 `hex(HMAC-SHA256(secret, timestamp + "." + rawBody))`。出站请求按协议、主机与路径进程内熔断，默认连续失败 5 次后打开 30 秒，可用 `JIYING_HTTP_BREAKER_THRESHOLD` 与 `JIYING_HTTP_BREAKER_OPEN_SEC` 调整，冷却后允许一次半开探测，成功即恢复。
 - 脚本：指向 `scripts/` 下的文件。
 
 范围是 `public` 或 `master`。停用后命令和后续 Agent 都看不到它。
@@ -176,6 +187,7 @@
 - 顶栏提供深浅色主题切换：默认深色，切换后写入 `localStorage`，登录页与主控制台共用同一偏好；`<head>` 内联脚本在样式加载前写入 `data-bs-theme`，避免首帧闪白。两套主题共用同一组设计令牌，基于 Bootstrap 5.3 的 `data-bs-theme` 生效。
 - 提交类弹窗（运行功能、安装功能、新建定时、接入应用、上架插件）只在后端返回成功时关闭；失败时保持打开并保留已填内容，便于修正后重试，无需重新输入。
 - 列表类面板把「加载失败」与「空数据」分开呈现：接口报错时显示错误态与「重试」按钮（原地重跑该加载函数），不再与空态混用，网络恢复后可一键恢复列表，无需刷新整页。覆盖插件、功能、市场、连接池、权限、审计以及任务队列 / 定时任务 / Agent 工具列表；表格内的错误态包在 `tr`/`td` 中，避免块级元素被浏览器移出 `tbody` 破坏表格布局。
+- 控制台 Webhook 页位于「运行」分组，仅主控浏览器会话可见；列表、新建、编辑、启停、删除与导航项都服从同一权限边界。
 - 顶栏在登录后显示当前角色等级（主人 / 运营 / 只读），取自 `GET /jiying/api/roles` 的 `me` 字段，便于用户判断可执行的操作范围。
 - 前端内置全局错误采集（`window.__jsErrors` 保留最近 20 条未捕获异常与 Promise 拒绝），自测脚本据此判定页面无 JS 错误。
 - 媒体能力贯穿功能与脚本：脚本可上传临时文件、读取签名地址与内容，并把图片、文件、卡片等结果发回会话。
@@ -248,9 +260,10 @@
 
 - 执行账本：`core/executions.go` 记录定时、手动与流程执行，内存保留最近 500 条，并异步单槽落盘到 `executions.json`（权限 `0600`，临时文件 + rename）；记录字段包含 `id` / `kind` / `name` / `command` / `status` / `started_at` / `finished_at` / `duration_ms` / `owner` / `trace_id` / `detail` / `error`。状态取 `success` / `failed` / `timeout` / `skipped` / `running`。
 - 查询接口：`GET /jiying/api/executions?kind=&status=&name=&limit=`，按类型、状态与名称过滤；执行详情可在控制台打开并跳转运行日志按 `trace_id` 查找。
-- 定时执行：`runCronCmd` 按任务 `owner_role` / `owner` 解析执行身份，写入开始与结束记录，并真实回写 `last_run` / `last_success` / `last_status` / `last_error` / `run_count` / `fail_count`；连续失败 3 次自动停用任务（`status=false`），panic 会被捕获并记为失败。
-- 下次运行：`GET /jiying/api/crons` 按 cron 表达式计算并返回 `next_run_at`，控制台直接展示；`POST /jiying/api/cron/update` 可修改名称、表达式与命令并立即重排，非法表达式或命令返回错误且保留原任务；`POST /jiying/api/cron/run` 可立即触发一次，执行异步进行，结果进入执行记录。
-- 命令格式：定时任务接受纯系统命令名，或 JSON 功能命令 `{"type":"feature","feature":"功能名","args":"参数","conversation_id":"会话 ID"}`；`type=command` 可显式包装系统命令。功能模式会校验功能存在与 `conversation_id` 合法性，执行超时 2 分钟。系统命令若标记 `Admin`，仅 `system` / 主人 / `admin` 可运行，避免通过定时任务提权。
+- 定时执行：定时与手动运行统一创建 `Feature=cron:<name>`、`Source=cron:<id>` 的 Task，执行身份继续按 `owner_role` / `owner` 解析；队列负责超时（`timeout_sec`，默认 120）与重试（`max_retries`，默认 0，最多 5），完成后回写 `last_run_at` / `last_run` / `last_success` / `last_status` / `last_error` / `run_count` / `fail_count`，历史保留在任务与执行台账；连续失败 3 次自动停用任务（`status=false`），panic 会被捕获为执行错误并可按队列策略重试。`max_retries=0` 显式关闭该任务自动重试且不受全局默认值影响。
+- 调度选项：`CronCmd` 兼容新增 `timezone`（IANA 时区，空为服务本地）、`timeout_sec`（1-3600）、`max_retries`（0-5）、`overlap=skip|allow`（默认 skip）、`catch_up`（默认 false）；旧 JSON 缺失字段按默认值归一化。`overlap=skip` 时同一 cron 已有 queued/running/retrying 任务会跳过并记录日志与 `cron.overlap_skip` 审计；`overlap=allow` 允许并行。`catch_up=true` 仅在启动/加载时判断最近一次计划是否已过且 `last_run_at`/`last_run` 早于它，最多补跑一次，不回溯多条历史。
+- 下次运行：`GET /jiying/api/crons` 按任务时区计算并返回 `next_run_at`，并返回 `last_run_at`，控制台展示时区与可靠性选项；`POST /jiying/api/cron/update` 可修改名称、表达式、命令及上述选项并立即重排，非法表达式、时区、数值（timeout_sec/max_retries）、overlap 或命令返回错误且保留原任务；`POST /jiying/api/cron/run` 可立即入队一次，结果进入任务与执行记录。
+- 命令格式：定时任务接受纯系统命令名，或 JSON 功能命令 `{"type":"feature","feature":"功能名","args":"参数","conversation_id":"会话 ID"}`；`type=command` 可显式包装系统命令。功能模式会校验功能存在与 `conversation_id` 合法性，默认执行超时 2 分钟，可由 `timeout_sec` 覆盖。系统命令若标记 `Admin`，仅 `system` / 主人 / `admin` 可运行，避免通过定时任务提权。
 
 ### 账号会话持久化与健康
 
@@ -356,8 +369,9 @@
 
 ### 插件运行环境与失败详情
 
-- 控制台环境注入：Python 插件子进程新增 `JIYING_PORT`、`JIYING_BASE_URL`（本机 `127.0.0.1` 控制台地址）、`JIYING_CONSOLE_USER`、`JIYING_CONSOLE_PASS`。控制台账号固定为 `script`，口令是首次使用时随机生成并以 AES-GCM 加密保存的专用令牌，登录后只获得运维（ops）权限，不会继承控制台管理员；即应账号密码不再注入脚本。需要账号身份时使用 `JIYING_ACCOUNT_BASE_URL` / `JIYING_ACCOUNT_EMAIL`，密码始终留在服务端。仅管理员安装的插件可执行；插件自身配置的同名变量仍可覆盖。
-- 输出脱敏：脚本成功/失败输出、任务结果、审计与 Agent 工具回灌统一经过 `redactSecretText`，账号密码与脚本控制台令牌替换为 `***`；任务详情不再展示原始凭据。
+- 脚本运行环境：Python 插件仅注入本次沙箱所需的 `JIYING_PORT`、`JIYING_BASE_URL`（本机 `127.0.0.1` 回环地址）与发送能力令牌；不再注入 `JIYING_CONSOLE_USER`、`JIYING_CONSOLE_PASS` 或 `JIYING_RES_HOME`，旧脚本控制台账号与登录分支已移除。需要账号身份时仅 `identity=user` 功能额外注入 `JIYING_ACCOUNT_BASE_URL` / `JIYING_ACCOUNT_EMAIL`，密码始终留在服务端。仅主控控制台可安装或修改代码，插件自身配置的同名变量仍可覆盖默认环境值。
+- 一次性发送能力：每次带会话上下文的 Python 执行生成随机 `JIYING_SCRIPT_TOKEN`，30 秒内有效、只可成功使用一次，并绑定本次 `convID/replyTo`。插件通过仅回环可访问的 `POST /internal/script/send` 发送 text / markdown / image / file（JSON，请求体上限 1 MiB，拒绝浏览器上下文），不能读取配置、审计或操作其他会话；执行结束后令牌立即撤销。
+- 输出脱敏：脚本成功/失败输出、任务结果、审计与 Agent 工具回灌统一经过 `redactSecretText`，账号密码等已知敏感值替换为 `***`；任务详情不再展示原始凭据。
 - 失败详情：脚本非零退出时合并 `stderr` 与 `stdout`（各带标签，总计截断 2000 字符）返回。插件把错误 JSON 打印到 stdout 时不再只剩 `exit status 1`，Agent 与任务列表都能看到真实原因。
 - 账号通道边界：账号通道只有 HTTP 会话与 token，不存在应用通道那样的实时事件流；「账号侧收到入站消息」依赖应用通道，文档与就绪检查均按此语义描述。
 
@@ -380,7 +394,7 @@
 
 - 媒体下载：`ReadFileContent` 在请求前校验临时文件 URL，并通过 `safeOutboundHTTPClient` 在建立连接时重新解析、校验 IP（防 DNS 重绑定），重定向逐跳校验，最多 5 次；`JIYING_ALLOW_PRIVATE_HOSTS=1` 仍可放行私网自建部署，云元数据地址始终拒绝。
 - 脚本进程组：Python 脚本及其子进程使用独立进程组，超时或取消时整组终止；工作目录切换到脚本所在目录，便于读取同目录数据文件。
-- 任务队列：默认 2 个 worker 并发消费，单个慢插件不再阻塞后续任务；执行完成一个任务后若仍有待执行任务，会唤醒其他 worker。
+- 任务队列：默认 2 个 worker 并发消费，单个慢插件不再阻塞后续任务；执行完成一个任务后若仍有待执行任务，会唤醒其他 worker。worker 数量、单任务超时、自动重试次数与退避可由 `JIYING_TASK_WORKERS`（默认 2）、`JIYING_TASK_TIMEOUT_SEC`（默认 120）、`JIYING_TASK_MAX_RETRIES`（默认 1，范围 0–5，0 关闭）与 `JIYING_TASK_RETRY_BACKOFF_SEC`（基础秒数或逗号分隔序列）配置。
 
 ### 多应用会话归属与展示（2026-10-18）
 
@@ -403,6 +417,7 @@
 ### 插件应用范围与按应用提示（2026-10-19）
 
 - 手动应用范围：功能记录新增 `apps_locked`。控制台保存应用范围后，插件重新扫描或重装只同步分类与服务，不再用清单覆盖手动范围；`POST /jiying/api/feature/update` 支持 `apps`（JSON 数组，`*` 表示全部应用）与 `reset_apps=true` 恢复清单声明。
+- 出站连接池：`safeOutboundHTTPClientWithJar` 复用共享 `http.Transport`（`MaxIdleConns=100`、`MaxIdleConnsPerHost=10`、`IdleConnTimeout=90s`、HTTP/2、TLS 握手 10 秒、响应头 15 秒），每次请求仍独立设置超时、CookieJar 与重定向校验；`DialContext` 在建立连接时重新解析并校验目标 IP，保留 SSRF、私网拦截与 DNS 重绑定防护。HTTP 功能日志只记录脱敏 URL、尝试次数与状态码，不记录密钥或请求/响应正文。
 - 范围归一：应用 ID 去空、忽略大小写去重；包含 `*` 时统一存为 `["*"]`，空范围表示全部应用。执行与工具契约都按会话归属应用裁剪，未授权应用不会拿到该功能。
 - 插件入口：插件列表与应用范围按钮可直接打开功能详情；脚本行点击进入编辑。功能详情可调整 HTTP 地址、权限范围、调用身份、确认策略与应用范围。
 - 按应用系统提示：Agent 配置新增 `app_systems`，`POST /jiying/api/agent/app-system` 写入或清除单个应用的提示；为空时继承全局系统提示。运行 Agent 时按 `appIDForConversation` 选择提示，并使用同一应用的工具契约。
@@ -411,10 +426,19 @@
 
 ### 权限收口、定时编辑与调度观测（2026-10-19）
 
-- 任务归属：`GET /jiying/api/tasks` 主控返回全部，其他身份只返回本人发起的任务；显式 `user_id` 查询也不能突破该范围。`task/retry` 与 `task/delete` 先经 `TaskForActor` 校验归属，主控可操作全部，其他身份只能操作自己的任务，拒绝、失败与成功都会写审计。系统内部调用仍走 `RetryTask` / `DeleteTask`，保持全量语义。
+- 任务归属：`GET /jiying/api/tasks` 主控返回全部，其他身份只返回本人发起的任务；显式 `user_id` 查询也不能突破该范围。`task/retry`、`tasks/cancel` 与 `task/delete` 先经 `TaskForActor` 校验归属，主控可操作全部，其他身份只能操作自己的任务，拒绝、失败与成功都会写审计。系统内部调用仍走 `RetryTask` / `DeleteTask`，保持全量语义。
 - 定时编辑：新增 `POST /jiying/api/cron/update`，按 `id` 更新 `name` / `cron` / `command` / `chat_id`，未传字段保持不变。更新前校验表达式、功能命令与归属，成功后先移除旧调度再挂载新调度，避免留下旧触发器；失败路径不修改原任务。控制台定时任务行新增编辑入口并复用新建弹窗。
 - 定时可见性：`CronCmdsSnapshotFor` 按调用者裁剪，主控看全部，其他身份只看本人创建的任务；`cronManageable` 以角色为准，只读 API Key 即使用户是主控也不能管理他人任务。AI 文档中的定时列表同样按调用者裁剪。
-- 调度指标：`/metrics` 新增 `jiying_task_queue_wait_seconds`（入队到开始执行）、`jiying_task_duration_seconds`（执行耗时）与 `jiying_task_completed_total{status}`，均为 Prometheus 文本格式并带累计桶；不引入第三方依赖，桶覆盖 10ms~120s。
+- 调度指标：`/metrics` 新增 `jiying_task_queue_wait_seconds`（入队到开始执行）、`jiying_task_duration_seconds`（执行耗时）与 `jiying_task_completed_total{status}`，均为 Prometheus 文本格式并带累计桶；不引入第三方依赖，桶覆盖 10ms~120s。任务队列 gauge 同时暴露 `queued`、`retrying`、`running`、`succeeded`、`failed`、`dead_letter`、`waiting_confirmation`、`canceled`、`timeout`，并保留 `pending` / `done` 兼容序列。
+
+### 任务队列可靠性与取消（2026-12-26）
+
+- 状态机：`queued` → `running` → `succeeded` / `failed` / `dead_letter`；可重试失败进入 `retrying` 并按 `next_retry_at` 退避再次执行，取消进入 `canceled`；旧记录中的 `pending`、`done`、`timeout` 仍可读取并归一化。`Task` 增加 `attempt`、`max_retries`、`next_retry_at`、`canceled_at`、`error` 字段。
+- 自动重试：失败或超时后若当前尝试次数未超过 `max_retries`，任务进入 `retrying` 并按 `JIYING_TASK_RETRY_BACKOFF_SEC` 计算下次执行时间；超过上限进入 `dead_letter`。`JIYING_TASK_MAX_RETRIES=0` 关闭自动重试，失败直接落 `failed`；手动重试仍通过 `POST /jiying/api/task/retry` 保留。
+- 取消：`POST /jiying/api/tasks/cancel`（RoleOps）可取消 `queued` / `retrying` / `running`；running 任务会取消其 `context` 中断执行并保持 `canceled`，不再自动重试。操作者只能取消本人任务，主控可取消全部，拒绝与成功均记录 `task.cancel` 审计。
+- 重启恢复：已入队 `queued` 与 `waiting_confirmation` 任务保留；上次处于 `running` 的任务恢复时标记 `PROCESS_RESTARTED`，若仍有重试额度则进入 `retrying` 并递增尝试次数，额度用尽进入 `dead_letter`，关闭重试则落 `failed`，避免静默丢失任务。
+- 持久化裁剪：落盘与内存快照都保留全部活跃任务（`queued` / `running` / `retrying` / `waiting_confirmation`）以及最近 200 条终态任务，活跃任务不会被历史数量上限截断。
+- 控制台：任务页状态筛选与徽标覆盖 `queued` / `retrying` / `dead_letter` / `succeeded` 等新状态，列表显示错误摘要、尝试次数与耗时；`queued` / `retrying` / `running` 提供「取消任务」按钮，`failed` / `timeout` / `dead_letter` 保留「重试」按钮；详情补充尝试次数、下次重试、取消时间与错误信息。
 
 ## 当前实现补充（2026-12-24）
 

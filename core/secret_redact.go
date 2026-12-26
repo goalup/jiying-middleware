@@ -25,7 +25,7 @@ var redactPatterns = []struct {
 // redactSecretValues 收集当前进程中可能出现在输出、日志或审计里的敏感值。
 // 读取失败时忽略对应来源，保证日志路径不会因存储异常中断。
 func redactSecretValues() []string {
-	values := []string{scriptConsoleTokenForRedaction(), CurrentAccountConfig().Password}
+	values := []string{CurrentAccountConfig().Password}
 	if key := strings.TrimSpace(LoadAgentConfig().APIKey); key != "" {
 		values = append(values, key)
 	}
@@ -35,6 +35,22 @@ func redactSecretValues() []string {
 	for _, account := range loadAccountConns() {
 		values = append(values, account.Secret)
 	}
+	features.mu.RLock()
+	for _, feature := range features.items {
+		if feature != nil && feature.Kind == "http" {
+			if feature.AuthSecret != "" {
+				stored := strings.TrimSpace(feature.AuthSecret)
+				if strings.HasPrefix(stored, secretEncPrefix) {
+					if secret := strings.TrimSpace(redactDecryptSecret(stored)); secret != "" {
+						values = append(values, secret)
+					}
+				} else {
+					values = append(values, stored)
+				}
+			}
+		}
+	}
+	features.mu.RUnlock()
 	legacy := loadRelayConn()
 	values = append(values, legacy.App.AppSecret, legacy.Account.Secret)
 	if BucketApp != nil {
@@ -63,6 +79,18 @@ func redactSecretValues() []string {
 		}
 	}
 	return values
+}
+
+func redactDecryptSecret(stored string) string {
+	if stored == "" || !strings.HasPrefix(stored, secretEncPrefix) {
+		return stored
+	}
+	key, err := relaySecretKey()
+	if err != nil {
+		return ""
+	}
+	plain, _ := openWithKeyQuiet(key, stored)
+	return plain
 }
 
 func redactURLSecrets(text string) string {

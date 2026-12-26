@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -348,14 +349,14 @@ func registerJiyingAPI() {
 	g.GET("/overview", jiyingAPIOverview)
 	g.GET("/features", jiyingAPIFeatures)
 	g.POST("/feature/toggle", requireRole(RoleOps), jiyingAPIFeatureToggle)
-	g.POST("/feature/install", requireRole(RoleOps), jiyingAPIFeatureInstall)
-	g.POST("/feature/update", requireRole(RoleOps), jiyingAPIFeatureUpdate)
-	g.POST("/feature/delete", requireRole(RoleOps), jiyingAPIFeatureDelete)
+	g.POST("/feature/install", requireRole(RoleMaster), requireConsoleSession, jiyingAPIFeatureInstall)
+	g.POST("/feature/update", requireRole(RoleMaster), requireConsoleSession, jiyingAPIFeatureUpdate)
+	g.POST("/feature/delete", requireRole(RoleMaster), requireConsoleSession, jiyingAPIFeatureDelete)
 	g.POST("/feature/run", requireRole(RoleOps), jiyingAPIFeatureRun)
 	g.GET("/scripts", jiyingAPIScripts)
 	g.POST("/script/get", requireRole(RoleOps), jiyingAPIScriptGet)
-	g.POST("/script/install", requireRole(RoleOps), jiyingAPIScriptInstall)
-	g.POST("/script/delete", requireRole(RoleOps), jiyingAPIScriptDelete)
+	g.POST("/script/install", requireRole(RoleMaster), requireConsoleSession, jiyingAPIScriptInstall)
+	g.POST("/script/delete", requireRole(RoleMaster), requireConsoleSession, jiyingAPIScriptDelete)
 	g.POST("/script/run", requireRole(RoleOps), jiyingAPIScriptRun)
 	g.POST("/script/config", requireRole(RoleOps), jiyingAPIScriptConfigGet)
 	g.POST("/script/config/save", requireRole(RoleOps), jiyingAPIScriptConfigSave)
@@ -367,6 +368,7 @@ func registerJiyingAPI() {
 	g.POST("/cron/run", requireRole(RoleOps), jiyingAPICronRun)
 	g.GET("/executions", jiyingAPIExecutions)
 	g.GET("/tasks", jiyingAPITasks)
+	g.POST("/tasks/cancel", requireRole(RoleOps), jiyingAPITaskCancel)
 	g.POST("/task/retry", requireRole(RoleOps), jiyingAPITaskRetry)
 	g.POST("/task/delete", requireRole(RoleOps), jiyingAPITaskDelete)
 	g.GET("/conversations", jiyingAPIConversations)
@@ -521,12 +523,38 @@ func jiyingAPIFeatureInstall(c *gin.Context) {
 		jiyingErr(c, err.Error())
 		return
 	}
-	if err := UpsertFeature(Feature{Name: name, Kind: "http", Target: url, Scope: "master", Identity: "app", Enabled: true, Confirm: true}); err != nil {
+	feature := Feature{Name: name, Kind: "http", Target: url, Scope: "master", Identity: "app", Enabled: true, Confirm: true}
+	if raw := strings.TrimSpace(c.PostForm("auth_type")); raw != "" {
+		feature.AuthType = raw
+	}
+	if raw, ok := c.GetPostForm("auth_header"); ok {
+		feature.AuthHeader = strings.TrimSpace(raw)
+	}
+	if raw, ok := c.GetPostForm("auth_secret"); ok {
+		feature.AuthSecret = strings.TrimSpace(raw)
+	}
+	if raw := strings.TrimSpace(c.PostForm("timeout_seconds")); raw != "" {
+		v, parseErr := strconv.Atoi(raw)
+		if parseErr != nil {
+			jiyingErr(c, "超时秒数需为整数")
+			return
+		}
+		feature.TimeoutSeconds = v
+	}
+	if raw := strings.TrimSpace(c.PostForm("max_retries")); raw != "" {
+		v, parseErr := strconv.Atoi(raw)
+		if parseErr != nil {
+			jiyingErr(c, "重试次数需为整数")
+			return
+		}
+		feature.MaxRetries = v
+	}
+	if err := UpsertFeature(feature); err != nil {
 		RecordAudit(consoleUser(c), "feature.install", name, auditURL(url), "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), "feature.install", name, auditURL(url), "成功")
+	RecordAudit(consoleUser(c), "feature.install", name, auditFeatureChanges(feature), "成功")
 	jiyingJSON(c, "已安装功能 "+name)
 }
 
@@ -563,6 +591,34 @@ func jiyingAPIFeatureUpdate(c *gin.Context) {
 		v := c.PostForm("confirm") == "true" || c.PostForm("confirm") == "1"
 		patch.Confirm = &v
 	}
+	if _, ok := c.GetPostForm("auth_type"); ok {
+		v := strings.ToLower(strings.TrimSpace(c.PostForm("auth_type")))
+		patch.AuthType = &v
+	}
+	if _, ok := c.GetPostForm("auth_header"); ok {
+		v := strings.TrimSpace(c.PostForm("auth_header"))
+		patch.AuthHeader = &v
+	}
+	if _, ok := c.GetPostForm("auth_secret"); ok {
+		v := strings.TrimSpace(c.PostForm("auth_secret"))
+		patch.AuthSecret = &v
+	}
+	if _, ok := c.GetPostForm("timeout_seconds"); ok {
+		v, parseErr := strconv.Atoi(strings.TrimSpace(c.PostForm("timeout_seconds")))
+		if parseErr != nil {
+			jiyingErr(c, "超时秒数需为整数")
+			return
+		}
+		patch.TimeoutSeconds = &v
+	}
+	if _, ok := c.GetPostForm("max_retries"); ok {
+		v, parseErr := strconv.Atoi(strings.TrimSpace(c.PostForm("max_retries")))
+		if parseErr != nil {
+			jiyingErr(c, "重试次数需为整数")
+			return
+		}
+		patch.MaxRetries = &v
+	}
 	if raw, ok := c.GetPostForm("apps"); ok {
 		raw = strings.TrimSpace(raw)
 		var apps []string
@@ -590,8 +646,67 @@ func jiyingAPIFeatureUpdate(c *gin.Context) {
 		jiyingErr(c, err.Error())
 		return
 	}
-	RecordAudit(consoleUser(c), "feature.update", name, fmt.Sprintf("apps=%v user_apps=%v", patch.Apps, patch.UserApps), "成功")
+	RecordAudit(consoleUser(c), "feature.update", name, auditFeaturePatch(patch), "成功")
 	jiyingJSON(c, "ok")
+}
+
+// auditFeatureChanges 只记录配置字段名与目标地址，绝不把鉴权密钥带入审计。
+func auditFeatureChanges(f Feature) string {
+	fields := []string{"target=" + auditURL(f.Target)}
+	if f.AuthType != "" {
+		fields = append(fields, "auth_type="+featureAuthType(f.AuthType))
+	}
+	if f.AuthHeader != "" {
+		fields = append(fields, "auth_header")
+	}
+	if f.AuthSecret != "" {
+		fields = append(fields, "auth_secret")
+	}
+	if f.TimeoutSeconds > 0 {
+		fields = append(fields, "timeout_seconds")
+	}
+	if f.MaxRetries > 0 {
+		fields = append(fields, "max_retries")
+	}
+	return strings.Join(fields, " ")
+}
+
+func auditFeaturePatch(patch featurePatch) string {
+	fields := make([]string, 0, 12)
+	if patch.Target != nil {
+		fields = append(fields, "target="+auditURL(*patch.Target))
+	}
+	if patch.Scope != nil {
+		fields = append(fields, "scope")
+	}
+	if patch.Identity != nil {
+		fields = append(fields, "identity")
+	}
+	if patch.Confirm != nil {
+		fields = append(fields, "confirm")
+	}
+	if patch.SetApps {
+		fields = append(fields, fmt.Sprintf("apps=%v", patch.Apps))
+	}
+	if patch.SetUserApps {
+		fields = append(fields, fmt.Sprintf("user_apps=%v", patch.UserApps))
+	}
+	if patch.AuthType != nil {
+		fields = append(fields, "auth_type")
+	}
+	if patch.AuthHeader != nil {
+		fields = append(fields, "auth_header")
+	}
+	if patch.AuthSecret != nil && *patch.AuthSecret != "" {
+		fields = append(fields, "auth_secret")
+	}
+	if patch.TimeoutSeconds != nil {
+		fields = append(fields, "timeout_seconds")
+	}
+	if patch.MaxRetries != nil {
+		fields = append(fields, "max_retries")
+	}
+	return strings.Join(fields, " ")
 }
 
 func jiyingAPIFeatureDelete(c *gin.Context) {
@@ -887,13 +1002,33 @@ func jiyingAPICronAdd(c *gin.Context) {
 		}
 	}
 	actor, role := ConsoleActor(c)
-	cmd := &CronCmd{Name: name, Cron: spec, Command: command, Status: true, Type: []string{"web"}, Owner: actor, OwnerRole: role}
-	if chat != "" {
-		cmd.GroupManager = []string{chat}
+	fields := map[string]interface{}{
+		"name": name, "cron": spec, "command": command, "group_manager": chat,
 	}
-	id := ccs.add(cmd)
+	if v, ok := c.GetPostForm("timezone"); ok {
+		fields["timezone"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("timeout_sec"); ok {
+		fields["timeout_sec"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("max_retries"); ok {
+		fields["max_retries"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("overlap"); ok {
+		fields["overlap"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("catch_up"); ok {
+		fields["catch_up"] = parseCronBool(v)
+	}
+	cmd := AddCronCmdFrom(fields, actor, role)
+	if cmd == nil {
+		RecordAudit(consoleUser(c), "cron.add", name, spec+" "+command, "失败: 选项无效")
+		jiyingErr(c, "定时任务选项无效：请检查时区、timeout_sec(1-3600)、max_retries(0-5)、overlap(skip/allow)")
+		return
+	}
+	id := cmd.ID
 	RecordAudit(consoleUser(c), "cron.add", name, spec+" "+command, "成功")
-	jiyingJSON(c, gin.H{"id": id})
+	jiyingJSON(c, gin.H{"id": id, "next_run_at": nextCronRunFor(cmd, time.Now())})
 }
 
 func jiyingAPICronUpdate(c *gin.Context) {
@@ -944,7 +1079,23 @@ func jiyingAPICronUpdate(c *gin.Context) {
 		jiyingErr(c, err.Error())
 		return
 	}
-	cmd, err := UpdateCronCmd(id, map[string]interface{}{"name": name, "cron": spec, "command": command}, actor, role)
+	fields := map[string]interface{}{"name": name, "cron": spec, "command": command}
+	if v, ok := c.GetPostForm("timezone"); ok {
+		fields["timezone"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("timeout_sec"); ok {
+		fields["timeout_sec"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("max_retries"); ok {
+		fields["max_retries"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("overlap"); ok {
+		fields["overlap"] = strings.TrimSpace(v)
+	}
+	if v, ok := c.GetPostForm("catch_up"); ok {
+		fields["catch_up"] = parseCronBool(v)
+	}
+	cmd, err := UpdateCronCmd(id, fields, actor, role)
 	if err != nil {
 		RecordAudit(actor, "cron.update", id, spec+" "+command, "失败: "+err.Error())
 		jiyingErr(c, err.Error())
@@ -965,9 +1116,18 @@ func jiyingAPICronUpdate(c *gin.Context) {
 	RecordAudit(actor, "cron.update", id, spec+" "+command, "成功")
 	next := ""
 	if cmd.Status {
-		next = nextCronRun(cmd.Cron, time.Now())
+		next = nextCronRunFor(cmd, time.Now())
 	}
 	jiyingJSON(c, gin.H{"id": cmd.ID, "next_run_at": next})
+}
+
+func parseCronBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 // findCronByIDLocked 在已持有 ccs 锁时按 ID 查找任务。
@@ -1076,6 +1236,25 @@ func jiyingAPITaskRetry(c *gin.Context) {
 		return
 	}
 	RecordAudit(actor, "task.retry", id, taskAuditDetail(t), "成功")
+	jiyingJSON(c, "ok")
+}
+
+func jiyingAPITaskCancel(c *gin.Context) {
+	id := strings.TrimSpace(c.PostForm("id"))
+	actor := consoleUser(c)
+	all := requestRole(c) == RoleMaster
+	t := TaskForActor(id, actor, all)
+	if t == nil {
+		RecordAudit(actor, "task.cancel", id, "", "拒绝: 任务不存在或无权操作")
+		jiyingErr(c, "任务不存在或无权操作")
+		return
+	}
+	if err := CancelTaskAs(id, actor, all); err != nil {
+		RecordAudit(actor, "task.cancel", id, taskAuditDetail(t), "失败: "+err.Error())
+		jiyingErr(c, err.Error())
+		return
+	}
+	RecordAudit(actor, "task.cancel", id, taskAuditDetail(t), "成功")
 	jiyingJSON(c, "ok")
 }
 

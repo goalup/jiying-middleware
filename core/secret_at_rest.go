@@ -121,28 +121,36 @@ func openSecret(s string) string {
 }
 
 func openWithKey(key []byte, s string) string {
+	plain, ok := openWithKeyQuiet(key, s)
+	if !ok && s != "" && strings.HasPrefix(s, secretEncPrefix) {
+		GetMyLog().Warn("连接密钥解密失败，请重新配置")
+	}
+	return plain
+}
+
+// openWithKeyQuiet 解密密钥但不写日志，供日志脱敏等已持有日志锁的路径使用。
+func openWithKeyQuiet(key []byte, s string) (string, bool) {
 	if s == "" || !strings.HasPrefix(s, secretEncPrefix) {
-		return s
+		return s, true
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, secretEncPrefix))
 	if err != nil {
-		return ""
+		return "", false
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	if len(raw) < gcm.NonceSize() {
-		return ""
+		return "", false
 	}
 	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
 	if err != nil {
-		GetMyLog().Warn("连接密钥解密失败，请重新配置")
-		return ""
+		return "", false
 	}
-	return string(plain)
+	return string(plain), true
 }

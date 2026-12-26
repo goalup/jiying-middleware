@@ -24,6 +24,8 @@ func init() {
 	registerAgentAPI()
 	registerMarketAPI()
 	registerDingTalkAPI()
+	registerScriptCapabilityAPI()
+	registerWebhookAPI()
 }
 
 func registerJiyingConsole() {

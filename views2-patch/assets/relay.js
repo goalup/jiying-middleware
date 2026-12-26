@@ -42,6 +42,7 @@
     "nav.features": { zh: "功能管理", en: "Features" },
     "nav.agent": { zh: "Agent 工作台", en: "Agent" },
     "nav.cron": { zh: "定时任务", en: "Schedules" },
+    "nav.webhooks": { zh: "Webhook", en: "Webhooks" },
     "nav.executions": { zh: "执行记录", en: "Runs" },
     "nav.tasks": { zh: "任务队列", en: "Task queue" },
     "nav.audit": { zh: "审计日志", en: "Audit log" },
@@ -165,6 +166,16 @@
     "工作日 09:00执行一次": "Runs weekdays at 09:00",
     "每周一 09:00执行一次": "Runs Mondays at 09:00",
     "按秒 分 时 日 月 周填写": "Use sec min hour day month weekday",
+    "时区（可选）": "Timezone (optional)",
+    "执行超时（秒）": "Timeout (seconds)",
+    "最大重试次数": "Max retries",
+    "重叠策略": "Overlap policy",
+    "跳过（默认，已有排队/执行中任务时不重复触发）": "Skip (default; do not rerun while queued or running)",
+    "允许重叠": "Allow overlap",
+    "启动时补偿最近一次错过的执行": "Catch up the most recent missed run on startup",
+    "执行超时必须是 1-3600 的整数": "Timeout must be an integer from 1 to 3600",
+    "最大重试次数必须是 0-5 的整数": "Max retries must be an integer from 0 to 5",
+    "时区无效，请填写 IANA 时区名称，如 Asia/Shanghai": "Invalid timezone. Use an IANA name such as Asia/Shanghai",
     "每秒": "Every second",
     "每分钟": "Every minute",
     "每 10 分钟": "Every 10 min",
@@ -285,6 +296,44 @@
     "运行 / 失败": "Runs / fails",
     "调度": "Schedule",
     "按 cron 表达式执行系统命令或已启用功能，结果写入执行记录": "Run system commands or enabled features on a cron schedule; results are recorded under Runs",
+    "Webhook": "Webhooks",
+    "签名入站触发：外部系统按 HMAC 签名请求，校验后进入统一任务队列": "Signed inbound triggers: verify HMAC requests, then enqueue them on the shared task queue",
+    "新建 Webhook": "New webhook",
+    "暂无 Webhook": "No webhooks",
+    "新建 Webhook 后可获得一次性密钥、签名示例与安全回调地址。": "Create a webhook to get a one-time secret, signing example and secure callback URL.",
+    "Webhook 加载失败": "Failed to load webhooks",
+    "目标功能": "Target feature",
+    "每分钟限流": "Rate limit / min",
+    "正文上限": "Body limit",
+    "IP 白名单": "IP allowlist",
+    "配置与状态": "Config and status",
+    "操作": "Actions",
+    "签名示例": "Signing example",
+    "只接受签名 POST；请求体、nonce 与时间戳均会校验，成功后进入统一任务队列。": "Signed POST only; body size, nonce and timestamp are verified before the job enters the shared task queue.",
+    "Webhook 密钥只在创建时显示一次，列表与审计不回显。": "The webhook secret is shown once at creation and never returned in lists or audits.",
+    "留空则自动生成；至少 16 个字符": "Leave blank to generate automatically; 16+ characters",
+    "例如 65536": "e.g. 65536",
+    "默认 60": "Default 60",
+    "可选，逗号或空格分隔 IP / CIDR；留空表示不限制": "Optional comma/space separated IP / CIDR; blank means unrestricted",
+    "新建 Webhook 源": "New webhook source",
+    "编辑 Webhook 源": "Edit webhook source",
+    "请填写名称与目标功能": "Enter a name and target feature",
+    "最大正文必须是 1-1048576 的整数": "Body limit must be an integer from 1 to 1048576",
+    "每分钟限流必须是 1-100000 的整数": "Rate limit must be an integer from 1 to 100000",
+    "留空保存保持原 secret；填写新值会重新加密": "Leave blank to keep the current secret; entering a new value re-encrypts it",
+    "Webhook 不存在或列表未加载": "Webhook not found or list not loaded",
+    "Webhook 目标功能": "Webhook target feature",
+    "按回车或点击「生成示例」": "Press Enter or click Generate example",
+    "可填入自定义请求体，用于本地验签测试": "Enter a custom body for local signature testing",
+    "生成示例": "Generate example",
+    "保存 Webhook": "Save webhook",
+    "Webhook 已保存": "Webhook saved",
+    "Webhook 已删除": "Webhook deleted",
+    "删除 Webhook": "Delete webhook",
+    "确认删除这个 Webhook？删除后原回调地址立即失效。": "Delete this webhook? Its callback URL will stop working immediately.",
+    "Webhook 已启用": "Webhook enabled",
+    "Webhook 已停用": "Webhook disabled",
+    "仅主控控制台可管理 Webhook。": "Only the master console session can manage webhooks.",
     "连续失败 3 次会自动停用该定时，修正后可手动启用。": "Three consecutive failures pause the schedule automatically; re-enable it after fixing the cause.",
     "立即执行一次": "Run once now",
     "查看该任务执行记录": "View runs for this schedule",
@@ -634,6 +683,7 @@
     "功能执行后会在这里留下记录。": "Feature runs are recorded here.",
     "（最近 100 条）": "(last 100)",
     "已重试": "Retried",
+    "已取消任务": "Task canceled",
     "任务已不在列表中，请刷新": "The task is no longer in the list. Refresh.",
     "任务 ID": "Task ID",
     "用户": "User",
@@ -642,6 +692,9 @@
     "结束时间": "Finished",
     "耗时": "Duration",
     "重试次数": "Retries",
+    "尝试次数": "Attempts",
+    "下次重试": "Next retry",
+    "取消时间": "Canceled at",
     "错误码": "Error code",
     "任务详情": "Task details",
     "删除任务": "Delete task",
@@ -710,6 +763,9 @@
     "运转时长": "Uptime",
     "已收消息": "Messages received",
     "执行中": "Running",
+    "重试中": "Retrying",
+    "死信": "Dead letter",
+    "取消任务": "Cancel task",
     "全部状态": "All statuses",
     "失败 / 超时": "Failed / timed out",
     "排队中": "Queued",
@@ -1090,6 +1146,7 @@
     { id: "features", name: "nav.features", ik: "toggles", group: "nav.group.run" },
     { id: "agent", name: "nav.agent", ik: "robot", group: "nav.group.run" },
     { id: "cron", name: "nav.cron", ik: "clock", group: "nav.group.run" },
+    { id: "webhooks", name: "nav.webhooks", ik: "webhook", group: "nav.group.run", minRole: "master" },
     { id: "executions", name: "nav.executions", ik: "activity", group: "nav.group.run" },
     { id: "tasks", name: "nav.tasks", ik: "list", group: "nav.group.run" },
     { id: "audit", name: "nav.audit", ik: "shield", group: "nav.group.run" },
@@ -1131,6 +1188,7 @@
     file: "bi-file-earmark-text",
     inbox: "bi-box-seam",
     send: "bi-send",
+    webhook: "bi-broadcast",
     users: "bi-people",
     zap: "bi-lightning-charge",
     repeat: "bi-arrow-repeat",
@@ -1227,7 +1285,7 @@
     if (b && retry) b.addEventListener("click", retry);
   }
 
-  var state = { view: "home", cerr: null, convs: [], conv: null, msgs: [], interval: null, baseUptime: null, uptimeAt: 0, uptimeTimer: null, chatEpoch: 0, chatRequest: 0, chatConvID: "", logLines: [], logShown: [], logPending: "", logTimer: null, logLevel: "all", logPinned: true, logFromBottom: 0, logLoadedAt: "", logDay: "", tasks: [], tasksErr: "", silentTasks: [], role: "", auditRows: [], auditErr: "", executions: [], executionsErr: "", execFilter: { kind: "", status: "", name: "" }, chatCaps: null, convFilter: "", convQuery: "", convLimit: 60, account: null, app: null, apps: [], appProfiles: {}, appNames: {}, scriptView: "tree", scriptFolders: {} };
+  var state = { view: "home", cerr: null, convs: [], conv: null, msgs: [], interval: null, baseUptime: null, uptimeAt: 0, uptimeTimer: null, chatEpoch: 0, chatRequest: 0, chatConvID: "", logLines: [], logShown: [], logPending: "", logTimer: null, logLevel: "all", logPinned: true, logFromBottom: 0, logLoadedAt: "", logDay: "", tasks: [], tasksErr: "", webhooks: [], silentTasks: [], role: "", auditRows: [], auditErr: "", executions: [], executionsErr: "", execFilter: { kind: "", status: "", name: "" }, chatCaps: null, convFilter: "", convQuery: "", convLimit: 60, account: null, app: null, apps: [], appProfiles: {}, appNames: {}, scriptView: "tree", scriptFolders: {} };
   var VIEW_KEY = "relay-view";
   var PROFILE_KEY = "relay-profile";
   var ROLE_LABEL = { master: "主人", ops: "运营", readonly: "只读" };
@@ -1497,6 +1555,13 @@
     var have = ROLE_RANK[state.role] || 0;
     return have === 0 || have >= ROLE_RANK[minRole];
   }
+  function canManageCode() { return roleAllowed("master"); }
+  function codeManageTitle() { return canManageCode() ? "" : ' title="仅主控控制台可安装/修改代码"'; }
+  function denyCodeWrite() {
+    if (canManageCode()) return false;
+    toast("仅主控控制台可安装/修改代码", "err");
+    return true;
+  }
   function orderedNav(p) {
     var byId = {};
     NAV.forEach(function (x) { byId[x.id] = x; });
@@ -1667,7 +1732,7 @@
   var PAGE_CODE = {
     home: "OVERVIEW / 01", connect: "ACCESS / 02", chat: "MESSAGES / 03", pool: "POOL / 04", dingtalk: "DINGTALK / 04B",
     roles: "ROLES / 05", scripts: "PLUGINS / 06", market: "MARKET / 07", features: "FEATURES / 08",
-    agent: "AGENT / 09", cron: "SCHEDULE / 10", executions: "RUNS / 11", tasks: "TASKS / 12",
+    agent: "AGENT / 09", cron: "SCHEDULE / 10", webhooks: "WEBHOOKS / 10B", executions: "RUNS / 11", tasks: "TASKS / 12",
     audit: "AUDIT / 13", observe: "METRICS / 14", logs: "LOGS / 15"
   };
   // 为没有显式眉标的页面补一条等宽编号，保证 14 个页面版式一致。
@@ -3186,14 +3251,14 @@
     var cont = $("#view-scripts");
     cont.innerHTML = '<div class="page-head"><div><h2>插件</h2><p>按分类归档的插件资产，支持一个插件服务多个应用；安装后会自动登记为可调用功能</p></div><div class="spacer"></div>'
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.go(\'features\')">功能管理 →</button>'
-      + '<button class="btn btn-primary" id="newScript">新建插件</button></div>'
+      + (canManageCode() ? '<button class="btn btn-primary" id="newScript">新建插件</button>' : '<button class="btn btn-primary" id="newScript" disabled' + codeManageTitle() + '>新建插件</button>') + '</div>'
       + '<div class="panel"><div class="plugin-toolbar">'
       + '<div class="plugin-tree-map" id="scriptTreeMap"></div>'
       + '<div class="spacer"></div>'
       + '<input class="input plugin-search" id="scriptSearch" type="search" placeholder="搜索插件 / 分类 / 服务 / 应用" aria-label="搜索插件">'
       + '<div class="seg" id="scriptViewToggle" role="group" aria-label="插件视图"><button type="button" data-sview="tree">目录</button><button type="button" data-sview="list">列表</button></div>'
       + '</div><div class="panel-body" id="scriptList">' + loadingState() + '</div></div>'
-      + '<div class="panel mt-16"><div class="panel-head"><h3>技能</h3><span class="hint">可被插件 require 复用的 JS 模块，或 Markdown 说明；安装前会隔离试跑</span><div class="spacer"></div><button class="btn btn-primary btn-sm" id="newSkill">安装技能</button></div><div class="panel-body" id="skillList">' + loadingState() + '</div></div>';
+      + '<div class="panel mt-16"><div class="panel-head"><h3>技能</h3><span class="hint">可被插件 require 复用的 JS 模块，或 Markdown 说明；安装前会隔离试跑</span><div class="spacer"></div><button class="btn btn-primary btn-sm" id="newSkill"' + (canManageCode() ? '>安装技能</button>' : ' disabled title="仅主控控制台可安装/修改代码">安装技能</button>') + '</div><div class="panel-body" id="skillList">' + loadingState() + '</div></div>';
     var n = $("#newScript");
     if (n) n.addEventListener("click", function () { openScriptModal(null); });
     var ns = $("#newSkill");
@@ -3218,7 +3283,7 @@
       if (r.code !== 200) { errorState(box, "puzzle", "插件列表加载失败", r.msg || r.message, loadScripts); return; }
       SCRIPT_CACHE = r.data || [];
       if (!SCRIPT_CACHE.length) {
-        box.innerHTML = emptyState("puzzle", "暂无插件", "插件放在 scripts 目录下，安装后会自动登记为可调用功能。", '<button class="btn btn-primary btn-sm" id="scriptEmptyAdd">新建插件</button>');
+        box.innerHTML = emptyState("puzzle", "暂无插件", "插件放在 scripts 目录下，安装后会自动登记为可调用功能。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="scriptEmptyAdd">新建插件</button>' : '');
         var b = $("#scriptEmptyAdd");
         if (b) b.addEventListener("click", function () { openScriptModal(null); });
         paintScriptTreeMap();
@@ -3280,9 +3345,9 @@
       + '<div class="actions">'
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.editScriptApps(' + jsArg(encodeURIComponent(s.name)) + ')">应用范围</button>'
       + (s.config_schema && s.config_schema.length ? '<button class="btn btn-ghost btn-sm" onclick="Relay.scriptConfig(' + jsArg(encodeURIComponent(s.name)) + ')">配置</button>' : "")
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.editScript(' + jsArg(encodeURIComponent(s.name)) + ')">编辑</button>'
+      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editScript(' + jsArg(encodeURIComponent(s.name)) + ')">编辑</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑</button>')
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.runScript(' + jsArg(encodeURIComponent(s.name)) + ')">运行</button>'
-      + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delScript(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button></div></div>';
+      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delScript(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
   }
   function scriptGroups(list) {
     var groups = {};
@@ -3384,6 +3449,7 @@
     });
   }
   function openScriptModal(prefill) {
+    if (denyCodeWrite()) return;
     var isEdit = !!(prefill && prefill.name);
     var lang = (prefill && prefill.lang === "python") ? "python" : "js";
     var name = isEdit ? prefill.name : "demo.js";
@@ -3432,6 +3498,7 @@
     });
   }
   function editScript(name) {
+    if (denyCodeWrite()) return;
     var nm = decodeURIComponent(name);
     api("/jiying/api/script/get", { method: "POST", form: { name: nm } }).then(function (r) {
       if (r.code !== 200 || !r.data) { toast(r.msg || "读取失败", "err"); return; }
@@ -3460,6 +3527,7 @@
     });
   }
   function delScript(name) {
+    if (denyCodeWrite()) return;
     var nm = decodeURIComponent(name);
     confirmDialog("删除插件", "确认删除插件 " + nm + " ？其登记的可调用功能会一并移除。", "删除", function () {
       api("/jiying/api/script/delete", { method: "POST", form: { name: nm } }).then(function (r) {
@@ -3554,7 +3622,7 @@
       if (r.code !== 200) { errorState(box, "code", r.code === 403 ? "权限不足" : "技能列表加载失败", r.msg || r.message, loadSkills); return; }
       var list = r.data || [];
       if (!list.length) {
-        box.innerHTML = emptyState("code", "暂无技能", "技能可被插件通过 require 复用；安装 JS 技能时会先在沙箱内试跑。", '<button class="btn btn-primary btn-sm" id="skillEmptyAdd">安装技能</button>');
+        box.innerHTML = emptyState("code", "暂无技能", "技能可被插件通过 require 复用；安装 JS 技能时会先在沙箱内试跑。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="skillEmptyAdd">安装技能</button>' : '');
         var b = $("#skillEmptyAdd");
         if (b) b.addEventListener("click", openSkillModal);
         return;
@@ -3565,12 +3633,13 @@
           + '<div class="grow"><div class="name">' + esc(s.name) + " " + metaBadge(isJS ? "JS 模块" : "Markdown", isJS ? "badge-info" : "badge-off") + "</div>"
           + '<div class="desc">' + (s.size || 0) + " B</div></div>"
           + '<div class="actions">' + (isJS ? '<button class="btn btn-ghost btn-sm" onclick="Relay.runSkill(' + jsArg(encodeURIComponent(s.name)) + ')">运行</button>' : "")
-          + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delSkill(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button></div></div>';
+          + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delSkill(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
       }).join("") + "</div>";
       hydrateIcons();
     }).catch(function () { errorState($("#skillList"), "code", "技能列表加载失败", "网络异常，请检查服务状态。", loadSkills); });
   }
   function openSkillModal() {
+    if (denyCodeWrite()) return;
     var lang = "js";
     showModal("安装技能",
       '<div class="grid grid-2"><div class="field"><label>技能文件名</label><input class="input" id="sk_name" value="helper.js" placeholder="helper.js 或 note.md"></div>'
@@ -3613,6 +3682,7 @@
     });
   }
   function delSkill(name) {
+    if (denyCodeWrite()) return;
     var nm = decodeURIComponent(name);
     confirmDialog("删除技能", "确认删除技能 " + nm + " ？引用它的插件可能因此报错。", "删除", function () {
       api("/jiying/api/skill/delete", { method: "POST", form: { name: nm } }).then(function (r) {
@@ -3633,7 +3703,7 @@
     var cont = $("#view-features");
     cont.innerHTML = '<div class="page-head"><div><h2>功能管理</h2><p>面向即应会话的可调用功能：内置、HTTP 与插件功能的启停、试跑与配置</p></div><div class="spacer"></div>'
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadFeatures()">刷新</button>'
-      + '<button class="btn btn-primary btn-sm" id="newFeature">安装功能</button></div>'
+      + (canManageCode() ? '<button class="btn btn-primary btn-sm" id="newFeature">安装功能</button>' : '<button class="btn btn-primary btn-sm" id="newFeature" disabled' + codeManageTitle() + '>安装功能</button>') + '</div>'
       + '<div class="panel"><div class="panel-body" id="featureList">' + loadingState() + '</div></div>';
     var n = $("#newFeature");
     if (n) n.addEventListener("click", openFeatureModal);
@@ -3662,10 +3732,10 @@
       + (f.kind === "script" ? '<div class="app-chips">' + scriptAppChips(f) + "</div>" : "")
       + '<div class="desc mono clip" title="' + esc(f.target) + '">' + esc(f.target || "-") + "</div></div>"
       + '<div class="actions">' + featureSwitch(f)
-      + (f.kind === "script" ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editPluginOf(' + jsArg(encodeURIComponent(f.target || "")) + ')">编辑插件</button>' : "")
+      + (f.kind === "script" ? (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editPluginOf(' + jsArg(encodeURIComponent(f.target || "")) + ')">编辑插件</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑插件</button>') : "")
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.featureDetail(' + jsArg(f.name) + ')">详情</button>'
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.runFeature(decodeURIComponent(' + jsArg(enc) + '))">运行</button>'
-      + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delFeature(decodeURIComponent(' + jsArg(enc) + '), ' + jsArg(f.kind || "") + ')">删除</button></div></div>';
+      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delFeature(decodeURIComponent(' + jsArg(enc) + '), ' + jsArg(f.kind || "") + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
   }
   function loadFeatures() {
     loadScriptAppMap(function () { if (state.view === "features") paintFeatureList(); });
@@ -3675,7 +3745,7 @@
       if (r.code !== 200) { errorState(box, "toggles", "功能列表加载失败", r.msg || r.message, loadFeatures); return; }
       var list = r.code === 200 && r.data ? r.data : [];
       if (!list.length) {
-        box.innerHTML = emptyState("toggles", "暂无功能", "安装 HTTP 功能或添加插件后，会在这里统一管理。", '<button class="btn btn-primary btn-sm" id="featureEmptyAdd">安装功能</button>');
+        box.innerHTML = emptyState("toggles", "暂无功能", "安装 HTTP 功能或添加插件后，会在这里统一管理。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="featureEmptyAdd">安装功能</button>' : '');
         var b = $("#featureEmptyAdd");
         if (b) b.addEventListener("click", openFeatureModal);
         return;
@@ -3788,6 +3858,7 @@
     if (!f) { toast("功能不存在或列表未加载", "err"); return; }
     var isHttp = f.kind === "http";
     var title = "功能详情 · " + nm;
+    var httpAuth = isHttp ? featureHTTPAuthFields(f, "fd_") : "";
     var body = '<div class="feature-detail">'
       + '<div class="kv"><span class="k">名称</span><span class="v"><b>' + esc(f.name) + '</b> ' + metaBadge(FEATURE_KIND[f.kind] || f.kind || "-", "badge-off") + "</span></div>"
       + '<div class="field"><label>' + (isHttp ? "HTTP 地址" : "目标") + '</label><input class="input" id="fd_target" value="' + esc(f.target || "") + '"' + (isHttp ? "" : " readonly") + ">"
@@ -3799,6 +3870,7 @@
       + '<option value="app"' + (f.identity === "app" ? " selected" : "") + '>应用</option>'
       + '<option value="user"' + (f.identity === "user" ? " selected" : "") + '>账号</option></select></div></div>'
       + '<label class="check"><input type="checkbox" id="fd_confirm"' + (f.confirm ? " checked" : "") + "> 调用前需要用户确认</label>"
+      + httpAuth
       + featureAppPicker(f)
       + '<div id="fd_user_picker"></div>'
       + '<div class="rl-row" style="margin-top:10px">'
@@ -3869,6 +3941,7 @@
       };
       if (userApps) form.user_apps = JSON.stringify(userApps);
       if (isHttp) form.target = $("#fd_target").value.trim();
+      if (isHttp) appendHTTPFeatureForm(form, "fd_");
       api("/jiying/api/feature/update", { method: "POST", form: form }).then(function (r) {
         if (r.code === 200) { toast("功能设置已保存", "ok"); refresh(); }
         else toast(r.msg || r.message || "保存失败", "err");
@@ -3887,6 +3960,35 @@
     var cfgBtn = $("#fd_config");
     if (cfgBtn) cfgBtn.addEventListener("click", function () { closeModal(); openScriptConfig(encodeURIComponent(f.target || "")); });
   }
+  function featureHTTPAuthFields(f, prefix) {
+    prefix = prefix || "fd_";
+    var authType = String(f.auth_type || "none");
+    var opts = [["none", "无鉴权"], ["bearer", "Bearer Token"], ["header", "自定义请求头"], ["hmac_sha256", "HMAC-SHA256"]];
+    var select = '<select class="select" id="AUTH_TYPE_ID">' + opts.map(function (o) {
+      return '<option value="' + o[0] + '"' + (authType === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+    }).join("") + "</select>";
+    var html = '<div class="grid grid-2"><div class="field"><label>HTTP 鉴权</label>' + select + "</div>"
+      + '<div class="field"><label>鉴权请求头</label><input class="input" id="AUTH_HEADER_ID" value="' + esc(f.auth_header || "Authorization") + '" placeholder="Authorization"></div></div>'
+      + '<div class="field"><label>鉴权密钥</label><input class="input" type="password" id="AUTH_SECRET_ID" autocomplete="new-password" placeholder="'
+      + (f.auth_secret_set ? "已设置，留空保持不变" : "未设置") + '"></div>'
+      + '<div class="grid grid-2"><div class="field"><label>超时（秒）</label><input class="input" type="number" min="5" max="120" id="TIMEOUT_ID" value="' + esc(f.timeout_seconds || 60) + '"></div>'
+      + '<div class="field"><label>失败重试次数</label><input class="input" type="number" min="0" max="3" id="MAX_RETRIES_ID" value="' + esc(f.max_retries || 0) + '"></div></div>'
+      + '<div class="hint">Bearer 固定使用 Authorization；自定义头使用上方请求头名；HMAC-SHA256 发送 X-Relay-Timestamp 与 X-Relay-Signature，签名内容为 timestamp + "." + JSON 请求体。仅网络错误与 408/429/502/503/504 会重试。</div>'
+    return html
+      .replace(/AUTH_TYPE_ID/g, prefix + "auth_type")
+      .replace(/AUTH_HEADER_ID/g, prefix + "auth_header")
+      .replace(/AUTH_SECRET_ID/g, prefix + "auth_secret")
+      .replace(/TIMEOUT_ID/g, prefix + "timeout_seconds")
+      .replace(/MAX_RETRIES_ID/g, prefix + "max_retries");
+  }
+  function appendHTTPFeatureForm(form, prefix) {
+    form.auth_type = $("#" + prefix + "auth_type").value;
+    form.auth_header = $("#" + prefix + "auth_header").value.trim();
+    form.timeout_seconds = $("#" + prefix + "timeout_seconds").value.trim();
+    form.max_retries = $("#" + prefix + "max_retries").value.trim();
+    var secret = $("#" + prefix + "auth_secret").value.trim();
+    if (secret) form.auth_secret = secret;
+  }
   // 插件页直接调整应用范围：按脚本目标找到对应功能后复用功能详情弹窗。
   function editScriptApps(target) {
     var nm = decodeURIComponent(target || "");
@@ -3900,6 +4002,7 @@
     });
   }
   function delFeature(name, kind) {
+    if (denyCodeWrite()) return;
     var extra = kind === "script" ? "对应插件文件也会一并删除。"
       : kind === "builtin" ? "内置功能会在服务重启后自动恢复。"
       : "";
@@ -3911,13 +4014,17 @@
     });
   }
   function openFeatureModal() {
+    if (denyCodeWrite()) return;
     showModal("安装 HTTP 功能", '<div class="field"><label>功能名</label><input class="input" id="fm_name" placeholder="例如：天气"></div>'
-      + '<div class="field"><label>HTTP 地址</label><input class="input" id="fm_url" placeholder="https://example.com/api"></div>',
+      + '<div class="field"><label>HTTP 地址</label><input class="input" id="fm_url" placeholder="https://example.com/api"></div>'
+      + featureHTTPAuthFields({}, "fm_"),
       '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fm_save">安装</button>');
     $("#fm_save").addEventListener("click", function () {
       var name = $("#fm_name").value.trim(), url = $("#fm_url").value.trim();
       if (!name || !url) { toast("请填写功能名与地址", "err"); return; }
-      api("/jiying/api/feature/install", { method: "POST", form: { name: name, url: url } }).then(function (r) {
+      var form = { name: name, url: url };
+      appendHTTPFeatureForm(form, "fm_");
+      api("/jiying/api/feature/install", { method: "POST", form: form }).then(function (r) {
         if (r.code === 200) { closeModal(); toast(r.data || "已安装", "ok"); loadFeatures(); }
         else toast(r.msg || "安装失败", "err");
       });
@@ -4278,10 +4385,17 @@
         var err = c.last_error ? '<div class="muted clamp1" style="font-size:11px;color:var(--err)" title="' + esc(c.last_error) + '">' + esc(c.last_error) + "</div>" : "";
         var fail = Number(c.fail_count || 0);
         var count = Number(c.run_count || 0);
+        var tz = c.timezone ? " · " + esc(c.timezone) : "";
+        var opts = [];
+        if (Number(c.timeout_sec || 120) !== 120) opts.push("超时 " + Number(c.timeout_sec) + "s");
+        if (Number(c.max_retries || 0) > 0) opts.push("重试 " + Number(c.max_retries));
+        if (c.overlap === "allow") opts.push("允许重叠");
+        if (c.catch_up) opts.push("补跑");
+        var optLine = opts.length ? '<div class="muted" style="font-size:11px">' + esc(opts.join(" · ")) + "</div>" : "";
         return '<tr><td class="nowrap"><div>' + esc(c.name) + '</div><div class="muted mono" style="font-size:11px" title="' + esc(cronCommandLabel(c.command)) + '">' + esc(cronCommandLabel(c.command)) + "</div></td>"
-          + '<td class="nowrap"><code>' + esc(c.cron) + '</code><div class="muted" style="font-size:11px">' + esc(cronHuman(c.cron)) + "</div></td>"
+          + '<td class="nowrap"><code>' + esc(c.cron) + '</code><div class="muted" style="font-size:11px">' + esc(cronHuman(c.cron)) + tz + "</div>" + optLine + "</td>"
           + '<td class="nowrap mono">' + esc(c.next_run_at || "-") + "</td>"
-          + "<td>" + badge + when + err + "</td>"
+          + "<td>" + badge + when + err + (c.last_run_at ? '<div class="muted mono" style="font-size:10px" title="最近触发">' + esc(c.last_run_at) + "</div>" : "") + "</td>"
           + '<td class="mono nowrap">' + count + " / " + (fail ? '<span style="color:var(--err)">' + fail + "</span>" : "0") + "</td>"
           + '<td class="nowrap">' + (on ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-off">停用</span>') + "</td>"
           + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" title="立即执行一次" onclick="Relay.runCron(' + jsArg(c.id) + ')">运行一次</button>'
@@ -4312,6 +4426,11 @@
     var parsed = parseCronCommand(editing ? c.command : "");
     var initType = parsed.type === "command" ? "command" : "feature";
     var preset = editing ? String(c.cron || "") : CRON_PRESETS[0][0];
+    var tzInit = editing ? String(c.timezone || "") : "";
+    var timeoutInit = editing ? Number(c.timeout_sec || 120) : 120;
+    var retriesInit = editing ? Number(c.max_retries || 0) : 0;
+    var overlapInit = editing && c.overlap === "allow" ? "allow" : "skip";
+    var catchInit = editing && Boolean(c.catch_up);
     var knownPreset = CRON_PRESETS.some(function (p) { return p[0] === preset; });
     var selectPreset = editing && !knownPreset ? "custom" : preset;
     showModal(editing ? "编辑定时任务" : "新建定时任务", '<div class="field"><label>名称</label><input class="input" id="cm_name" placeholder="每日额度重置" value="' + esc(editing ? c.name : "") + '"></div>'
@@ -4324,6 +4443,11 @@
       + '<div class="field"><label>功能参数（可选）</label><input class="input" id="cm_args" placeholder="例如：重置" value="' + esc(parsed.args || "") + '"></div>'
       + '<div class="field"><label>会话 ID（可选）</label><input class="input" id="cm_conv" placeholder="功能需要会话上下文时填写" value="' + esc(parsed.conv || "") + '"></div></div>'
       + '<div id="cm_command_box" hidden><div class="field"><label>系统命令</label><input class="input" id="cm_command" placeholder="status" value="' + esc(parsed.command || "") + '"></div><div class="hint">管理员命令仅主人角色可创建与运行。</div></div>'
+      + '<div class="field"><label>时区（可选）</label><input class="input mono" id="cm_timezone" placeholder="Asia/Shanghai，留空使用服务本地时区" value="' + esc(tzInit) + '"></div>'
+      + '<div class="field"><label>执行超时（秒）</label><input class="input mono" id="cm_timeout" type="number" min="1" max="3600" value="' + esc(timeoutInit) + '"><div class="hint">1-3600 秒，默认 120。</div></div>'
+      + '<div class="field"><label>最大重试次数</label><input class="input mono" id="cm_retries" type="number" min="0" max="5" value="' + esc(retriesInit) + '"><div class="hint">0-5 次，失败后由任务队列按退避策略重试。</div></div>'
+      + '<div class="field"><label>重叠策略</label><select class="select" id="cm_overlap"><option value="skip"' + (overlapInit === "skip" ? " selected" : "") + '>跳过（默认，已有排队/执行中任务时不重复触发）</option><option value="allow"' + (overlapInit === "allow" ? " selected" : "") + '>允许重叠</option></select></div>'
+      + '<div class="field"><label><input type="checkbox" id="cm_catchup"' + (catchInit ? " checked" : "") + '> 启动时补偿最近一次错过的执行</label><div class="hint">仅在服务启动/加载任务时补跑一次，不回溯多条历史；需任务此前有运行或创建时间记录。</div></div>'
       + '<pre class="rl-codeblock" id="cm_preview" style="margin:0;max-height:120px"></pre>',
       '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="cm_save">' + (editing ? "保存" : "创建") + "</button>");
     var typeEl = $("#cm_type"), fbox = $("#cm_feature_box"), cbox = $("#cm_command_box"), prev = $("#cm_preview");
@@ -4372,7 +4496,21 @@
     $("#cm_save").addEventListener("click", function () {
       var name = $("#cm_name").value.trim(), cron = cronEl.value.trim(), cmd = buildCronCommand();
       if (!name || !cron || !cmd) { toast("请填写名称、执行频率与执行内容", "err"); return; }
-      var form = { name: name, cron: cron, command: cmd };
+      var timezone = ($("#cm_timezone").value || "").trim();
+      if (timezone) {
+        try { new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format(new Date()); }
+        catch (e) { toast("时区无效，请填写 IANA 时区名称，如 Asia/Shanghai", "err"); return; }
+      }
+      var timeoutRaw = ($("#cm_timeout").value || "").trim();
+      var retriesRaw = ($("#cm_retries").value || "").trim();
+      var timeoutSec = Number(timeoutRaw), maxRetries = Number(retriesRaw);
+      if (!/^\d+$/.test(timeoutRaw) || timeoutSec < 1 || timeoutSec > 3600) { toast("执行超时必须是 1-3600 的整数", "err"); return; }
+      if (!/^\d+$/.test(retriesRaw) || maxRetries < 0 || maxRetries > 5) { toast("最大重试次数必须是 0-5 的整数", "err"); return; }
+      var form = {
+        name: name, cron: cron, command: cmd,
+        timezone: timezone, timeout_sec: String(timeoutSec), max_retries: String(maxRetries),
+        overlap: $("#cm_overlap").value, catch_up: $("#cm_catchup").checked ? "true" : "false"
+      };
       var url = "/jiying/api/cron/add";
       if (editing) { url = "/jiying/api/cron/update"; form.id = c.id; }
       api(url, { method: "POST", form: form }).then(function (r) {
@@ -4409,11 +4547,161 @@
     });
   }
 
+  /* ---------- Webhook ---------- */
+  function webhookFeatureName(id) {
+    return String(id || "");
+  }
+  function renderWebhooks() {
+    var cont = $("#view-webhooks");
+    cont.innerHTML = '<div class="page-head"><div><h2>Webhook</h2><p>签名入站触发：外部系统按 HMAC 签名请求，校验后进入统一任务队列</p></div><div class="spacer"></div>'
+      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadWebhooks()">刷新</button>'
+      + '<button class="btn btn-primary" id="newWebhook">新建 Webhook</button></div>'
+      + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:180px">名称 / ID</th><th style="width:140px">目标功能</th><th class="nowrap" style="width:150px">限流 / 正文</th><th>IP 白名单</th><th class="nowrap" style="width:76px">状态</th><th class="nowrap text-right" style="width:230px">操作</th></tr></thead><tbody id="webhookList"><tr><td colspan="6">' + loadingState() + "</td></tr></tbody></table></div></div>"
+      + '<div class="muted" style="margin-top:8px;font-size:12px">只接受签名 POST；请求体、nonce 与时间戳均会校验，成功后进入统一任务队列。Webhook 密钥只在创建时显示一次，列表与审计不回显。</div>';
+    $("#newWebhook").addEventListener("click", function () { openWebhookModal(); });
+    loadWebhooks();
+  }
+  function loadWebhooks() {
+    api("/jiying/api/webhooks").then(function (r) {
+      var box = $("#webhookList");
+      if (!box) return;
+      if (r.code !== 200) { tableError(box, 6, "webhook", r.code === 403 ? "权限不足" : "Webhook 加载失败", r.msg || r.message, loadWebhooks); return; }
+      var list = r.data || [];
+      state.webhooks = list;
+      if (!list.length) {
+        box.innerHTML = '<tr><td colspan="6">' + emptyState("webhook", "暂无 Webhook", "新建 Webhook 后可获得一次性密钥、签名示例与安全回调地址。", '<button class="btn btn-primary btn-sm" id="webhookEmptyAdd">新建 Webhook</button>') + "</td></tr>";
+        var b = $("#webhookEmptyAdd"); if (b) b.addEventListener("click", function () { openWebhookModal(); });
+        return;
+      }
+      box.innerHTML = list.map(function (w) {
+        var allow = (w.ip_allowlist || []).length ? (w.ip_allowlist || []).map(esc).join("<br>") : '<span class="muted">不限来源</span>';
+        return "<tr><td><div>" + esc(w.name) + '</div><div class="muted mono" style="font-size:11px">' + esc(w.id) + '</div></td>'
+          + '<td class="mono">' + esc(webhookFeatureName(w.target_feature_id)) + "</td>"
+          + '<td class="nowrap mono">' + esc(w.rate_limit_per_min) + " / 分<div class=\"muted\" style=\"font-size:11px\">" + esc(w.max_body_bytes) + " B</div></td>"
+          + '<td class="mono" style="font-size:11px">' + allow + "</td>"
+          + '<td class="nowrap">' + (w.enabled ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-off">停用</span>') + "</td>"
+          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" onclick="Relay.signWebhook(' + jsArg(w.id) + ')">签名示例</button>'
+          + '<button class="btn btn-ghost btn-sm" onclick="Relay.toggleWebhook(' + jsArg(w.id) + "," + (w.enabled ? "false" : "true") + ')">' + (w.enabled ? "停用" : "启用") + "</button>"
+          + '<button class="btn btn-ghost btn-sm" onclick="Relay.editWebhook(' + jsArg(w.id) + ')">编辑</button>'
+          + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delWebhook(' + jsArg(w.id) + ')">删除</button></td></tr>';
+      }).join("");
+    }).catch(function () { tableError($("#webhookList"), 6, "webhook", "Webhook 加载失败", "网络异常，请检查服务状态。", loadWebhooks); });
+  }
+  function webhookParams(w, isEdit) {
+    return '<div class="field"><label>名称</label><input class="input" id="wh_name" placeholder="订单通知" value="' + esc(isEdit ? w.name : "") + '"></div>'
+      + '<div class="field"><label>目标功能</label><input class="input" id="wh_target" list="wh_features" placeholder="选择或输入已启用功能" value="' + esc(isEdit ? w.target_feature_id : "") + '"><datalist id="wh_features"></datalist><div class="hint">v1 仅触发已有功能，Webhook 原始正文会作为 args、JS webhookBody 和 Python JIYING_WEBHOOK_BODY 传入。</div></div>'
+      + '<div class="field"><label>Secret</label><input class="input mono" id="wh_secret" placeholder="' + (isEdit ? "留空保持原值" : "留空则自动生成；至少 16 个字符") + '"><div class="hint">' + (isEdit ? "留空保存保持原 secret；填写新值会重新加密" : "新建后只显示一次，请立即保存。") + "</div></div>"
+      + '<div class="field"><label>正文大小上限（字节）</label><input class="input mono" id="wh_max" type="number" min="1" max="1048576" value="' + esc(isEdit ? w.max_body_bytes : 65536) + '"><div class="hint">1-1048576，默认 65536；超限返回 413。</div></div>'
+      + '<div class="field"><label>每分钟限流</label><input class="input mono" id="wh_rate" type="number" min="1" max="100000" value="' + esc(isEdit ? w.rate_limit_per_min : 60) + '"><div class="hint">1-100000，固定一分钟窗口；超限返回 429 + Retry-After。</div></div>'
+      + '<div class="field"><label>IP 白名单（可选）</label><input class="input mono" id="wh_allow" placeholder="可选，逗号空格分隔 IP / CIDR；留空表示不限制" value="' + esc(isEdit ? (w.ip_allowlist || []).join(", ") : "") + '"><div class="hint">按直连对端校验，不信任 X-Forwarded-For；支持单 IP 与 CIDR。</div></div>';
+  }
+  function openWebhookModal(w) {
+    var editing = !!w;
+    showModal(editing ? "编辑 Webhook 源" : "新建 Webhook 源",
+      '<div id="wh_form">' + webhookParams(w || {}, editing) + '</div>'
+      + '<div id="wh_example" hidden></div>',
+      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="wh_save">' + (editing ? "保存" : "创建") + "</button>");
+    api("/jiying/api/features").then(function (r) {
+      var dl = $("#wh_features");
+      if (!dl || r.code !== 200 || !r.data) return;
+      dl.innerHTML = r.data.filter(function (f) { return f.enabled; }).map(function (f) { return '<option value="' + esc(f.name) + '">' + esc(f.kind || "") + "</option>"; }).join("");
+    }).catch(function () {});
+    $("#wh_save").addEventListener("click", function () {
+      var name = ($("#wh_name").value || "").trim(), target = ($("#wh_target").value || "").trim();
+      if (!name || !target) { toast("请填写名称与目标功能", "err"); return; }
+      var maxRaw = ($("#wh_max").value || "").trim(), rateRaw = ($("#wh_rate").value || "").trim();
+      var maxBody = Number(maxRaw), rate = Number(rateRaw);
+      if (!/^\d+$/.test(maxRaw) || maxBody < 1 || maxBody > 1048576) { toast("最大正文必须是 1-1048576 的整数", "err"); return; }
+      if (!/^\d+$/.test(rateRaw) || rate < 1 || rate > 100000) { toast("每分钟限流必须是 1-100000 的整数", "err"); return; }
+      var form = { name: name, target_feature_id: target, max_body_bytes: String(maxBody), rate_limit_per_min: String(rate), ip_allowlist: ($("#wh_allow").value || "").trim() };
+      var secret = ($("#wh_secret").value || "").trim();
+      if (secret) form.secret = secret;
+      if (editing) { form.id = w.id; form.secret = secret; }
+      var url = editing ? "/jiying/api/webhooks/update" : "/jiying/api/webhooks";
+      api(url, { method: "POST", form: form }).then(function (r) {
+        if (r.code !== 200) { toast(r.msg || r.message || (editing ? "保存失败" : "创建失败"), "err"); return; }
+        if (!editing && r.data && r.data.secret) {
+          openWebhookCreated(r.data.webhook, r.data.secret, r.data.signing_example);
+          loadWebhooks();
+          return;
+        }
+        closeModal(); toast(editing ? "Webhook 已保存" : "已创建", "ok"); loadWebhooks();
+      });
+    });
+  }
+  function openWebhookModalById(id) {
+    var w = (state.webhooks || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!w) { toast("Webhook 不存在或列表未加载", "err"); return; }
+    openWebhookModal(w);
+  }
+  function openWebhookCreated(w, secret, example) {
+    var callback = location.origin + "/webhook/" + w.id;
+    showModal("Webhook 已创建",
+      '<div class="field"><label>回调地址（POST）</label><pre class="rl-codeblock" id="wh_callback" style="margin:0;max-height:80px">' + esc(callback) + "</pre></div>"
+      + '<div class="field"><label>Secret（仅显示一次）</label><pre class="rl-codeblock" id="wh_secret_once" style="margin:0;max-height:80px">' + esc(secret) + "</pre></div>"
+      + '<div class="field"><label>签名示例</label><pre class="rl-codeblock" id="wh_signing_example" style="margin:0;max-height:210px;white-space:pre-wrap">' + esc(example || "") + "</pre></div>"
+      + '<div class="hint">签名原文：timestamp + "." + nonce + "." + 原始请求体；请求头为 X-Relay-Timestamp / X-Relay-Nonce / X-Relay-Signature。</div>',
+      '<button class="btn btn-ghost" id="wh_copy_once">复制 secret</button>'
+      + '<button class="btn btn-ghost" id="wh_copy_callback">复制地址</button>'
+      + '<button class="btn btn-primary" id="wh_copy_example">复制示例</button>'
+      + '<button class="btn btn-primary" data-bs-dismiss="modal">我已保存</button>');
+    var copy = function (sel, msg) { var el = $(sel); if (el) copyPlain(el.textContent || "", msg || "已复制"); };
+    $("#wh_copy_once").addEventListener("click", function () { copy("#wh_secret_once", "已复制 secret"); });
+    $("#wh_copy_callback").addEventListener("click", function () { copy("#wh_callback", "已复制回调地址"); });
+    $("#wh_copy_example").addEventListener("click", function () { copy("#wh_signing_example", "已复制签名示例"); });
+  }
+  function signWebhook(id) {
+    var w = (state.webhooks || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!w) { toast("Webhook 不存在或列表未加载", "err"); return; }
+    var callback = location.origin + "/webhook/" + w.id;
+    showModal("签名示例",
+      '<div class="field"><label>回调地址（POST）</label><pre class="rl-codeblock" style="margin:0;max-height:80px">' + esc(callback) + "</pre></div>"
+      + '<div class="field"><label>Secret</label><input class="input mono" id="wh_demo_secret" type="password" placeholder="输入该 Webhook 的 secret（列表不回显）"><div class="hint">Secret 只在创建时返回一次；这里仅用于本地生成签名，不会提交到服务端。</div></div>'
+      + '<div class="field"><label>Timestamp（Unix 秒）</label><input class="input mono" id="wh_demo_ts" value="' + Math.floor(Date.now() / 1000) + '"></div>'
+      + '<div class="field"><label>Nonce</label><input class="input mono" id="wh_demo_nonce" value="' + esc("demo" + Math.random().toString(36).slice(2, 12)) + '"></div>'
+      + '<div class="field"><label>原始请求体</label><input class="input mono" id="wh_demo_body" value="' + esc('{"event":"demo"}') + '"></div>'
+      + '<div class="field"><label>Signature</label><pre class="rl-codeblock" id="wh_demo_sig" style="margin:0;max-height:80px"></pre></div>'
+      + '<div class="field"><label>curl 示例</label><pre class="rl-codeblock" id="wh_demo_curl" style="margin:0;max-height:200px;white-space:pre-wrap"></pre></div>',
+      '<button class="btn btn-ghost" id="wh_demo_gen">生成示例</button><button class="btn btn-primary" id="wh_demo_copy">复制 curl</button>');
+    var update = function () {
+      var ts = ($("#wh_demo_ts").value || "").trim(), nonce = ($("#wh_demo_nonce").value || "").trim(), body = $("#wh_demo_body").value || "", secret = $("#wh_demo_secret").value || "";
+      if (!secret || !ts || !nonce) { $("#wh_demo_sig").textContent = ""; $("#wh_demo_curl").textContent = "填写 secret、timestamp 与 nonce 后生成示例。"; return; }
+      var enc = new TextEncoder(), keyData = enc.encode(secret), msgData = enc.encode(ts + "." + nonce + "." + body);
+      if (!window.crypto || !crypto.subtle) { $("#wh_demo_sig").textContent = "当前浏览器不支持 WebCrypto，请使用服务端或 Node 计算 HMAC。"; $("#wh_demo_curl").textContent = ""; return; }
+      crypto.subtle.importKey("raw", keyData, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]).then(function (key) {
+        return crypto.subtle.sign("HMAC", key, msgData);
+      }).then(function (buf) {
+        var sig = Array.prototype.map.call(new Uint8Array(buf), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+        $("#wh_demo_sig").textContent = sig;
+        $("#wh_demo_curl").textContent = "curl -X POST " + callback + " \\\n  -H 'X-Relay-Timestamp: " + ts + "' \\\n  -H 'X-Relay-Nonce: " + nonce + "' \\\n  -H 'X-Relay-Signature: " + sig + "' \\\n  --data-raw '" + body.replace(/'/g, "'\\''") + "'";
+      }).catch(function () { $("#wh_demo_sig").textContent = "签名计算失败，请检查输入。"; $("#wh_demo_curl").textContent = ""; });
+    };
+    $("#wh_demo_gen").addEventListener("click", update);
+    ["wh_demo_secret", "wh_demo_ts", "wh_demo_nonce", "wh_demo_body"].forEach(function (id) { var el = $("#" + id); if (el) el.addEventListener("input", update); });
+    $("#wh_demo_copy").addEventListener("click", function () { var el = $("#wh_demo_curl"); if (el && el.textContent) copyPlain(el.textContent, "已复制 curl 示例"); else toast("请先生成示例", "err"); });
+    update();
+  }
+  function toggleWebhook(id, on) {
+    api("/jiying/api/webhooks/toggle", { method: "POST", form: { id: id, enabled: on ? "true" : "false" } }).then(function (r) {
+      if (r.code === 200) { toast(on ? "Webhook 已启用" : "Webhook 已停用", "ok"); loadWebhooks(); }
+      else toast(r.msg || r.message || "操作失败", "err");
+    });
+  }
+  function editWebhook(id) { openWebhookModalById(id); }
+  function delWebhook(id) {
+    confirmDialog("删除 Webhook", "确认删除这个 Webhook？删除后原回调地址立即失效。", "删除", function () {
+      api("/jiying/api/webhooks/delete", { method: "POST", form: { id: id } }).then(function (r) {
+        toast(r.code === 200 ? "Webhook 已删除" : (r.msg || r.message || "删除失败"), r.code === 200 ? "ok" : "err");
+        loadWebhooks();
+      });
+    });
+  }
+
   /* ---------- 任务队列 ---------- */
   function renderTasks() {
     var cont = $("#view-tasks");
     cont.innerHTML = '<div class="page-head"><div><h2>任务队列</h2><p>功能执行记录与状态</p></div><div class="spacer"></div>'
-      + '<select class="select" id="taskStatus" style="width:130px" title="按状态筛选"><option value="">全部状态</option><option value="failed">失败 / 超时</option><option value="running">执行中</option><option value="pending">排队中</option><option value="waiting">待确认</option><option value="done">完成</option><option value="canceled">已取消</option></select>'
+      + '<select class="select" id="taskStatus" style="width:140px" title="按状态筛选"><option value="">全部状态</option><option value="failed">失败 / 超时</option><option value="dead_letter">死信</option><option value="retrying">重试中</option><option value="running">执行中</option><option value="pending">排队中</option><option value="waiting">待确认</option><option value="done">完成</option><option value="canceled">已取消</option></select>'
       + '<label class="muted nowrap" style="font-size:12px;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="taskSilent"> 含 Agent 调用</label>'
       + '<input class="input" id="taskFilter" placeholder="筛选功能 / 会话 / 结果" style="width:200px">'
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadTasks()">刷新</button></div>'
@@ -4425,7 +4713,7 @@
     Relay.loadTasks();
   }
   // 状态筛选把 timeout 归入「失败」，与徽标语义一致。
-  var TASK_STATUS_GROUP = { failed: ["failed", "timeout"], waiting: ["waiting", "waiting_confirmation"] };
+  var TASK_STATUS_GROUP = { failed: ["failed", "timeout"], pending: ["queued", "pending"], done: ["succeeded", "done"], waiting: ["waiting", "waiting_confirmation"] };
   function taskMatchStatus(t, want) {
     if (!want) return true;
     return (TASK_STATUS_GROUP[want] || [want]).indexOf(String(t.status)) >= 0;
@@ -4471,23 +4759,27 @@
     var shown = all.filter(function (t) {
       if (!taskMatchStatus(t, want)) return false;
       if (!kw) return true;
-      return [t.feature, t.conversation_id, t.result, t.error_code, t.id].some(function (v) { return String(v || "").toLowerCase().indexOf(kw) >= 0; });
+      return [t.feature, t.conversation_id, t.result, t.error, t.error_code, t.id].some(function (v) { return String(v || "").toLowerCase().indexOf(kw) >= 0; });
     });
     box.innerHTML = shown.map(function (t) {
-        var stb = { done: '<span class="badge badge-ok">完成</span>', running: '<span class="badge badge-run">执行中</span>', pending: '<span class="badge badge-warn">排队中</span>', waiting: '<span class="badge badge-warn">待确认</span>', waiting_confirmation: '<span class="badge badge-warn">待确认</span>', failed: '<span class="badge badge-err">失败</span>', timeout: '<span class="badge badge-err">超时</span>', canceled: '<span class="badge badge-off">已取消</span>' }[t.status] || '<span class="badge badge-off">' + esc(t.status) + "</span>";
+        var stb = { done: '<span class="badge badge-ok">完成</span>', succeeded: '<span class="badge badge-ok">完成</span>', running: '<span class="badge badge-run">执行中</span>', pending: '<span class="badge badge-warn">排队中</span>', queued: '<span class="badge badge-warn">排队中</span>', retrying: '<span class="badge badge-warn">重试中</span>', waiting: '<span class="badge badge-warn">待确认</span>', waiting_confirmation: '<span class="badge badge-warn">待确认</span>', failed: '<span class="badge badge-err">失败</span>', timeout: '<span class="badge badge-err">超时</span>', dead_letter: '<span class="badge badge-err">死信</span>', canceled: '<span class="badge badge-off">已取消</span>' }[t.status] || '<span class="badge badge-off">' + esc(t.status) + "</span>";
         var tid = String(t.id || "-");
         var cid = String(t.conversation_id || "");
-        var res = String(t.result || "");
+        var res = String(t.result || t.error || "");
         var isAgent = !!t.silent;
         var featureCell = esc(t.feature) + (isAgent ? ' <span class="badge badge-run" title="Agent 工具调用">Agent</span>' : "");
+        var canCancel = t.status === "queued" || t.status === "pending" || t.status === "retrying" || t.status === "running";
+        var canRetry = t.status === "failed" || t.status === "timeout" || t.status === "dead_letter";
         var actions = isAgent
           ? '<button class="btn btn-ghost btn-sm" onclick="Relay.taskDetail(' + jsArg(tid) + ')">详情</button>'
-          : (t.status === "failed" ? '<button class="btn btn-ghost btn-sm" onclick="Relay.retryTask(' + jsArg(tid) + ')">重试</button> ' : "") + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delTask(' + jsArg(tid) + ')">删除</button>';
+          : (canCancel ? '<button class="btn btn-ghost btn-sm" onclick="Relay.cancelTask(' + jsArg(tid) + ')">取消任务</button> ' : "")
+            + (canRetry ? '<button class="btn btn-ghost btn-sm" onclick="Relay.retryTask(' + jsArg(tid) + ')">重试</button> ' : "")
+            + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delTask(' + jsArg(tid) + ')">删除</button>';
         return '<tr><td class="mono clip" title="' + esc(tid) + '"><a href="javascript:void(0)" onclick="Relay.taskDetail(' + jsArg(tid) + ')">' + esc(shortID(tid)) + "</a></td>"
           + '<td class="nowrap">' + featureCell + "</td>"
           + '<td class="mono clip" title="' + esc(cid) + '">' + esc(cid ? shortID(cid) : "-") + "</td>"
           + '<td class="nowrap">' + stb + "</td>"
-          + '<td class="muted"><div class="clamp2" title="' + esc(res) + '">' + esc(res) + "</div><small class=\"muted\">" + esc(t.error_code || "") + (t.duration_ms ? " · " + esc(String(t.duration_ms)) + " ms" : "") + "</small></td>"
+          + '<td class="muted"><div class="clamp2" title="' + esc(res) + '">' + esc(res) + "</div><small class=\"muted\">" + esc(t.error_code || "") + (t.attempt ? " · " + esc(t.attempt + "/" + (t.max_retries || 0)) : "") + (t.duration_ms ? " · " + esc(String(t.duration_ms)) + " ms" : "") + "</small></td>"
           + '<td class="text-right nowrap">' + actions + "</td></tr>";
       }).join("") || '<tr><td colspan="6"><div class="empty">没有符合筛选条件的任务</div></td></tr>';
     setTaskMeta(shown.length, all.length);
@@ -4501,6 +4793,7 @@
     el.textContent = shown === total ? "共 " + total + " 条" + scope : "匹配 " + shown + " / " + total + " 条" + scope;
   }
   function retryTask(id) { api("/jiying/api/task/retry", { method: "POST", form: { id: id } }).then(function (r) { toast(r.code === 200 ? "已重试" : r.msg, r.code === 200 ? "ok" : "err"); loadTasks(); }); }
+  function cancelTask(id) { api("/jiying/api/tasks/cancel", { method: "POST", form: { id: id } }).then(function (r) { toast(r.code === 200 ? "已取消任务" : r.msg, r.code === 200 ? "ok" : "err"); loadTasks(); }); }
   function taskDetail(id) {
     var t = (state.tasks || []).concat(state.silentTasks || []).filter(function (x) { return String(x.id) === String(id); })[0];
     if (!t) { toast("任务已不在列表中，请刷新", "err"); return; }
@@ -4513,9 +4806,13 @@
       ["创建时间", fmtTime(t.created_at)],
       ["开始时间", fmtTime(t.started_at)],
       ["结束时间", fmtTime(t.finished_at)],
+      ["取消时间", fmtTime(t.canceled_at)],
       ["耗时", t.duration_ms ? t.duration_ms + " ms" : "-"],
       ["重试次数", t.retry_count == null ? "-" : String(t.retry_count)],
+      ["尝试次数", (t.attempt == null ? 0 : t.attempt) + " / " + (t.max_retries == null ? 0 : t.max_retries)],
+      ["下次重试", fmtTime(t.next_retry_at)],
       ["错误码", t.error_code || "-"],
+      ["错误", t.error || "-"],
       ["结果", t.result || "-"]
     ];
     var html = '<table class="table table-sm align-middle" style="margin:0"><tbody>'
@@ -5170,7 +5467,7 @@
   /* ---------- 插件市场 ---------- */
   function renderMarket() {
     var cont = $("#view-market");
-    cont.innerHTML = '<div class="page-head"><div><h2>插件市场</h2><p>发现、上架与分发包，已安装的插件在「插件」页统一管理</p></div><div class="spacer"></div><button class="btn btn-ghost" id="marketPublishers">信任发布者</button><button class="btn btn-primary" id="newPlugin">上架插件</button></div>'
+    cont.innerHTML = '<div class="page-head"><div><h2>插件市场</h2><p>发现、上架与分发包，已安装的插件在「插件」页统一管理</p></div><div class="spacer"></div><button class="btn btn-ghost" id="marketPublishers">信任发布者</button>' + (canManageCode() ? '<button class="btn btn-primary" id="newPlugin">上架插件</button>' : '<button class="btn btn-primary" id="newPlugin" disabled' + codeManageTitle() + '>上架插件</button>') + '</div>'
       + '<div class="panel"><div class="panel-body" id="marketList">' + loadingState() + '</div></div>'
       + '<div class="panel mt-16"><div class="panel-head"><h3>插件规范</h3></div><div class="panel-body"><div class="rl-cols">'
       + '<div><b>作用范围</b><p class="muted" style="margin:6px 0 0;font-size:13px">插件归属 <span class="mono">public</span> 或 <span class="mono">master</span>，安装时按应用或个人账号隔离。</p></div>'
@@ -5189,7 +5486,7 @@
       if (!box) return;
       if (r.code !== 200) { errorState(box, "inbox", "插件市场加载失败", r.msg || r.message, loadMarket); return; }
       var list = r.code === 200 && r.data ? r.data : [];
-      if (!list.length) { box.innerHTML = emptyState("inbox", "市场暂无插件", "上架插件后会在这里展示，供按应用或个人账号范围安装分发。", '<button class="btn btn-primary btn-sm" id="marketEmptyAdd">上架插件</button>'); bindMarketEmptyAdd(); return; }
+      if (!list.length) { box.innerHTML = emptyState("inbox", "市场暂无插件", "上架插件后会在这里展示，供按应用或个人账号范围安装分发。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="marketEmptyAdd">上架插件</button>' : ''); bindMarketEmptyAdd(); return; }
       box.innerHTML = '<div class="list">' + list.map(function (p) {
         return '<div class="list-item"><div class="ico li-ico" data-ico="inbox">' + ico("inbox") + '</div>'
           + '<div class="grow"><div class="name">' + esc(p.name) + ' <span class="muted">@' + esc(p.version) + '</span> '
@@ -5198,8 +5495,7 @@
           + metaBadge(FEATURE_SCOPE[p.scope] || p.scope, p.scope === "public" ? "badge-info" : "badge-off") + " "
           + metaBadge(FEATURE_IDENTITY[p.identity] || p.identity, "badge-off") + "</div>"
           + '<div class="desc">' + esc(p.description || "-") + "</div></div>"
-           + '<div class="actions"><button class="btn btn-ghost btn-sm" onclick="Relay.installPlugin(' + jsArg(p.name) + ')">' + (p.installed ? "重装" : "安装") + '</button>'
-           + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delPlugin(' + jsArg(p.name) + ')">下架</button></div></div>';
+           + '<div class="actions">' + (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.installPlugin(' + jsArg(p.name) + ')">' + (p.installed ? "重装" : "安装") + '</button><button class="btn btn-outline-danger btn-sm" onclick="Relay.delPlugin(' + jsArg(p.name) + ')">下架</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>安装</button><button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>下架</button>') + '</div></div>';
       }).join("") + "</div>";
       hydrateIcons();
     });
@@ -5243,6 +5539,7 @@
     if (b) b.addEventListener("click", openPluginModal);
   }
   function openPluginModal() {
+    if (denyCodeWrite()) return;
     showModal("上架插件", '<div class="grid grid-2"><div class="field"><label>名称</label><input class="input" id="pm_name" placeholder="greeter"></div>'
       + '<div class="field"><label>版本</label><input class="input" id="pm_ver" placeholder="1.0.0"></div></div>'
       + '<div class="field"><label>说明</label><input class="input" id="pm_desc" placeholder="插件用途"></div>'
@@ -5287,6 +5584,7 @@
     return out;
   }
   function installPlugin(name) {
+    if (denyCodeWrite()) return;
     confirmDialog("安装插件", "插件将以服务进程权限运行，请确认来源可信。是否安装 " + name + " ？", "安装", function () {
       api("/jiying/api/market/install", { method: "POST", form: { name: name, confirm: "true" } }).then(function (r) {
         if (r.code === 200) { toast(r.data || "已安装", "ok"); loadMarket(); }
@@ -5295,6 +5593,7 @@
     });
   }
   function delPlugin(name) {
+    if (denyCodeWrite()) return;
     confirmDialog("下架插件", "确认从市场上架列表移除 " + name + " ？已安装的插件与功能不受影响。", "下架", function () {
       api("/jiying/api/market/delete", { method: "POST", form: { name: name } }).then(function (r) {
         if (r.code === 200) { toast("已删除", "ok"); loadMarket(); }
@@ -5802,6 +6101,7 @@
     features: renderFeatures,
     agent: renderAgent,
     cron: renderCron,
+    webhooks: renderWebhooks,
     executions: renderExecutions,
     tasks: renderTasks,
     market: renderMarket,
@@ -6045,6 +6345,11 @@
     featureDetail: featureDetail,
     editScriptApps: editScriptApps,
     toggleCron: toggleCron,
+    loadWebhooks: loadWebhooks,
+    editWebhook: editWebhook,
+    delWebhook: delWebhook,
+    signWebhook: signWebhook,
+    toggleWebhook: toggleWebhook,
     editCron: editCron,
     delCron: delCron,
     loadExecutions: loadExecutions,
@@ -6053,6 +6358,7 @@
     checkAccountHealth: checkAccountHealth,
     loadTasks: loadTasks,
     retryTask: retryTask,
+    cancelTask: cancelTask,
     delTask: delTask,
     renderConnStatus: renderConnStatus,
     selectAccount: selectAccount,

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -138,6 +139,22 @@ func newAccountHTTPClient(timeout time.Duration) *http.Client {
 }
 
 func safeOutboundHTTPClientWithJar(timeout time.Duration, jar http.CookieJar) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: sharedSafeOutboundTransport(),
+		Jar:       jar,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("跳转次数过多")
+			}
+			return validateOutboundURL(req.URL.String(), false)
+		},
+	}
+}
+
+// sharedSafeOutboundTransport 复用连接池，同时保留每次拨号解析后的地址校验，
+// 防止 DNS 重绑定绕过；按调用构造 Client 仍能保留各自超时与 CookieJar。
+var sharedSafeOutboundTransport = sync.OnceValue(func() *http.Transport {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -170,20 +187,12 @@ func safeOutboundHTTPClientWithJar(timeout time.Duration, jar http.CookieJar) *h
 			}
 			return nil, lastErr
 		},
+		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second,
-		MaxIdleConns:          16,
-		IdleConnTimeout:       30 * time.Second,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   10,
+		IdleConnTimeout:       90 * time.Second,
 	}
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
-		Jar:       jar,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("跳转次数过多")
-			}
-			return validateOutboundURL(req.URL.String(), false)
-		},
-	}
-}
+	return transport
+})

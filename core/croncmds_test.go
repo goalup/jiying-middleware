@@ -3,6 +3,7 @@ package core
 import (
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/robfig/cron/v3"
 )
@@ -41,19 +42,22 @@ func TestCleanOnceTasksRunning(t *testing.T) {
 }
 
 func TestCronCmdDispatch(t *testing.T) {
-	backupCcs := ccs
-	ccs = &cronCmdContainer{cronSched: cron.New()}
-	defer func() { ccs = backupCcs }()
+	cronTestContainer(t)
 
 	var called atomic.Bool
 	cmdRouter.Store("__cron_test__", func() { called.Store(true) })
 	defer cmdRouter.Delete("__cron_test__")
 
-	cmd := &CronCmd{ID: "9", Name: "派发", Command: "__cron_test__ job"}
+	cmd := &CronCmd{ID: "9", Name: "派发", Command: "__cron_test__ job", Owner: "ops1", OwnerRole: RoleOps}
+	ccs.Pts = append(ccs.Pts, cmd)
 	runCronCmd(cmd)
 
-	waitTrue(&called)
-	if cmd.LastRun == "" || cmd.LastSuccess == "" {
-		t.Fatalf("执行时间未回写: %+v", cmd)
+	waitForCron(t, 5*time.Second, func() bool {
+		snap := cronCmdSnapshot(cmd)
+		return called.Load() && snap.LastRun != "" && snap.LastSuccess != "" && snap.LastStatus == executionSuccess
+	})
+	task, ok := recentCronTask(cmd.ID, taskSucceeded)
+	if !ok || task.Feature != "cron:派发" || task.Args != "__cron_test__ job" || task.Source != "cron:9" {
+		t.Fatalf("未生成 cron 队列任务记录: %+v", task)
 	}
 }

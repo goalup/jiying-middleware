@@ -17,17 +17,23 @@ import (
 )
 
 type Feature struct {
-	Name     string   `json:"name"`
-	Kind     string   `json:"kind"`
-	Target   string   `json:"target"`
-	Scope    string   `json:"scope"`
-	Confirm  bool     `json:"confirm"`
-	Identity string   `json:"identity"`
-	Enabled  bool     `json:"enabled"`
-	Class    string   `json:"class,omitempty"`
-	Service  string   `json:"service,omitempty"`
-	Apps     []string `json:"apps,omitempty"`
-	UserApps []string `json:"user_apps,omitempty"`
+	Name           string   `json:"name"`
+	Kind           string   `json:"kind"`
+	Target         string   `json:"target"`
+	Scope          string   `json:"scope"`
+	Confirm        bool     `json:"confirm"`
+	Identity       string   `json:"identity"`
+	Enabled        bool     `json:"enabled"`
+	Class          string   `json:"class,omitempty"`
+	Service        string   `json:"service,omitempty"`
+	Apps           []string `json:"apps,omitempty"`
+	UserApps       []string `json:"user_apps,omitempty"`
+	AuthType       string   `json:"auth_type,omitempty"`
+	AuthHeader     string   `json:"auth_header,omitempty"`
+	AuthSecret     string   `json:"-"`
+	AuthSecretSet  bool     `json:"auth_secret_set,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	MaxRetries     int      `json:"max_retries,omitempty"`
 	// AppsLocked 表示应用范围由控制台手动设置，插件重启扫描时不再用清单覆盖。
 	AppsLocked bool `json:"apps_locked,omitempty"`
 }
@@ -35,6 +41,51 @@ type Feature struct {
 type featureTable struct {
 	mu    sync.RWMutex
 	items map[string]*Feature
+}
+
+// featureStored 是落盘结构，包含加密后的密钥而不受 API 脱敏标签影响。
+type featureStored struct {
+	Name           string   `json:"name"`
+	Kind           string   `json:"kind"`
+	Target         string   `json:"target"`
+	Scope          string   `json:"scope"`
+	Confirm        bool     `json:"confirm"`
+	Identity       string   `json:"identity"`
+	Enabled        bool     `json:"enabled"`
+	Class          string   `json:"class,omitempty"`
+	Service        string   `json:"service,omitempty"`
+	Apps           []string `json:"apps,omitempty"`
+	UserApps       []string `json:"user_apps,omitempty"`
+	AppsLocked     bool     `json:"apps_locked,omitempty"`
+	AuthType       string   `json:"auth_type,omitempty"`
+	AuthHeader     string   `json:"auth_header,omitempty"`
+	AuthSecret     string   `json:"auth_secret,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	MaxRetries     int      `json:"max_retries,omitempty"`
+}
+
+func featureToStored(f *Feature) featureStored {
+	if f == nil {
+		return featureStored{}
+	}
+	return featureStored{
+		Name: f.Name, Kind: f.Kind, Target: f.Target, Scope: f.Scope,
+		Confirm: f.Confirm, Identity: f.Identity, Enabled: f.Enabled,
+		Class: f.Class, Service: f.Service, Apps: f.Apps, UserApps: f.UserApps,
+		AppsLocked: f.AppsLocked, AuthType: f.AuthType, AuthHeader: f.AuthHeader,
+		AuthSecret: f.AuthSecret, TimeoutSeconds: f.TimeoutSeconds, MaxRetries: f.MaxRetries,
+	}
+}
+
+func featureFromStored(s featureStored) *Feature {
+	return &Feature{
+		Name: s.Name, Kind: s.Kind, Target: s.Target, Scope: s.Scope,
+		Confirm: s.Confirm, Identity: s.Identity, Enabled: s.Enabled,
+		Class: s.Class, Service: s.Service, Apps: s.Apps, UserApps: s.UserApps,
+		AppsLocked: s.AppsLocked, AuthType: s.AuthType, AuthHeader: s.AuthHeader,
+		AuthSecret: s.AuthSecret, AuthSecretSet: s.AuthSecret != "",
+		TimeoutSeconds: s.TimeoutSeconds, MaxRetries: s.MaxRetries,
+	}
 }
 
 var features = &featureTable{items: map[string]*Feature{}}
@@ -129,14 +180,17 @@ func (t *featureTable) load() {
 	if raw == "" {
 		return
 	}
-	var list []*Feature
+	var list []featureStored
 	if err := json.Unmarshal([]byte(raw), &list); err != nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, f := range list {
-		if f != nil && f.Name != "" {
+	for i := range list {
+		if f := featureFromStored(list[i]); f.Name != "" {
+			if f.Kind == "http" {
+				normalizeFeatureHTTPOptions(f)
+			}
 			t.items[f.Name] = f
 		}
 	}
@@ -146,9 +200,11 @@ func (t *featureTable) saveLocked() {
 	if BucketApp == nil {
 		return
 	}
-	list := make([]*Feature, 0, len(t.items))
+	list := make([]featureStored, 0, len(t.items))
 	for _, f := range t.items {
-		list = append(list, f)
+		if f != nil {
+			list = append(list, featureToStored(f))
+		}
 	}
 	raw, _ := json.Marshal(list)
 	BucketApp.Set("jiying_features", string(raw))
@@ -163,6 +219,24 @@ func UpsertFeature(f Feature) error {
 	}
 	if f.Kind == "http" && !strings.HasPrefix(f.Target, "http://") && !strings.HasPrefix(f.Target, "https://") {
 		return fmt.Errorf("HTTP 功能需要 http(s) 地址")
+	}
+	if f.Kind == "http" {
+		f.AuthSecret = strings.TrimSpace(f.AuthSecret)
+		normalizeFeatureHTTPOptions(&f)
+		if err := validateFeatureHTTPOptions(&f); err != nil {
+			return err
+		}
+		if err := validateOutboundURL(f.Target, false); err != nil {
+			return err
+		}
+		if f.AuthSecret != "" {
+			sealed, err := sealSecret(f.AuthSecret)
+			if err != nil {
+				return err
+			}
+			f.AuthSecret = sealed
+		}
+		f.AuthSecretSet = f.AuthSecret != ""
 	}
 	if f.Scope == "" {
 		f.Scope = "master"
@@ -197,14 +271,19 @@ func SetFeatureEnabled(name string, enabled bool) error {
 
 // featurePatch 描述控制台可修改的功能字段；指针为空表示保持原值。
 type featurePatch struct {
-	Target      *string
-	Scope       *string
-	Identity    *string
-	Confirm     *bool
-	Apps        []string
-	SetApps     bool
-	UserApps    []string
-	SetUserApps bool
+	Target         *string
+	Scope          *string
+	Identity       *string
+	Confirm        *bool
+	Apps           []string
+	SetApps        bool
+	UserApps       []string
+	SetUserApps    bool
+	AuthType       *string
+	AuthHeader     *string
+	AuthSecret     *string
+	TimeoutSeconds *int
+	MaxRetries     *int
 }
 
 // normalizeFeatureApps 清洗应用白名单：去空、去重、忽略大小写重复；包含 * 时统一为全部应用。
@@ -272,12 +351,67 @@ func UpdateFeatureSettings(name string, patch featurePatch) error {
 	if patch.Confirm != nil {
 		f.Confirm = *patch.Confirm
 	}
+	if patch.AuthType != nil {
+		if f.Kind != "http" {
+			return fmt.Errorf("只有 HTTP 功能可以修改鉴权配置")
+		}
+		authType := featureAuthType(*patch.AuthType)
+		switch authType {
+		case "none", "bearer", "header", "hmac_sha256":
+		default:
+			return fmt.Errorf("HTTP 鉴权类型无效: %s", *patch.AuthType)
+		}
+		f.AuthType = authType
+	}
+	if patch.AuthHeader != nil {
+		if f.Kind != "http" {
+			return fmt.Errorf("只有 HTTP 功能可以修改鉴权头")
+		}
+		f.AuthHeader = strings.TrimSpace(*patch.AuthHeader)
+	}
+	if patch.AuthSecret != nil {
+		if f.Kind != "http" {
+			return fmt.Errorf("只有 HTTP 功能可以修改鉴权密钥")
+		}
+		if secret := strings.TrimSpace(*patch.AuthSecret); secret != "" && secret != "****" {
+			sealed, err := sealSecret(secret)
+			if err != nil {
+				return err
+			}
+			f.AuthSecret = sealed
+		}
+	}
+	if patch.TimeoutSeconds != nil {
+		if f.Kind != "http" {
+			return fmt.Errorf("只有 HTTP 功能可以修改超时")
+		}
+		if *patch.TimeoutSeconds < 5 || *patch.TimeoutSeconds > 120 {
+			return fmt.Errorf("HTTP 超时需在 5-120 秒之间")
+		}
+		f.TimeoutSeconds = *patch.TimeoutSeconds
+	}
+	if patch.MaxRetries != nil {
+		if f.Kind != "http" {
+			return fmt.Errorf("只有 HTTP 功能可以修改重试次数")
+		}
+		if *patch.MaxRetries < 0 || *patch.MaxRetries > 3 {
+			return fmt.Errorf("HTTP 重试次数需在 0-3 之间")
+		}
+		f.MaxRetries = *patch.MaxRetries
+	}
 	if patch.SetApps {
 		f.Apps = normalizeFeatureApps(patch.Apps)
 		f.AppsLocked = true
 	}
 	if patch.SetUserApps {
 		f.UserApps = normalizeFeatureApps(patch.UserApps)
+	}
+	if f.Kind == "http" {
+		normalizeFeatureHTTPOptions(f)
+		if err := validateFeatureHTTPOptions(f); err != nil {
+			return err
+		}
+		f.AuthSecretSet = f.AuthSecret != ""
 	}
 	features.saveLocked()
 	return nil
@@ -362,6 +496,11 @@ func ListFeatureItems() []*Feature {
 	for _, f := range features.items {
 		if f != nil {
 			cp := *f
+			if cp.Kind == "http" {
+				normalizeFeatureHTTPOptions(&cp)
+				cp.AuthSecretSet = cp.AuthSecret != ""
+				cp.AuthSecret = ""
+			}
 			out = append(out, &cp)
 		}
 	}
@@ -473,6 +612,11 @@ func executeFeature(ctx context.Context, name, args, userID, chatID string) (str
 
 // executeFeatureForApp 在明确的会话与应用上下文下执行功能，供任务队列保留原始归属。
 func executeFeatureForApp(ctx context.Context, name, args, userID, chatID, appID string) (string, error) {
+	return executeFeatureWithContext(ctx, name, args, userID, chatID, appID, "")
+}
+
+// executeFeatureWithContext 允许任务队列把 Webhook 原始 body 作为脚本上下文传入。
+func executeFeatureWithContext(ctx context.Context, name, args, userID, chatID, appID, webhookBody string) (string, error) {
 	if strings.HasPrefix(name, "cron:") {
 		label := strings.TrimPrefix(name, "cron:")
 		if !cronTaskAllows(label, userID) {
@@ -512,13 +656,13 @@ func executeFeatureForApp(ctx context.Context, name, args, userID, chatID, appID
 			}
 			body["identity"] = "user"
 		}
-		out, err := PostJSON(ctx, f.Target, body)
+		out, err := executeHTTPFeature(ctx, f, body)
 		if err != nil {
 			return normalizeFeatureResponse(out, traceID, err), err
 		}
 		return normalizeFeatureResponse(out, traceID, nil), nil
 	case "script":
-		return runScriptFileCtx(f.Target, args, chatID, "", f.Identity)
+		return runScriptFileContext(f.Target, args, chatID, "", f.Identity, webhookBody)
 	default:
 		return "", fmt.Errorf("未知功能类型 %s", f.Kind)
 	}
@@ -627,23 +771,31 @@ func runScriptFile(rel, args string) (string, error) {
 
 // runScriptFileCtx 在带会话上下文的运行时里执行脚本，便于脚本回发消息。
 func runScriptFileCtx(rel, args, convID, replyTo, identity string) (string, error) {
+	return runScriptFileContext(rel, args, convID, replyTo, identity, "")
+}
+
+func runScriptFileContext(rel, args, convID, replyTo, identity, webhookBody string) (string, error) {
 	full := safeScriptPath(rel)
 	if full == "" {
 		return "", fmt.Errorf("非法脚本路径")
 	}
 	cfgObj, cfgEnv := pluginRuntimeConfig(filepath.Base(rel))
 	if scriptLangOf(full) == "python" {
-		return runPythonScript(full, args, convID, replyTo, identity, cfgEnv)
+		return runPythonScriptContext(full, args, convID, replyTo, identity, cfgEnv, webhookBody)
 	}
 	data, err := os.ReadFile(full)
 	if err != nil {
 		return "", err
 	}
-	return evalScriptCtx(string(data), args, convID, replyTo, cfgObj)
+	return evalScriptCtxFull(string(data), args, convID, replyTo, cfgObj, webhookBody)
 }
 
 // evalScriptCtx 在独立 goja 运行时执行脚本，并暴露可选的会话级发送 API。
 func evalScriptCtx(code, args, convID, replyTo string, cfg map[string]any) (string, error) {
+	return evalScriptCtxFull(code, args, convID, replyTo, cfg, "")
+}
+
+func evalScriptCtxFull(code, args, convID, replyTo string, cfg map[string]any, webhookBody string) (string, error) {
 	rt := goja.New()
 	reg := require.NewRegistry(require.WithGlobalFolders(scriptFolders()...))
 	reg.Enable(rt)
@@ -652,6 +804,7 @@ func evalScriptCtx(code, args, convID, replyTo string, cfg map[string]any) (stri
 	registerSendApis(rt, convID, replyTo)
 	setupCommonJS(rt)
 	_ = rt.Set("args", args)
+	_ = rt.Set("webhookBody", webhookBody)
 	_ = rt.Set("result", "")
 	if cfg == nil {
 		cfg = map[string]any{}

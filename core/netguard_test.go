@@ -1,8 +1,15 @@
 package core
 
 import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestValidateOutboundURLBlocksUnsafeTargets(t *testing.T) {
@@ -76,5 +83,86 @@ func TestEndpointsEqual(t *testing.T) {
 		if endpointsEqual(pair[0], pair[1]) {
 			t.Fatalf("%q 与 %q 不应视为同一端点", pair[0], pair[1])
 		}
+	}
+}
+
+func TestSharedOutboundTransportReusesConnections(t *testing.T) {
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	sharedSafeOutboundTransport().CloseIdleConnections()
+	var accepted atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			accepted.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	for i := 0; i < 3; i++ {
+		req, err := http.NewRequest(http.MethodGet, srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := safeOutboundHTTPClient(5 * time.Second).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	if got := accepted.Load(); got != 1 {
+		t.Fatalf("连续请求应复用连接，实际新建 %d 条", got)
+	}
+}
+
+func TestSharedOutboundTransportRecoversAfterTimeout(t *testing.T) {
+	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "1")
+	sharedSafeOutboundTransport().CloseIdleConnections()
+	var accepted atomic.Int32
+	var slowFirst atomic.Bool
+	slowFirst.Store(true)
+	release := make(chan struct{})
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slowFirst.CompareAndSwap(true, false) {
+			<-release
+			_, _ = w.Write([]byte("slow"))
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			accepted.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := safeOutboundHTTPClient(2 * time.Second).Do(req); err == nil {
+		resp.Body.Close()
+		t.Fatal("首请求应超时")
+	}
+	cancel()
+	slowFirst.Store(false)
+
+	before := accepted.Load()
+	for i := 0; i < 2; i++ {
+		resp, err := safeOutboundHTTPClient(5 * time.Second).Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	if accepted.Load() > before+1 {
+		t.Fatalf("超时后新请求应重新建立并复用一条连接，新增 %d 条", accepted.Load()-before)
 	}
 }

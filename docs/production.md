@@ -66,10 +66,14 @@ docker run -d --name jymw --restart unless-stopped \
 
 - 关闭 `proxy_buffering`，控制台状态推送才能实时到达。
 - `client_max_body_size` 至少 32m，媒体上传与插件包会超过默认 1m。
+- `/webhook/` 是公开入口，无需登录。入站签名 Webhook 的正文上限最高为 1 MiB；nginx 需保留 `Host`、`X-Forwarded-For` 与 `X-Forwarded-Proto`，并建议为 `location /webhook/` 单独设置 `client_max_body_size 1m`，让超限请求在代理层直接返回 413，避免被 32m 控制台上限放大。
+- Webhook 的 `ip_allowlist` 校验 TCP 直连对端地址，按 `RemoteAddr` 判断且不采信 `X-Forwarded-For`。经同机 nginx 访问时，对端始终是回环代理，白名单不能按外部客户端 IP 区分来源；需要按真实客户端 IP 过滤时，应让 nginx 或上游负载均衡器完成访问控制，或把只接受该 nginx 的 `127.0.0.1`/`::1` 写入白名单并依赖 TLS 入口鉴权。若客户端直连服务端口，则按真实来源 IP 校验，8080 不得暴露到公网。
 - 监听地址由 `JIYING_BIND` > `http.bind` > 默认 `127.0.0.1` 决定，端口由 `JIYING_PORT` > `http.port` > 默认 `8080` 决定。二进制部署默认只监听本机回环，容器内由镜像设置 `JIYING_BIND=0.0.0.0`。
 - `deploy/nginx.conf` 对外提供 80（仅跳转到 HTTPS）与 443，并通过 `proxy_pass http://127.0.0.1:8080` 访问同机进程；8080 不要直接暴露到公网。
 - 反转代理必须把来源地址写进 `X-Forwarded-For`；只有来自 `http.trusted_proxies`（或 `JIYING_TRUSTED_PROXIES`，默认 `127.0.0.1,::1`）的转发头会被采信，用于客户端 IP、限流键与 HTTPS 判定。
 - `/healthz` 保持匿名；`/readyz` 与 `/metrics` 默认需要 `Authorization: Bearer <JIYING_METRICS_TOKEN>`。公网 nginx 入口已拒绝这两个路径，内网采集器直接访问本机端口并携带令牌。若必须沿用匿名采集，显式配置 `metrics.allow_anonymous: true`。
+
+Webhook 源配置在控制台「运行 → Webhook」中维护，仅主控浏览器会话可管理。控制台给出的回调地址是 `<公网入口>/webhook/<source_id>`；外部系统使用创建时返回一次的 secret 计算 `hex(HMAC-SHA256(secret, timestamp + "." + nonce + "." + rawBody))`。请求必须携带 `X-Relay-Timestamp`、`X-Relay-Nonce` 与 `X-Relay-Signature`，时间戳允许 ±300 秒，同一源在 10 分钟内不能重复使用同一个 nonce，每分钟触发次数受源级限流限制。验证成功返回 `202 {"task_id":"...","status":"queued"}`，目标功能由统一任务队列执行；Webhook 任务为静默任务，不回发即应会话，结果与失败原因在控制台任务队列、执行记录、审计与运行日志中查询。生产环境先在控制台任务队列确认执行结果，再调整上游重试策略。
 
 ```bash
 sudo install -m 0644 deploy/nginx.conf /etc/nginx/conf.d/jiying.conf

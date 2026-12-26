@@ -22,25 +22,31 @@ var aiEndpoints = []apiDoc{
 	{"GET", "/jiying/api/overview", "总览：连接、账号、应用、功能、定时、任务、插件与就绪状态", "readonly", nil, ""},
 	{"GET", "/jiying/api/features", "功能列表（名称、类型、目标、权限、启用状态、应用范围与账号身份授权范围）", "readonly", nil, "apps 控制插件可见应用；user_apps 仅对 identity=user 生效，为空时仅允许默认应用，* 表示全部应用"},
 	{"POST", "/jiying/api/feature/toggle", "启用或停用功能", "ops", []string{"name", "enabled"}, `enabled 取 "true"/"false"`},
-	{"POST", "/jiying/api/feature/install", "安装 HTTP 功能（转发到外部地址）", "ops", []string{"name", "url"}, ""},
-	{"POST", "/jiying/api/feature/delete", "删除功能；脚本型功能会同步删除插件文件", "ops", []string{"name"}, "破坏性操作，执行前确认"},
-	{"POST", "/jiying/api/feature/update", "调整功能的权限范围、身份、确认、应用范围与账号身份授权范围", "ops", []string{"name", "target", "scope", "identity", "confirm", "apps", "user_apps", "reset_apps"}, "仅 http 功能可改 target；apps 支持 JSON 数组或逗号/空格分隔，* 表示全部应用；手动保存后 apps_locked=true，插件重装/重扫保留；user_apps 仅对 identity=user 生效，为空时仅允许默认应用，* 表示全部应用；reset_apps=true 恢复插件清单声明并解锁"},
+	{"POST", "/jiying/api/feature/install", "安装 HTTP 功能（转发到外部地址）", "master", []string{"name", "url", "auth_type", "auth_header", "auth_secret", "timeout_seconds", "max_retries"}, "仅主控控制台可安装代码；auth_type 支持 none/bearer/header/hmac_sha256；auth_secret 加密落盘且不返回；timeout_seconds 5-120 默认 60；max_retries 0-3 默认 0；HMAC 签名为 X-Relay-Signature=hex(HMAC-SHA256(secret,timestamp+\".\"+rawBody))，时间戳在 X-Relay-Timestamp"},
+	{"POST", "/jiying/api/feature/delete", "删除功能；脚本型功能会同步删除插件文件", "master", []string{"name"}, "破坏性操作，执行前确认；仅主控控制台可执行"},
+	{"POST", "/jiying/api/feature/update", "调整功能的权限范围、身份、确认、应用范围、HTTP 鉴权与可靠性配置", "master", []string{"name", "target", "scope", "identity", "confirm", "apps", "user_apps", "reset_apps", "auth_type", "auth_header", "auth_secret", "timeout_seconds", "max_retries"}, "仅主控控制台可执行；仅 http 功能可改 target/auth/timeout/retry；auth_secret 回显空、留空保存保持原值，auth_secret_set 表示已设置；apps 支持 JSON 数组或逗号/空格分隔，* 表示全部应用；手动保存后 apps_locked=true，插件重装/重扫保留；user_apps 仅对 identity=user 生效，为空时仅允许默认应用，* 表示全部应用；reset_apps=true 恢复插件清单声明并解锁"},
 	{"POST", "/jiying/api/feature/run", "执行功能并返回输出", "ops", []string{"name", "args"}, "args 为字符串，按功能自行解析；按当前用户权限与会话归属应用校验；审计只记 args 长度"},
 	{"GET", "/jiying/api/scripts", "插件列表与清单（title/class/service/apps/description/rules/config_schema）", "readonly", nil, "apps 为插件声明的应用范围；功能上的 apps_locked 表示控制台手动覆盖"},
 	{"POST", "/jiying/api/script/get", "读取插件源码与语言", "ops", []string{"name"}, ""},
-	{"POST", "/jiying/api/script/install", "安装或覆盖插件源码", "ops", []string{"name", "code", "confirm"}, "name 扩展名 .js/.py 决定运行方式；文件头可声明 class/service/apps 与 network，已有手动应用范围不会被覆盖；高风险代码需 confirm=true"},
-	{"POST", "/jiying/api/script/delete", "删除插件文件与配置", "ops", []string{"name"}, "破坏性操作，执行前确认"},
+	{"POST", "/jiying/api/script/install", "安装或覆盖插件源码", "master", []string{"name", "code", "confirm"}, "仅主控控制台可安装代码；name 扩展名 .js/.py 决定运行方式；文件头可声明 class/service/apps 与 network，已有手动应用范围不会被覆盖；高风险代码需 confirm=true"},
+	{"POST", "/jiying/api/script/delete", "删除插件文件与配置", "master", []string{"name"}, "破坏性操作，执行前确认；仅主控控制台可执行"},
 	{"POST", "/jiying/api/script/run", "直接运行插件", "ops", []string{"name", "args"}, "审计只记 args 长度"},
 	{"POST", "/jiying/api/script/config", "读取插件配置 schema 与当前值", "ops", []string{"name"}, "secret 字段只返回是否已设置"},
 	{"POST", "/jiying/api/script/config/save", "保存插件配置", "ops", []string{"name", "values"}, "values 为 JSON 对象字符串"},
 	{"GET", "/jiying/api/crons", "定时任务列表（含下次运行时间与最近结果）", "readonly", nil, "主控返回全部，其他身份只返回本人创建的任务"},
-	{"POST", "/jiying/api/cron/add", "新建定时任务", "ops", []string{"name", "cron", "command", "chat_id"}, "command 支持功能 JSON 或系统命令；chat_id 可省略"},
-	{"POST", "/jiying/api/cron/update", "修改并重新调度定时任务", "ops", []string{"id", "name", "cron", "command", "chat_id"}, "字段可选，只更新传入项；非法表达式或命令返回错误且保留原任务"},
+	{"POST", "/jiying/api/cron/add", "新建定时任务", "ops", []string{"name", "cron", "command", "chat_id", "timezone", "timeout_sec", "max_retries", "overlap", "catch_up"}, "command 支持功能 JSON 或系统命令；timezone 为 IANA 时区，timeout_sec 1-3600 默认 120，max_retries 0-5 默认 0，overlap=skip|allow 默认 skip，catch_up=bool 默认 false"},
+	{"POST", "/jiying/api/cron/update", "修改并重新调度定时任务", "ops", []string{"id", "name", "cron", "command", "chat_id", "timezone", "timeout_sec", "max_retries", "overlap", "catch_up"}, "字段可选，只更新传入项；非法表达式、时区、数值或命令返回错误且保留原任务"},
 	{"POST", "/jiying/api/cron/toggle", "启用或停用定时任务", "ops", []string{"id", "enabled"}, "仅本人任务或主控可操作"},
 	{"POST", "/jiying/api/cron/delete", "删除定时任务", "ops", []string{"id"}, "破坏性操作，执行前确认；仅本人任务或主控可操作"},
-	{"POST", "/jiying/api/cron/run", "立即执行一次定时任务", "ops", []string{"id"}, "仅本人任务或主控可操作"},
+	{"POST", "/jiying/api/cron/run", "立即执行一次定时任务", "ops", []string{"id"}, "仅本人任务或主控可操作；与定时触发同样落入任务队列并生成 source=cron:<id> 任务"},
+	{"GET", "/jiying/api/webhooks", "Webhook 源列表（不含 secret）", "master", nil, "仅主控浏览器会话可查看；secret 不回显"},
+	{"POST", "/jiying/api/webhooks", "创建 Webhook 源并返回一次 secret", "master", []string{"name", "target_feature_id", "secret", "max_body_bytes", "rate_limit_per_min", "ip_allowlist"}, "仅主控浏览器会话可创建；创建响应返回一次明文 secret 与签名示例，之后列表/更新/审计均不回显；目标功能必须存在；secret 至少 16 字符，缺省自动生成；max_body_bytes 默认 65536、范围 1-1048576；rate_limit_per_min 默认 60；ip_allowlist 为 IP/CIDR 列表"},
+	{"POST", "/jiying/api/webhooks/update", "更新 Webhook 源", "master", []string{"id", "name", "target_feature_id", "secret", "max_body_bytes", "rate_limit_per_min", "ip_allowlist"}, "仅主控浏览器会话可更新；secret 留空或 **** 保持原值，填写新值则重新加密；ip_allowlist 留空清空白名单"},
+	{"POST", "/jiying/api/webhooks/delete", "删除 Webhook 源", "master", []string{"id"}, "仅主控浏览器会话可删除；破坏性操作，执行前确认"},
+	{"POST", "/jiying/api/webhooks/toggle", "启用或停用 Webhook 源", "master", []string{"id", "enabled"}, "仅主控浏览器会话可操作；停用后对外入口返回 404"},
 	{"GET", "/jiying/api/executions", "执行账本", "readonly", []string{"kind", "name", "status", "limit"}, "kind: cron/feature/task/message"},
 	{"GET", "/jiying/api/tasks", "任务队列（含 app_id 应用归属）", "readonly", []string{"status", "feature", "user_id", "limit", "silent"}, "主控返回全部，其他身份只返回本人发起的任务；silent=1 返回最近 50 条 Agent 工具调用（静默任务）"},
+	{"POST", "/jiying/api/tasks/cancel", "取消任务", "ops", []string{"id"}, "可取消 queued/retrying/running 任务；running 取消会中断执行上下文且不再重试，仅本人任务或主控可操作并写入审计"},
 	{"POST", "/jiying/api/task/retry", "重试任务", "ops", []string{"id"}, "仅本人任务或主控可操作，并写入审计"},
 	{"POST", "/jiying/api/task/delete", "删除任务", "ops", []string{"id"}, "仅本人任务或主控可操作，并写入审计"},
 	{"GET", "/jiying/api/conversations", "会话列表（个人账号与在线应用合并，含 relay_app_* 归属字段）", "readonly", nil, "账号未登录或查询失败时仍返回应用会话；relay_app_known=false 且 relay_account=true 表示账号会话，relay_app_configured=false 表示创建应用尚未接入"},
@@ -101,13 +107,13 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/market/publishers", "登记受信任发布者公钥", "master", []string{"name", "public_key"}, "public_key 为 32 字节 Ed25519 公钥的 Base64；名称登记后不可换键"},
 	{"POST", "/jiying/api/market/publishers/delete", "删除受信任发布者公钥", "master", []string{"name"}, "删除后其已上架插件将无法通过签名校验"},
 	{"GET", "/jiying/api/market/export", "导出插件包内容", "ops", []string{"name"}, ""},
-	{"POST", "/jiying/api/market/install", "从市场安装插件", "ops", []string{"name", "force", "confirm"}, "安装前校验内容摘要与发布者签名；force 只允许降级，不能绕过校验；脚本插件需 confirm=true"},
-	{"POST", "/jiying/api/market/publish", "发布插件到市场", "ops", []string{"name", "version", "author", "description", "identity", "scope", "kind", "target", "content", "publisher", "signature", "force"}, "未指定 publisher 时用本机密钥自动签名；外部发布者需先登记公钥并提供签名"},
-	{"POST", "/jiying/api/market/delete", "从市场移除插件", "ops", []string{"name"}, ""},
+	{"POST", "/jiying/api/market/install", "从市场安装插件", "master", []string{"name", "force", "confirm"}, "仅主控控制台可安装代码；安装前校验内容摘要与发布者签名；force 只允许降级，不能绕过校验；脚本插件需 confirm=true"},
+	{"POST", "/jiying/api/market/publish", "发布插件到市场", "master", []string{"name", "version", "author", "description", "identity", "scope", "kind", "target", "content", "publisher", "signature", "force"}, "仅主控控制台可执行；未指定 publisher 时用本机密钥自动签名；外部发布者需先登记公钥并提供签名"},
+	{"POST", "/jiying/api/market/delete", "从市场移除插件", "master", []string{"name"}, "仅主控控制台可执行"},
 	{"GET", "/jiying/api/skills", "技能列表", "readonly", nil, ""},
 	{"POST", "/jiying/api/skill/run", "运行技能", "ops", []string{"name", "args"}, "审计只记 args 长度"},
-	{"POST", "/jiying/api/skill/install", "安装技能", "ops", []string{"name", "code"}, ""},
-	{"POST", "/jiying/api/skill/delete", "删除技能", "ops", []string{"name"}, ""},
+	{"POST", "/jiying/api/skill/install", "安装技能", "master", []string{"name", "code"}, "仅主控控制台可执行"},
+	{"POST", "/jiying/api/skill/delete", "删除技能", "master", []string{"name"}, "仅主控控制台可执行"},
 	{"GET", "/jiying/api/agent/tools", "AI 工具能力列表", "ops", nil, ""},
 	{"GET", "/jiying/api/agent/config", "读取 Agent 模型配置（含 app_systems，密钥仅返回是否已设置）", "master", nil, ""},
 	{"POST", "/jiying/api/agent/config", "保存 Agent 模型配置（仅浏览器会话）", "master", []string{"enabled", "base_url", "model", "fallback_models", "system", "temperature", "api_key", "max_turns", "max_history", "max_tools", "max_context_kb"}, "api_key 传 **** 表示不修改；max_context_kb 限制 32-1024，max_tools 限制 1-32"},
@@ -242,9 +248,9 @@ func aiManifest(c *gin.Context) {
 		"manifest":   "文件头注释块，每行 Key: Value；支持 title/class/service/apps/author/version/description/rule/cron/platform/priority/admin/icon/config/network",
 		"apps":       "[apps: app-id-1, app-id-2] 声明插件默认应用范围，* 或省略表示全部应用；控制台手动设置后以 apps_locked=true 的记录为准",
 		"output":     "功能调用返回 stdout / 返回值；多段结果用 SEND: 前缀可直接回发会话",
-		"security":   "插件以服务进程权限运行；[network: false] 的 Python 插件在无网络命名空间中执行，只安装可信来源",
+		"security":   "插件代码仅主控控制台可安装或修改；Python 插件在独立沙箱中执行并隐藏平台数据目录，[network: false] 额外使用无网络命名空间；发送能力通过一次性 JIYING_SCRIPT_TOKEN 调用仅回环端点",
 	}
-	if scopeRank(scope) >= roleRank[RoleOps] {
+	if scope == RoleMaster {
 		plugin["install"] = "POST /jiying/api/script/install，name 决定类型，code 为完整源码；高风险代码需同时传 confirm=true"
 	}
 	features := ListFeatureItems()
@@ -288,10 +294,16 @@ func aiManifest(c *gin.Context) {
 		"crons":     crons,
 		"endpoints": visibleEndpoints(aiEndpoints, scope, public),
 		"cron": gin.H{
-			"format":   "5 段（分 时 日 月 周）或 6 段（秒 分 时 日 月 周），支持 @daily 等描述符",
-			"examples": []string{"*/30 * * * * * 每 30 秒", "0 */5 * * * * 每 5 分钟", "0 0 9 * * 1-5 工作日 9 点", "0 0 18 * * * 每天 18 点"},
-			"command":  `{"type":"feature","feature":"状态","args":"","conversation_id":"<可选>"}`,
-			"chat_id":  "可选，指定结果回发的会话 ID",
+			"format":      "5 段（分 时 日 月 周）或 6 段（秒 分 时 日 月 周），支持 @daily 等描述符",
+			"examples":    []string{"*/30 * * * * * 每 30 秒", "0 */5 * * * * 每 5 分钟", "0 0 9 * * 1-5 工作日 9 点", "0 0 18 * * * 每天 18 点"},
+			"command":     `{"type":"feature","feature":"状态","args":"","conversation_id":"<可选>"}`,
+			"chat_id":     "可选，指定结果回发的会话 ID",
+			"timezone":    "可选 IANA 时区（如 Asia/Shanghai）；留空使用服务本地时区",
+			"timeout_sec": "任务执行超时秒数，1-3600，默认 120",
+			"max_retries": "失败后由任务队列自动重试次数，0-5，默认 0",
+			"overlap":     "skip（默认，同 cron 已有 queued/running/retrying 任务时跳过）或 allow",
+			"catch_up":    "bool，默认 false；启动/加载时若最近一次计划已过且尚未运行，仅补跑 1 次",
+			"status":      "列表与更新响应提供 next_run_at、last_run_at、last_status、last_error",
 		},
 		"plugin": plugin,
 		"links": gin.H{
@@ -334,6 +346,16 @@ var aiSessionOnly = map[string]bool{
 	"POST /jiying/api/dingtalk/start":               true,
 	"POST /jiying/api/dingtalk/stop":                true,
 	"POST /jiying/api/dingtalk/probe":               true,
+	"POST /jiying/api/feature/install":              true,
+	"POST /jiying/api/feature/update":               true,
+	"POST /jiying/api/feature/delete":               true,
+	"POST /jiying/api/script/install":               true,
+	"POST /jiying/api/script/delete":                true,
+	"POST /jiying/api/skill/install":                true,
+	"POST /jiying/api/skill/delete":                 true,
+	"POST /jiying/api/market/install":               true,
+	"POST /jiying/api/market/delete":                true,
+	"POST /jiying/api/market/publish":               true,
 }
 
 // fieldExample 为常见参数给出可直接替换的示例值，避免文档里只有类型没有形状。
@@ -570,12 +592,18 @@ func buildAIGuide(base, scope string, public bool) string {
 - 发送文件：POST /jiying/api/send/file  conversation_id,file_id,name,size
 - 预演发送：POST /jiying/api/send/unified  conversation_id,text,dry_run=true
 - 正式发送：同上去掉 dry_run；身份不确定时先 dry_run
-- 调整范围：POST /jiying/api/feature/update  name,apps（JSON 数组）或 reset_apps=true；账号身份授权用 user_apps
 - 排障：GET /jiying/api/logs?tail=200&day=YYYYMMDD
 `)
 	}
 	if master {
-		b.WriteString(`- Agent 配置读取：GET /jiying/api/agent/config；写入仅浏览器会话
+		b.WriteString(`- 安装/修改代码（仅主控控制台）：POST /jiying/api/script/install、/feature/install、/feature/update、/feature/delete、/market/install、/market/publish、/market/delete、/skill/install、/skill/delete
+- 调整范围：POST /jiying/api/feature/update  name,apps（JSON 数组）或 reset_apps=true；账号身份授权用 user_apps
+- HTTP 功能鉴权：POST /jiying/api/feature/install 或 /feature/update 支持 auth_type=none|bearer|header|hmac_sha256、auth_header、auth_secret、timeout_seconds=5..120、max_retries=0..3
+- HTTP 功能密钥只写不读：auth_secret 加密保存，列表返回 auth_secret_set；更新留空保持原值；HMAC 签名内容为 timestamp + "." + 原始 JSON 请求体
+- Webhook 源管理（仅主控浏览器会话）：GET /jiying/api/webhooks、POST /jiying/api/webhooks、/webhooks/update、/webhooks/delete、/webhooks/toggle；secret 加密落盘，创建时返回一次明文，列表与审计不回显
+- 入站入口：POST /webhook/{source_id}，无需 Cookie/API Key；校验 IP 白名单、body 上限、X-Relay-Timestamp（±300s）、X-Relay-Nonce（8-128 字符，10 分钟内同源重放拒绝）、X-Relay-Signature=hex(HMAC-SHA256(secret, timestamp+"."+nonce+"."+rawBody))；超限触发源级每分钟固定窗口限流并返回 429 + Retry-After，成功返回 202 {task_id,status:"queued"}
+- 触发后经统一任务队列执行目标功能：原始 body 同步传给 args，JS 全局 webhookBody，Python 环境变量 JIYING_WEBHOOK_BODY（超长截断到 16384 字节）；审计 webhook.trigger 只记 source_id/task_id/状态码/大小，不记 body 或 secret
+- Agent 配置读取：GET /jiying/api/agent/config；写入仅浏览器会话
 - API Key 管理（仅浏览器会话）：/jiying/api/keys、/keys/rotate、/keys/delete
 - 权限 / 连接凭据 / 账号 AI 配置 / 钉钉启停仅浏览器会话；GET /roles 的成员列表仅控制台 master
 `)
@@ -590,17 +618,22 @@ func buildAIGuide(base, scope string, public bool) string {
 - Network 默认允许；[network: false] 的 Python 插件在无网络命名空间中执行，看不到外部地址
 `)
 	if ops {
-		b.WriteString(`- 安装：POST /jiying/api/script/install  name,code；高风险代码需同时传 confirm=true
-- 调试：POST /jiying/api/script/run  name,args；配置：/script/config、/script/config/save
+		b.WriteString(`- 调试：POST /jiying/api/script/run  name,args；配置：/script/config、/script/config/save
 `)
 	}
-	b.WriteString(`- 插件在独立工作目录执行，只读插件目录通过 JIYING_PLUGIN_DIR 暴露；只安装可信来源
+	if master {
+		b.WriteString(`- 安装：POST /jiying/api/script/install  name,code；高风险代码需同时传 confirm=true（仅主控控制台）
+`)
+	}
+	b.WriteString(`- 插件在独立工作目录执行，只读插件副本通过 JIYING_PLUGIN_DIR 暴露；不再注入控制台账号凭据
+- Python 发送能力：一次性 JIYING_SCRIPT_TOKEN 只能向本次会话调用 POST /internal/script/send，支持 text/markdown/image/file，执行结束即失效
+- 只安装可信来源；上述隔离不等同于容器或 seccomp 沙箱
 
 七、定时任务
 - 查看列表：GET /jiying/api/crons
 `)
 	if ops {
-		b.WriteString(`表达式支持 5 段（分 时 日 月 周）或 6 段（秒 分 时 日 月 周），也支持 @daily 等描述符。
+		b.WriteString(`表达式支持 5 段（分 时 日 月 周）或 6 段（秒 分 时 日 月 周），也支持 @daily 等描述符；时区用 timezone 指定 IANA 名称（留空为服务本地时区）。
 示例：
   */30 * * * * *   每 30 秒
   0 */5 * * * *    每 5 分钟
@@ -608,12 +641,21 @@ func buildAIGuide(base, scope string, public bool) string {
 command 推荐写成功能 JSON：
   {"type":"feature","feature":"状态","args":"","conversation_id":"<可选>"}
 chat_id 可选，用于把结果发回指定会话。
+可选可靠性参数：timeout_sec（1-3600，默认 120）、max_retries（0-5，默认 0）、overlap（skip|allow，默认 skip）、catch_up（默认 false，仅补最近 1 次）。
+定时触发和手动运行都统一进入任务队列，生成 source=cron:<id> 的任务，由队列负责超时、取消与重试；同 cron 已有排队/执行中任务时 overlap=skip 会跳过并写审计 cron.overlap_skip。
 新建后默认启用；调整用 /cron/update，停用、删除、立即执行分别用 /cron/toggle、/cron/delete、/cron/run。
 非主控身份只能查看和操作自己创建的任务。
 `)
 	}
 	b.WriteString(`
-八、安全边界
+八、Webhook 接入
+- 管理入口仅主控浏览器会话；入站入口为 POST /webhook/{source_id}，不接受 GET 或其他方法（405）
+- 请求头：X-Relay-Timestamp（Unix 秒，允许 ±300s）、X-Relay-Nonce（8-128 位安全字符，10 分钟内同源不可重放）、X-Relay-Signature
+- 签名原文：timestamp + "." + nonce + "." + 原始请求体；结果为 hex(HMAC-SHA256(secret, 原文))
+- 成功返回 202 {"task_id":"...","status":"queued"}；任务走统一队列，可由 /jiying/api/tasks 查询取消/重试
+- 目标功能可按需读取 args、JS webhookBody 或 Python JIYING_WEBHOOK_BODY；原始 body 超过 16384 字节时下游只拿到截断内容
+
+九、安全边界
 - 不要尝试读取或转储密钥、密码、Cookie
 - 不要绕过权限；403 表示当前 scope 不足，或该写操作仅限浏览器会话
 `)

@@ -121,9 +121,13 @@ func metrics(c *gin.Context) {
 	fmt.Fprintf(&b, "# HELP jiying_tasks 任务队列计数\n")
 	fmt.Fprintf(&b, "# TYPE jiying_tasks gauge\n")
 	fmt.Fprintf(&b, "jiying_tasks{status=\"pending\"} %d\n", pending)
+	fmt.Fprintf(&b, "jiying_tasks{status=\"queued\"} %d\n", statusCounts[taskQueued])
+	fmt.Fprintf(&b, "jiying_tasks{status=\"retrying\"} %d\n", statusCounts[taskRetrying])
 	fmt.Fprintf(&b, "jiying_tasks{status=\"running\"} %d\n", running)
 	fmt.Fprintf(&b, "jiying_tasks{status=\"done\"} %d\n", done)
+	fmt.Fprintf(&b, "jiying_tasks{status=\"succeeded\"} %d\n", statusCounts[taskSucceeded])
 	fmt.Fprintf(&b, "jiying_tasks{status=\"failed\"} %d\n", failed)
+	fmt.Fprintf(&b, "jiying_tasks{status=\"dead_letter\"} %d\n", statusCounts[taskDeadLetter])
 	for _, status := range []string{taskWaitingConfirmation, taskCanceled, taskTimeout} {
 		fmt.Fprintf(&b, "jiying_tasks{status=\"%s\"} %d\n", status, statusCounts[status])
 	}

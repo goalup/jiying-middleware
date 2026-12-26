@@ -703,6 +703,8 @@ func TestChoiceResume(t *testing.T) {
 	stopMsgStatsFlush()
 	stopAppPool()
 	BucketApp, _ = MakeBucket("jiying-choice", 6)
+	resetTaskQueue()
+	t.Cleanup(resetTaskQueue)
 	initFeatures()
 	t1, err := EnqueueTask(Task{Feature: "帮助", UserID: "u1", Confirm: true})
 	if err != nil {
@@ -712,7 +714,7 @@ func TestChoiceResume(t *testing.T) {
 	if err := resumeChoice(context.Background(), "choice-1", "u1", "c1", []string{"no"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ListTasks(5), "failed") {
-		t.Fatalf("cancel not failed: %s", ListTasks(5))
+	if !strings.Contains(ListTasks(5), "canceled") {
+		t.Fatalf("cancel not canceled: %s", ListTasks(5))
 	}
 }

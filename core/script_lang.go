@@ -84,10 +84,11 @@ func scriptEnv(extra map[string]string) []string {
 
 // scriptSandbox 描述一次脚本执行的工作目录、插件目录与网络策略。
 type scriptSandbox struct {
-	Dir       string
-	PluginDir string
-	Network   bool
-	cleanup   func()
+	Dir        string
+	PluginDir  string
+	PluginFile string
+	Network    bool
+	cleanup    func()
 }
 
 // newScriptSandbox 为单次执行创建独立工作目录，并读取插件清单里的网络策略。
@@ -102,21 +103,51 @@ func newScriptSandbox(pluginPath string) (*scriptSandbox, error) {
 		return nil, fmt.Errorf("设置脚本工作目录权限失败: %w", err)
 	}
 	network := true
-	if data, err := os.ReadFile(pluginPath); err == nil {
+	data, err := os.ReadFile(pluginPath)
+	if err == nil {
 		if m := ParsePluginManifest(string(data)); m.Network != nil {
 			network = *m.Network
 		}
+	} else {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("读取插件失败: %w", err)
+	}
+	pluginDir := filepath.Join(dir, "plugin")
+	if err := os.Mkdir(pluginDir, 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("创建只读插件目录失败: %w", err)
+	}
+	pluginFile := filepath.Join(pluginDir, filepath.Base(pluginPath))
+	// 先以可写模式创建，随后再收紧目录与文件权限，便于管理员在宿主侧清理测试残留。
+	if err := os.WriteFile(pluginFile, data, 0o600); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("复制插件失败: %w", err)
+	}
+	if err := os.Chmod(pluginFile, 0o400); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("设置插件只读权限失败: %w", err)
+	}
+	if err := os.Chmod(pluginDir, 0o500); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("设置插件目录只读权限失败: %w", err)
+	}
+	cleanup := func() {
+		// 只读目录在非 root 下无法直接删除，先恢复所有者可写再清理本次沙箱。
+		_ = os.Chmod(pluginDir, 0o700)
+		_ = os.Chmod(pluginFile, 0o600)
+		_ = os.RemoveAll(dir)
 	}
 	return &scriptSandbox{
-		Dir:       dir,
-		PluginDir: filepath.Dir(pluginPath),
-		Network:   network,
-		cleanup:   func() { _ = os.RemoveAll(dir) },
+		Dir:        dir,
+		PluginDir:  pluginDir,
+		PluginFile: pluginFile,
+		Network:    network,
+		cleanup:    cleanup,
 	}, nil
 }
 
-// sandboxCommand 组合无网络命名空间、rlimit 与解释器命令。
-// 缺少 prlimit 或声明离线却缺少 unshare 时直接失败，避免安全策略静默退化。
+// sandboxCommand 组合文件系统/网络命名空间、rlimit 与解释器命令。
+// Python 隔离依赖 mount namespace；缺少 unshare 或内核不支持时失败关闭。
 func sandboxCommand(ctx context.Context, sandbox *scriptSandbox, bin string, argv []string) (*exec.Cmd, error) {
 	cmdArgs := append([]string(nil), argv...)
 	prlimit, err := exec.LookPath("prlimit")
@@ -133,20 +164,74 @@ func sandboxCommand(ctx context.Context, sandbox *scriptSandbox, bin string, arg
 	}
 	cmdArgs = append(limit, cmdArgs...)
 	bin = prlimit
-	if !sandbox.Network {
-		unshare, err := exec.LookPath("unshare")
-		if err != nil {
-			return nil, fmt.Errorf("插件声明离线执行，但缺少 unshare，拒绝启动")
-		}
-		flags := []string{"-n", "--"}
-		if os.Geteuid() != 0 {
-			// 非 root 运行需要同时创建用户命名空间，才能获得 CAP_SYS_ADMIN 建立网络命名空间。
-			flags = []string{"-Urn", "--"}
-		}
-		cmdArgs = append(append(flags, bin), cmdArgs...)
-		bin = unshare
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		return nil, fmt.Errorf("缺少 unshare，无法建立插件文件系统隔离，拒绝启动")
 	}
-	return exec.CommandContext(ctx, bin, cmdArgs...), nil
+	flags := sandboxNamespaceFlags(os.Geteuid(), sandbox.Network)
+	rootHides := sandboxHiddenPaths()
+	script := "set -e\n" + buildNamespaceScript(rootHides, sandbox.PluginDir, sandbox.PluginFile) + "\nexec \"$@\""
+	shellArgs := []string{"sh", "-c", script, "jiying-sandbox", bin}
+	cmdArgs = append(shellArgs, cmdArgs...)
+	return exec.CommandContext(ctx, unshare, append(append(flags, "--"), cmdArgs...)...), nil
+}
+
+// sandboxNamespaceFlags 为 root 使用 mount namespace，为非 root 增加 user/映射 namespace；
+// 离线插件再叠加 network namespace，缺任何所需能力时由 unshare 失败关闭。
+func sandboxNamespaceFlags(euid int, network bool) []string {
+	flags := []string{}
+	if euid != 0 {
+		flags = append(flags, "-U")
+	}
+	flags = append(flags, "-m")
+	if !network {
+		flags = append(flags, "-n")
+	}
+	if euid != 0 {
+		flags = append(flags, "-r")
+	}
+	return flags
+}
+
+// sandboxHiddenPaths 返回插件不可读取的平台目录；运行时再确认它们存在。
+func sandboxHiddenPaths() []string {
+	paths := []string{DataHome, utils.GetResHome(), utils.GetDataHome()}
+	out := make([]string, 0, len(paths))
+	seen := map[string]bool{}
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" || !filepath.IsAbs(p) {
+			continue
+		}
+		p = filepath.Clean(p)
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// buildNamespaceScript 在进入命名空间后把平台目录替换成只读空 tmpfs，
+// 并把插件文件绑定到自身副本，避免脚本通过宿主路径读取其他插件。
+func buildNamespaceScript(paths []string, pluginDir, pluginFile string) string {
+	var b strings.Builder
+	b.WriteString("mount --make-rslave /\n")
+	for _, p := range paths {
+		quoted := shellQuote(p)
+		fmt.Fprintf(&b, "if [ -e %s ]; then mount -t tmpfs -o size=1m,mode=0500,noexec,nosuid,nodev tmpfs %s; fi\n", quoted, quoted)
+	}
+	quotedDir := shellQuote(pluginDir)
+	fmt.Fprintf(&b, "mount --bind %s %s\nmount -o remount,bind,ro %s\n", quotedDir, quotedDir, quotedDir)
+	quotedPlugin := shellQuote(pluginFile)
+	fmt.Fprintf(&b, "mount --bind %s %s\nmount -o remount,bind,ro %s\n", quotedPlugin, quotedPlugin, quotedPlugin)
+	return b.String()
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
 // limitWriter 限制写入总量，超出部分丢弃，避免脚本输出撑爆内存。
@@ -181,7 +266,7 @@ func validatePythonScript(path string) error {
 		return err
 	}
 	defer sandbox.cleanup()
-	cmd, err := sandboxCommand(ctx, sandbox, pythonBin(), []string{"-I", "-c", check, path})
+	cmd, err := sandboxCommand(ctx, sandbox, pythonBin(), []string{"-I", "-c", check, sandbox.PluginFile})
 	if err != nil {
 		return err
 	}
@@ -203,11 +288,10 @@ func validatePythonScript(path string) error {
 	return nil
 }
 
-// scriptConsoleEnv 为脚本注入本机控制台地址与专用脚本账号，插件可直接调用
-// /jiying/api/* 发送消息或上传文件，无需自行猜测端口。
-// 控制台口令是随机生成的 script 账号令牌，不向脚本暴露即应账号密码；
+// scriptRuntimeEnv 为脚本注入本机回环地址与一次性发送令牌。
+// 令牌只在本次 Python 执行有效，且只能向绑定的会话发送；
 // 仅 identity=user 功能注入账号元数据，普通应用插件不接触个人账号信息。
-func scriptConsoleEnv(identity string) map[string]string {
+func scriptRuntimeEnv(identity string, sendToken string) map[string]string {
 	port := 8080
 	if BucketApp != nil {
 		if p := BucketApp.GetInt("port"); p != 0 {
@@ -218,9 +302,8 @@ func scriptConsoleEnv(identity string) map[string]string {
 		"JIYING_PORT":     strconv.Itoa(port),
 		"JIYING_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", port),
 	}
-	if token := scriptConsoleToken(); token != "" {
-		env["JIYING_CONSOLE_USER"] = ScriptConsoleUser
-		env["JIYING_CONSOLE_PASS"] = token
+	if sendToken != "" {
+		env["JIYING_SCRIPT_TOKEN"] = sendToken
 	}
 	if strings.EqualFold(strings.TrimSpace(identity), "user") {
 		cfg := CurrentAccountConfig()
@@ -253,6 +336,10 @@ func scriptFailureDetail(stdout, stderr string, err error) string {
 // runPythonScript 在子进程里执行 Python 脚本，捕获标准输出作为结果。
 // 标准输出中以 "SEND:" 开头的行会被当作会话消息回发；无会话上下文时忽略。
 func runPythonScript(path, args, convID, replyTo, identity string, cfgEnv map[string]string) (string, error) {
+	return runPythonScriptContext(path, args, convID, replyTo, identity, cfgEnv, "")
+}
+
+func runPythonScriptContext(path, args, convID, replyTo, identity string, cfgEnv map[string]string, webhookBody string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), pythonScriptTimeout)
 	defer cancel()
 	sandbox, err := newScriptSandbox(path)
@@ -260,7 +347,12 @@ func runPythonScript(path, args, convID, replyTo, identity string, cfgEnv map[st
 		return "", err
 	}
 	defer sandbox.cleanup()
-	argv := []string{"-I", path}
+	sendToken, _, err := newScriptSendToken(convID, replyTo)
+	if err != nil {
+		return "", fmt.Errorf("生成脚本发送令牌失败: %w", err)
+	}
+	defer revokeScriptSendToken(sendToken)
+	argv := []string{"-I", sandbox.PluginFile}
 	if fields := strings.Fields(args); len(fields) > 0 {
 		argv = append(argv, fields...)
 	}
@@ -271,18 +363,18 @@ func runPythonScript(path, args, convID, replyTo, identity string, cfgEnv map[st
 	configureProcessGroup(cmd)
 	cmd.Dir = sandbox.Dir
 	extra := map[string]string{
-		"JIYING_ARGS":       args,
-		"JIYING_CONV_ID":    convID,
-		"JIYING_REPLY_TO":   replyTo,
-		"JIYING_RES_HOME":   utils.GetResHome(),
-		"JIYING_WORK_DIR":   sandbox.Dir,
-		"JIYING_PLUGIN_DIR": sandbox.PluginDir,
-		"HOME":              sandbox.Dir,
-		"TMPDIR":            sandbox.Dir,
-		"TEMP":              sandbox.Dir,
-		"TMP":               sandbox.Dir,
+		"JIYING_ARGS":         args,
+		"JIYING_WEBHOOK_BODY": webhookBody,
+		"JIYING_CONV_ID":      convID,
+		"JIYING_REPLY_TO":     replyTo,
+		"JIYING_WORK_DIR":     sandbox.Dir,
+		"JIYING_PLUGIN_DIR":   sandbox.PluginDir,
+		"HOME":                sandbox.Dir,
+		"TMPDIR":              sandbox.Dir,
+		"TEMP":                sandbox.Dir,
+		"TMP":                 sandbox.Dir,
 	}
-	for k, v := range scriptConsoleEnv(identity) {
+	for k, v := range scriptRuntimeEnv(identity, sendToken) {
 		extra[k] = v
 	}
 	for k, v := range cfgEnv {

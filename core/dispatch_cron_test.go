@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDispatchCronFeatureJSON(t *testing.T) {
@@ -33,18 +34,18 @@ func TestDispatchCronCommandPermission(t *testing.T) {
 }
 
 func TestRunCronCmdFailure(t *testing.T) {
-	backup := ccs
-	ccs = &cronCmdContainer{}
-	defer func() { ccs = backup }()
+	cronTestContainer(t)
 	cmd := &CronCmd{ID: "f1", Name: "失败任务", Command: "__missing_command__", Owner: "ops1", OwnerRole: RoleOps}
-	runCronCmd(cmd)
-	if cmd.LastStatus != executionFailed || cmd.FailCount != 1 || cmd.LastSuccess != "" {
-		t.Fatalf("失败结果未正确回写: %+v", cmd)
+	ccs.Pts = append(ccs.Pts, cmd)
+	for i := 1; i <= 3; i++ {
+		runCronCmd(cmd)
+		waitForCron(t, 5*time.Second, func() bool {
+			snap := cronCmdSnapshot(cmd)
+			return snap.RunCount == i && snap.LastStatus != ""
+		})
 	}
-	cmd.Command = "__missing_command__"
-	runCronCmd(cmd)
-	runCronCmd(cmd)
-	if cmd.Status || !strings.Contains(cmd.LastError, "已暂停") {
-		t.Fatalf("连续失败未熔断: %+v", cmd)
+	snap := cronCmdSnapshot(cmd)
+	if snap.Status || !strings.Contains(snap.LastError, "已暂停") {
+		t.Fatalf("连续失败未熔断: %+v", snap)
 	}
 }

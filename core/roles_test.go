@@ -89,19 +89,6 @@ func TestListUserRolesExcludesImplicit(t *testing.T) {
 	}
 }
 
-func TestScriptConsoleRoleIsOps(t *testing.T) {
-	setupRolesBucket(t, "roles-script")
-	if got := UserRole(ScriptConsoleUser); got != RoleOps {
-		t.Fatalf("script console role = %q, want %q", got, RoleOps)
-	}
-	if HasRole(ScriptConsoleUser, RoleMaster) {
-		t.Fatal("script console must not inherit master")
-	}
-	if !HasRole(ScriptConsoleUser, RoleOps) {
-		t.Fatal("script console should keep ops for plugin management")
-	}
-}
-
 func TestAppRoleOverride(t *testing.T) {
 	setupRolesBucket(t, "roles-app")
 	rolesMu.Lock()

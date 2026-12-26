@@ -161,7 +161,7 @@ func registerSkillsAPI() {
 	g.GET("/skills", func(c *gin.Context) {
 		jiyingJSON(c, ListSkills())
 	})
-	g.POST("/skill/install", requireRole(RoleOps), func(c *gin.Context) {
+	g.POST("/skill/install", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		name := strings.TrimSpace(c.PostForm("name"))
 		code := c.PostForm("code")
 		if name == "" || code == "" {
@@ -176,7 +176,7 @@ func registerSkillsAPI() {
 		RecordAudit(consoleUser(c), "skill.install", name, fmt.Sprintf("%d 字节", len(code)), "成功")
 		jiyingJSON(c, "技能已安装 "+filepath.Base(name))
 	})
-	g.POST("/skill/delete", requireRole(RoleOps), func(c *gin.Context) {
+	g.POST("/skill/delete", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		name := strings.TrimSpace(c.PostForm("name"))
 		if err := DeleteSkill(name); err != nil {
 			RecordAudit(consoleUser(c), "skill.delete", name, "", "失败: "+err.Error())

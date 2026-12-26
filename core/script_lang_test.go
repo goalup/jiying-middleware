@@ -1,6 +1,8 @@
 package core
 
 import (
+	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,8 +212,115 @@ func TestPythonScriptSandboxWorkdir(t *testing.T) {
 	if lines[0] != lines[1] || !strings.Contains(filepath.Base(lines[0]), "jiying-script-") {
 		t.Fatalf("应在独立工作目录执行，cwd=%q work=%q", lines[0], lines[1])
 	}
-	if lines[2] != filepath.Join(dir, "scripts") {
-		t.Fatalf("JIYING_PLUGIN_DIR=%q，期望 %q", lines[2], filepath.Join(dir, "scripts"))
+	if lines[2] != filepath.Join(lines[0], "plugin") {
+		t.Fatalf("JIYING_PLUGIN_DIR=%q，应为本次沙箱副本目录", lines[2])
+	}
+}
+
+func TestSandboxNamespaceFlags(t *testing.T) {
+	cases := []struct {
+		name    string
+		euid    int
+		network bool
+		want    string
+	}{
+		{"root-online", 0, true, "-m"},
+		{"root-offline", 0, false, "-m -n"},
+		{"user-online", 1000, true, "-U -m -r"},
+		{"user-offline", 1000, false, "-U -m -n -r"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(sandboxNamespaceFlags(c.euid, c.network), " "); got != c.want {
+			t.Fatalf("%s flags=%q want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestPythonSandboxHidesPlatformDataAndWritesOnlyWorkdir(t *testing.T) {
+	requirePython(t)
+	if _, err := exec.LookPath("unshare"); err != nil {
+		t.Skip("未找到 unshare，跳过文件系统命名空间测试")
+	}
+	probe := []string{"unshare"}
+	probe = append(probe, sandboxNamespaceFlags(os.Geteuid(), true)...)
+	probe = append(probe, "true")
+	if out, err := exec.Command(probe[0], probe[1:]...).CombinedOutput(); err != nil {
+		t.Skipf("当前环境不允许创建文件系统命名空间: %v %s", err, out)
+	}
+
+	resDir := t.TempDir()
+	t.Setenv("JIYING_RES", resDir)
+	if err := os.WriteFile(filepath.Join(resDir, "secret.txt"), []byte("res-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := t.TempDir()
+	oldDataHome := DataHome
+	DataHome = dataDir
+	t.Cleanup(func() { DataHome = oldDataHome })
+	if err := os.WriteFile(filepath.Join(dataDir, "secret.txt"), []byte("data-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dataSecret := filepath.Join(dataDir, "secret.txt")
+	resSecret := filepath.Join(resDir, "secret.txt")
+	code := fmt.Sprintf("import os\n"+
+		"def probe(path):\n"+
+		"    try:\n"+
+		"        open(path, 'r').read()\n"+
+		"        return 'LEAK'\n"+
+		"    except OSError:\n"+
+		"        return 'BLOCKED'\n"+
+		"print('DATA=' + probe(%q))\n"+
+		"print('RES=' + probe(%q))\n"+
+		"print('PLUGIN=OK' if open(__file__, 'r').read() else 'PLUGIN=FAIL')\n"+
+		"with open(os.path.join(os.getcwd(), 'write.txt'), 'w') as fh:\n"+
+		"    fh.write('ok')\n"+
+		"print('WRITE=OK')\n", dataSecret, resSecret)
+	if err := InstallScript("probe.py", code); err != nil {
+		t.Fatalf("安装隔离探针失败: %v", err)
+	}
+	out, err := runScriptFile("probe.py", "")
+	if err != nil {
+		t.Fatalf("运行隔离探针失败: %v", err)
+	}
+	if out != "DATA=BLOCKED\nRES=BLOCKED\nPLUGIN=OK\nWRITE=OK" {
+		t.Fatalf("隔离探针结果异常: %q", out)
+	}
+}
+
+func TestPythonScriptRuntimeTokenIsOneShotAndCredentialFree(t *testing.T) {
+	requirePython(t)
+	setupScriptCapabilityRoutes(t)
+	dir := t.TempDir()
+	t.Setenv("JIYING_RES", dir)
+	code := "import os\n" +
+		"print(os.environ.get('JIYING_CONSOLE_USER', 'MISSING'))\n" +
+		"print(os.environ.get('JIYING_CONSOLE_PASS', 'MISSING'))\n" +
+		"print(os.environ.get('JIYING_RES_HOME', 'MISSING'))\n" +
+		"print(os.environ.get('JIYING_SCRIPT_TOKEN', 'MISSING'))\n"
+	if err := InstallScript("runtime-token.py", code); err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+	out, err := runScriptFileCtx("runtime-token.py", "", "conv-token", "reply-token", "app")
+	if err != nil {
+		t.Fatalf("运行失败: %v", err)
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) != 4 {
+		t.Fatalf("环境探针输出行数=%d", len(lines))
+	}
+	for i := 0; i < 3; i++ {
+		if lines[i] != "MISSING" {
+			t.Fatalf("脚本环境仍包含已移除变量，行=%d 值=%q", i, lines[i])
+		}
+	}
+	token := lines[3]
+	if token == "" || token == "MISSING" {
+		t.Fatal("脚本未收到一次性发送令牌")
+	}
+	rec := scriptSendRequest(t, token, `{"type":"text","text":"late"}`, "application/json", "", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("脚本结束后令牌应失效，状态码=%d", rec.Code)
 	}
 }
 

@@ -30,7 +30,7 @@ func TestTaskMetricsRender(t *testing.T) {
 		"jiying_task_duration_seconds_bucket{le=\"1\"}",
 		"jiying_task_duration_seconds_sum",
 		"jiying_task_queue_wait_seconds_bucket",
-		"jiying_task_completed_total{status=\"done\"}",
+		"jiying_task_completed_total{status=\"succeeded\"}",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("指标缺少 %q:\n%s", want, out)

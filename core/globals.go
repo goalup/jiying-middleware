@@ -55,10 +55,6 @@ func CheckCookie(c *gin.Context) bool {
 	if id == "" {
 		return false
 	}
-	// 插件脚本使用独立身份，不要求存在控制台用户记录。
-	if id == ScriptConsoleUser {
-		return true
-	}
 	// 用户被删除或禁用后，即使旧 Cookie 尚未过期也必须立即失效。
 	if sessionUserActive != nil && !sessionUserActive(id) {
 		return false

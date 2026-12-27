@@ -655,7 +655,38 @@ chat_id 可选，用于把结果发回指定会话。
 - 成功返回 202 {"task_id":"...","status":"queued"}；任务走统一队列，可由 /jiying/api/tasks 查询取消/重试
 - 目标功能可按需读取 args、JS webhookBody 或 Python JIYING_WEBHOOK_BODY；原始 body 超过 16384 字节时下游只拿到截断内容
 
-九、安全边界
+九、MCP 接入
+- 端点：POST /mcp；认证头：Authorization: Bearer <API Key>（或浏览器登录 Cookie）
+- Streamable HTTP JSON 响应模式；不支持 GET/DELETE 长连接（405 + Allow: POST）
+- 支持方法：initialize、ping、tools/list、tools/call、notifications/initialized、notifications/cancelled
+- readonly 可 initialize / tools/list；tools/call 需要 ops/master 权限
+- 工具来自已启用且当前身份有权限的功能；执行继续走 Relay 任务队列并写 mcp.tool 审计
+`)
+	b.WriteString("```bash\n")
+	b.WriteString("# 初始化\n")
+	b.WriteString("curl -sS https://relay.example.com/mcp \\\n")
+	b.WriteString("  -H 'Authorization: Bearer jy_xxx' \\\n")
+	b.WriteString("  -H 'Content-Type: application/json' \\\n")
+	b.WriteString("  -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}'\n\n")
+	b.WriteString("# 列出工具\n")
+	b.WriteString("curl -sS https://relay.example.com/mcp \\\n")
+	b.WriteString("  -H 'Authorization: Bearer jy_xxx' \\\n")
+	b.WriteString("  -H 'Content-Type: application/json' \\\n")
+	b.WriteString("  -d '{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}'\n")
+	b.WriteString("```\n\n")
+	b.WriteString("Claude Desktop / Cursor 配置示例：\n\n")
+	b.WriteString("```json\n")
+	b.WriteString("{\n")
+	b.WriteString("  \"mcpServers\": {\n")
+	b.WriteString("    \"relay\": {\n")
+	b.WriteString("      \"url\": \"https://relay.example.com/mcp\",\n")
+	b.WriteString("      \"headers\": {\"Authorization\": \"Bearer jy_xxx\"}\n")
+	b.WriteString("    }\n")
+	b.WriteString("  }\n")
+	b.WriteString("}\n")
+	b.WriteString("```\n")
+	b.WriteString(`
+十、安全边界
 - 不要尝试读取或转储密钥、密码、Cookie
 - 不要绕过权限；403 表示当前 scope 不足，或该写操作仅限浏览器会话
 `)

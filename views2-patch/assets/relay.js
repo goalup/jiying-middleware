@@ -5821,6 +5821,17 @@
     }
     copyTextFallback(text, done);
   }
+  function mcpPanelHTML() {
+    var endpoint = location.origin + "/mcp";
+    var initBody = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}';
+    var listBody = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}';
+    return '<div class="panel mt-16" id="mcpPanel"><div class="panel-head"><h3>MCP Server</h3><span class="hint key-warn">需要 ops / master 权限才能调用工具</span></div><div class="panel-body">'
+      + '<div class="grid grid-2"><div class="field"><label>端点</label><div class="input-row"><input class="input mono" id="mcpEndpoint" readonly value="' + esc(endpoint) + '"><button class="btn btn-ghost btn-sm" id="copyMcpEndpoint">复制</button></div></div>'
+      + '<div class="field"><label>认证</label><input class="input mono" value="Authorization: Bearer jy_..." readonly></div></div>'
+      + '<div class="field mt-16"><label>初始化示例</label><div class="input-row"><input class="input mono" id="mcpInitBody" readonly value="' + esc(initBody) + '"><button class="btn btn-ghost btn-sm" id="copyMcpInit">复制</button></div></div>'
+      + '<div class="field mt-16"><label>列出工具</label><div class="input-row"><input class="input mono" id="mcpListBody" readonly value="' + esc(listBody) + '"><button class="btn btn-ghost btn-sm" id="copyMcpList">复制</button></div></div>'
+      + '<p class="hint">POST /mcp · Content-Type: application/json · GET/DELETE 返回 405。只读密钥可列工具，ops/master 可调用并进入 Relay 队列。</p></div></div>';
+  }
   function renderAI() {
     var cont = $("#view-ai");
     var master = state.role === "master";
@@ -5839,12 +5850,16 @@
       + '<div class="field"><label for="keyDays">有效期</label><div class="input-row"><select class="select" id="keyDays" style="flex:1"><option value="30">30 天</option><option value="7">7 天</option><option value="90">90 天</option><option value="0">永久</option></select><button class="btn btn-primary" id="newKey">创建密钥</button></div></div>'
       + '</div>'
       + '<div id="keyList" class="mt-16">' + loadingState() + "</div></div></div>"
+      + mcpPanelHTML()
       + (roleAllowed("ops") ? uploadPanelHTML() : "")
       + '<div class="panel mt-16"><div class="panel-head"><h3>给 AI 的说明书</h3><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="copyPrompt">复制说明</button><button class="btn btn-ghost btn-sm" id="downloadGuide">下载说明</button></div><div class="panel-body"><pre class="ai-prompt mono" id="aiPrompt"></pre></div></div>';
     $("#aiPrompt").textContent = aiPromptText("");
     if (state.role && !master) $("#keyCreateRow").hidden = true;
     $("#newKey").addEventListener("click", createAPIKey);
     if (roleAllowed("ops")) bindUploadPanel();
+    $("#copyMcpEndpoint").addEventListener("click", function () { copyPlain($("#mcpEndpoint").value, "已复制端点"); });
+    $("#copyMcpInit").addEventListener("click", function () { copyPlain($("#mcpInitBody").value, "已复制初始化示例"); });
+    $("#copyMcpList").addEventListener("click", function () { copyPlain($("#mcpListBody").value, "已复制工具列表示例"); });
     $("#copyPrompt").addEventListener("click", function () { copyPlain(aiPromptText(""), "已复制说明"); });
     $("#downloadGuide").addEventListener("click", function () {
       downloadBlob(new Blob([aiPromptText("")], { type: "text/plain;charset=utf-8" }), "relay-ai-guide.txt");

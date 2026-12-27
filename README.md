@@ -69,6 +69,7 @@ Relay 补齐这一层执行面：
 - 插件市场使用 Ed25519 发布者签名，安装前校验签名与内容摘要，禁止静默降级。
 - Python 脚本在独立工作目录执行，只读插件副本配合 mount namespace 隐藏平台数据/资源目录，并带环境变量白名单、CPU/内存/输出限制；`[network: false]` 额外使用无网络命名空间。脚本不再注入控制台账号凭据，改用一次性 `JIYING_SCRIPT_TOKEN` 调用仅回环可访问的发送端点。
 - Agent 把功能目录映射为工具，模型只负责选功能与填参数，执行仍走可审计的任务队列。
+- MCP Server 通过 `POST /mcp` 暴露已授权功能目录（Streamable HTTP JSON 响应模式），外部 AI 可列工具并调用，执行继续走统一队列与审计。
 - Agent 可配置轮次、工具调用次数与上下文预算，超预算时裁剪历史并停止下发工具定义。
 
 ### 治理与可观测
@@ -321,9 +322,43 @@ export JIYING_RANK4_KEY='<32 字节以上随机串>'
 - AI 接入说明：`GET /jiying/ai.txt`（无需登录）
 - OpenAPI：`GET /jiying/openapi.json`（无需登录）
 - 能力清单：`GET /jiying/api/ai/manifest`（需登录或 API Key）
+- MCP 接入：`POST /mcp`（需 API Key 或登录 Cookie；readonly 可列工具，ops/master 可调用）
 - 健康检查：`GET /healthz`（匿名）、`GET /readyz`、`GET /metrics`（默认 Bearer 令牌）
 
 API Key 在控制台「AI 接入」页创建，明文只显示一次。权限从低到高为只读、运营、主人；密钥管理只接受主人账号的浏览器会话。
+
+## MCP 接入
+
+MCP 端点位于 `POST /mcp`，使用 Streamable HTTP 的 JSON 响应模式。请求头使用 `Authorization: Bearer <API Key>`，也支持浏览器登录 Cookie；`Content-Type` 必须是 `application/json`，请求体上限为 1 MiB。GET/DELETE 返回 `405` 与 `Allow: POST`。
+
+只读密钥可以执行 `initialize` 与 `tools/list`；`tools/call` 需要 `ops` 或 `master`。工具清单只包含当前应用已启用且调用方有权限的功能，执行仍走 Relay 任务队列、权限校验与审计（动作 `mcp.tool`），调用产生的静默任务可在 `GET /jiying/api/tasks?silent=1` 查询。
+
+```bash
+# 初始化 MCP 会话
+curl -sS https://relay.example.com/mcp \
+  -H 'Authorization: Bearer jy_xxx' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}'
+
+# 列出当前可用工具
+curl -sS https://relay.example.com/mcp \
+  -H 'Authorization: Bearer jy_xxx' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+```
+
+Claude Desktop / Cursor 等支持 MCP 的客户端可配置：
+
+```json
+{
+  "mcpServers": {
+    "relay": {
+      "url": "https://relay.example.com/mcp",
+      "headers": {"Authorization": "Bearer jy_xxx"}
+    }
+  }
+}
+```
 
 ## 安全设计
 

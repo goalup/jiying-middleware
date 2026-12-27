@@ -26,6 +26,7 @@ func init() {
 	registerDingTalkAPI()
 	registerScriptCapabilityAPI()
 	registerWebhookAPI()
+	registerMCPAPI()
 }
 
 func registerJiyingConsole() {

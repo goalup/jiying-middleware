@@ -350,6 +350,14 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 - 暴露面与响应头：默认 `gin.ReleaseMode`，仅 `JIYING_DEBUG=1` 开启调试；移除 `GET /exit`、`GET /js/debug`，插件启停改为 POST；`/local/msg` 拒绝携带浏览器上下文头的请求；静态资源移除接入测试页；全局下发 `X-Frame-Options: DENY`、CSP `frame-ancestors 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，HTTPS 下追加 HSTS。
 - 文件权限：数据、日志、配置目录统一 `0700`，日志与配置、BoltDB 文件 `0600`，脚本目录 `0750`；启动时同步收紧已存在目录权限。
 
+### MCP Server（Wave 16A）
+
+- 端点与传输：新增 `POST /mcp`，采用 Streamable HTTP 的 JSON 响应模式；不支持 GET/DELETE 长连接，返回 `405` 并带 `Allow: POST`。请求体上限 1 MiB（超限 413），`Content-Type` 必须为 `application/json`（否则 415）。通知（无 `id`）返回 202 空响应体。
+- 认证与权限：复用现有 API Key / 浏览器 Cookie 登录；无效密钥 401、超限 429，不开放匿名访问。只读身份可 `initialize` / `tools/list`，`tools/call` 要求 `ops` 或 `master`，否则返回 JSON-RPC `-32003`；工具清单只包含当前应用已启用且调用方有权限的功能。
+- 工具目录：`initialize` 支持 `2025-03-26` 与 `2024-11-05` 协议版本；`tools/list` 复用 Agent 工具契约与 `tool_<hash>` 稳定命名，返回 `{name, description, inputSchema}`；`tools/call` 按现有参数拼接规则转换，经统一任务队列（`Source="mcp"`、`Silent=true`）同步等待并返回 `{content:[{type:"text",text}],isError}`，失败、超时或取消均返回 `isError:true`。
+- 审计与边界：每次工具调用写 `mcp.tool` 审计，仅记录参数长度与脱敏后的结果摘要；响应与任务结果经 `redactSecretText` 清理，结果长度沿用 Agent 12 KiB 上限；不改变现有 `/jiying/api`、`/webhook`、`/internal` 行为。
+- 文档与控制台：`README.md`、`docs/jiying-middleware.md`、`GET /jiying/ai.txt` 增加 MCP 接入说明与客户端配置示例；「AI 接入」页增加 MCP 端点、权限要求、初始化/列工具示例与复制按钮。
+
 ## 当前实现补充（2026-10-18）
 
 ### 消息计数与就绪判定

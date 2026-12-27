@@ -375,6 +375,11 @@ func CreateMCPServerConfig(input MCPServerConfig) (*MCPServerConfig, error) {
 	if err := normalizeMCPServerConfig(&input); err != nil {
 		return nil, err
 	}
+	if input.AuthType != "none" {
+		if err := validateMCPSecret(strings.TrimSpace(input.AuthSecret)); err != nil {
+			return nil, err
+		}
+	}
 	sealed, err := sealMCPServerConfig(input)
 	if err != nil {
 		return nil, err
@@ -437,6 +442,9 @@ func UpdateMCPServerConfig(id string, patch mcpServerPatch, secret string, clear
 	if clearSecret || secret == "-" {
 		next.AuthSecret = ""
 	} else if secret != "" && secret != "****" {
+		if strings.HasPrefix(secret, secretEncPrefix) {
+			return nil, fmt.Errorf("鉴权密钥不能以 enc:v1: 开头，请输入明文密钥")
+		}
 		if err := validateMCPSecret(secret); err != nil {
 			return nil, err
 		}
@@ -447,6 +455,8 @@ func UpdateMCPServerConfig(id string, patch mcpServerPatch, secret string, clear
 		next.AuthSecret = ""
 	} else if newSecret != "" {
 		next.AuthSecret = newSecret
+	} else {
+		next.AuthSecret = cur.AuthSecret
 	}
 	sealed, err := sealMCPServerConfig(next)
 	if err != nil {

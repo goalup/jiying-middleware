@@ -918,6 +918,9 @@
     "功能执行记录与状态": "Feature run history and status",
     "敏感操作留痕：操作者、动作、目标与结果": "Audit trail for sensitive actions: actor, action, target and result",
     "导出": "Export",
+    "导出 CSV": "Export CSV",
+    "导出 JSON": "Export JSON",
+    "审计导出失败": "Audit export failed",
     "成功": "Success",
     "匿名探针与指标，不暴露任何凭据": "Anonymous probes and metrics, no credentials exposed",
     "RPC 调用": "RPC calls",
@@ -1286,6 +1289,7 @@
   }
 
   var state = { view: "home", cerr: null, convs: [], conv: null, msgs: [], interval: null, baseUptime: null, uptimeAt: 0, uptimeTimer: null, chatEpoch: 0, chatRequest: 0, chatConvID: "", logLines: [], logShown: [], logPending: "", logTimer: null, logLevel: "all", logPinned: true, logFromBottom: 0, logLoadedAt: "", logDay: "", tasks: [], tasksErr: "", webhooks: [], silentTasks: [], role: "", auditRows: [], auditErr: "", executions: [], executionsErr: "", execFilter: { kind: "", status: "", name: "" }, chatCaps: null, convFilter: "", convQuery: "", convLimit: 60, account: null, app: null, apps: [], appProfiles: {}, appNames: {}, scriptView: "tree", scriptFolders: {} };
+  state.auditExporting = false;
   var VIEW_KEY = "relay-view";
   var PROFILE_KEY = "relay-profile";
   var ROLE_LABEL = { master: "主人", ops: "运营", readonly: "只读" };
@@ -1310,7 +1314,7 @@
   function jsArg(s) {
     return "'" + String(s == null ? "" : s)
       .replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "\\u0022")
-      .replace(/&/g, "\\u0026").replace(/</g, "\\u003C").replace(/>/g, "\\u003E")
+    .replace(/&/g, "\\u0026").replace(/</g, "\\u003C").replace(/>/g, "\\u003E")
       .replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "'";
   }
   function shortID(id) {
@@ -5607,12 +5611,16 @@
     var cont = $("#view-audit");
     cont.innerHTML = '<div class="page-head"><div><h2>审计日志</h2><p>敏感操作留痕：操作者、动作、目标与结果</p></div><div class="spacer"></div>'
       + '<input class="input" id="auditFilter" placeholder="筛选操作者 / 动作 / 目标 / 详情" style="width:240px">'
-      + '<button class="btn btn-sm" id="auditExport">导出</button>'
+      + '<div class="audit-export-actions" style="display:flex;gap:6px;flex-wrap:wrap">'
+      + '<button class="btn btn-ghost btn-sm" id="auditExportCsv" aria-label="导出 CSV">导出 CSV</button>'
+      + '<button class="btn btn-ghost btn-sm" id="auditExportJson" aria-label="导出 JSON">导出 JSON</button>'
+      + '</div>'
       + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadAudit()">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th class="nowrap" style="width:150px">时间</th><th class="nowrap" style="width:110px">操作者</th><th class="nowrap" style="width:120px">应用</th><th class="nowrap" style="width:130px">动作</th><th style="width:150px">目标</th><th>详情</th><th class="nowrap" style="width:130px">结果</th></tr></thead><tbody id="auditList"><tr><td colspan="7">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="auditMeta" style="margin-top:8px;font-size:12px"></div>';
     $("#auditFilter").addEventListener("input", paintAudit);
-    $("#auditExport").addEventListener("click", exportAudit);
+    $("#auditExportCsv").addEventListener("click", function () { exportAudit("csv"); });
+    $("#auditExportJson").addEventListener("click", function () { exportAudit("json"); });
     Relay.loadAudit();
   }
   function loadAudit() {
@@ -5661,20 +5669,38 @@
     }).join("") || '<tr><td colspan="7"><div class="empty">没有匹配「' + esc(kw) + '」的记录</div></td></tr>';
     setAuditMeta(shown.length, rows.length);
   }
-  // 导出当前筛选结果为 CSV，带 BOM 以兼容 Excel 的中文显示。
-  function exportAudit() {
-    var rows = filteredAudit(state.auditRows || []);
-    if (!rows.length) { toast("暂无审计记录可导出", "err"); return; }
-    var head = ["时间", "操作者", "应用", "动作", "目标", "详情", "结果"];
-    var lines = [head].concat(rows.map(function (a) {
-      return [fmtTime(a.time), a.actor, a.app_id || "", a.action, a.target, a.detail, a.result];
-    })).map(function (cells) {
-      return cells.map(function (v) {
-        var s = String(v == null ? "" : v);
-        return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-      }).join(",");
+  function auditExportFilename(disposition, format) {
+    var match = String(disposition || "").match(/filename="?([^";]+)"?/i);
+    return match && match[1] ? match[1] : "jiying-audit." + format;
+  }
+  function exportAudit(format) {
+    if (state.auditExporting) return;
+    state.auditExporting = true;
+    var buttons = [$("#auditExportCsv"), $("#auditExportJson")];
+    buttons.forEach(function (btn) { if (btn) btn.disabled = true; });
+    var url = "/jiying/api/audit/export?format=" + encodeURIComponent(format);
+    fetch(url, { credentials: "same-origin" }).then(function (resp) {
+      return resp.blob().then(function (blob) {
+        var type = String(resp.headers.get("Content-Type") || "").toLowerCase();
+        if (type.indexOf("application/json") >= 0) {
+          return blob.text().then(function (raw) {
+            var data = {};
+            try { data = raw ? JSON.parse(raw) : {}; } catch (e) { data = {}; }
+            if (!resp.ok || (data.code != null && Number(data.code) !== 200)) throw new Error(data.message || data.msg || "审计导出失败");
+            if (format === "json") {
+              downloadBlob(new Blob([raw], { type: "application/json;charset=utf-8" }), auditExportFilename(resp.headers.get("Content-Disposition"), format));
+            }
+          });
+        }
+        if (!resp.ok) throw new Error("审计导出失败");
+        downloadBlob(blob, auditExportFilename(resp.headers.get("Content-Disposition"), format));
+      });
+    }).catch(function (err) {
+      toast((err && err.message) || "审计导出失败", "err");
+    }).finally(function () {
+      state.auditExporting = false;
+      buttons.forEach(function (btn) { if (btn) btn.disabled = false; });
     });
-    downloadBlob(new Blob(["\ufeff" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }), "relay-audit-" + today() + ".csv");
   }
   function setAuditMeta(shown, total) {
     var el = $("#auditMeta");

@@ -45,8 +45,8 @@
   --shadow: 0 1px 0 rgba(15, 20, 19, .04);
   --shadow-lg: 0 18px 48px rgba(9, 14, 13, .3), 0 2px 8px rgba(9, 14, 13, .18);
   --sidebar-w: 236px;
-  --font: "IBM Plex Sans", "Noto Sans SC", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+  --font: "IBM Plex Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
   --topbar-h: 54px;
 }
 

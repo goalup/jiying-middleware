@@ -106,6 +106,7 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/masters", "添加 owner 用户（仅浏览器会话）", "master", []string{"user"}, ""},
 	{"POST", "/jiying/api/masters/delete", "移除 owner 用户（仅浏览器会话）", "master", []string{"user"}, ""},
 	{"GET", "/jiying/api/audit", "审计日志", "readonly", []string{"limit"}, ""},
+	{"GET", "/jiying/api/audit/export", "导出审计日志（仅主控浏览器会话）", "master", []string{"format", "since", "until", "actor", "action", "limit"}, "format 默认 csv，也支持 json；since/until 支持 YYYY-MM-DD 与 RFC3339；最多导出 500 条并取最近 N 条，结果按时间升序；字段脱敏并防 CSV 公式注入"},
 	{"GET", "/jiying/api/market", "插件市场列表", "readonly", nil, ""},
 	{"GET", "/jiying/api/market/publishers", "受信任插件发布者公钥列表", "master", nil, "公钥用于安装时校验发布者签名"},
 	{"POST", "/jiying/api/market/publishers", "登记受信任发布者公钥", "master", []string{"name", "public_key"}, "public_key 为 32 字节 Ed25519 公钥的 Base64；名称登记后不可换键"},
@@ -319,6 +320,7 @@ func aiManifest(c *gin.Context) {
 
 var aiSessionOnly = map[string]bool{
 	"GET /jiying/api/keys":                          true,
+	"GET /jiying/api/audit/export":                  true,
 	"POST /jiying/api/keys":                         true,
 	"POST /jiying/api/keys/rotate":                  true,
 	"POST /jiying/api/keys/delete":                  true,
@@ -567,6 +569,8 @@ func buildAIGuide(base, scope string, public bool) string {
 `)
 	}
 	b.WriteString(`
+审计导出（仅主控浏览器会话）：GET /jiying/api/audit/export?format=csv|json&since=YYYY-MM-DD&until=YYYY-MM-DD&actor=xxx&action=xxx&limit=N；结果已脱敏并防 CSV 公式注入，最多 500 条。
+
 三、读懂系统
 1. GET /jiying/api/ai/manifest：当前权限、就绪度、多应用约定、端点清单与插件规范
 2. GET /jiying/api/overview：连接、账号、应用、任务与运行状态

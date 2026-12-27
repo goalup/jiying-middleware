@@ -1,8 +1,11 @@
 package core
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -234,6 +237,181 @@ func registerAuditAPI() {
 		}
 		jiyingJSON(c, ListAudit(limit))
 	})
+	g.GET("/audit/export", requireRole(RoleMaster), requireConsoleSession, auditExport)
+}
+
+type auditExportFilters struct {
+	Format string `json:"format"`
+	Since  string `json:"since,omitempty"`
+	Until  string `json:"until,omitempty"`
+	Actor  string `json:"actor,omitempty"`
+	Action string `json:"action,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+type auditExportJSON struct {
+	ExportedAt string             `json:"exported_at"`
+	Count      int                `json:"count"`
+	Filters    auditExportFilters `json:"filters"`
+	Entries    []AuditEntry       `json:"entries"`
+}
+
+func auditExport(c *gin.Context) {
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "" {
+		format = "csv"
+	}
+	if format != "csv" && format != "json" {
+		jiyingErr(c, "format 仅支持 csv 或 json")
+		return
+	}
+	since, err := parseAuditExportTime(c.Query("since"), false)
+	if err != nil {
+		jiyingErr(c, "since 时间格式无效")
+		return
+	}
+	until, err := parseAuditExportTime(c.Query("until"), true)
+	if err != nil {
+		jiyingErr(c, "until 时间格式无效")
+		return
+	}
+	if !since.IsZero() && !until.IsZero() && !since.Before(until) {
+		jiyingErr(c, "since 必须早于 until")
+		return
+	}
+	limit := 0
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		n, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || n < 1 || n > auditKeep {
+			jiyingErr(c, fmt.Sprintf("limit 需在 1-%d 之间", auditKeep))
+			return
+		}
+		limit = n
+	}
+	actor := strings.TrimSpace(c.Query("actor"))
+	action := strings.TrimSpace(c.Query("action"))
+	matching := make([]AuditEntry, 0, auditKeep)
+	for _, entry := range ListAudit(auditKeep) {
+		if !since.IsZero() || !until.IsZero() {
+			ts, parseErr := parseAuditEntryTime(entry.Time)
+			if parseErr != nil || (!since.IsZero() && ts.Before(since)) || (!until.IsZero() && !ts.Before(until)) {
+				continue
+			}
+		}
+		if actor != "" && !strings.Contains(strings.ToLower(entry.Actor), strings.ToLower(actor)) {
+			continue
+		}
+		if action != "" && !strings.HasPrefix(strings.ToLower(entry.Action), strings.ToLower(action)) {
+			continue
+		}
+		matching = append(matching, sanitizeAuditExportEntry(entry))
+	}
+	if limit > 0 && len(matching) > limit {
+		matching = matching[len(matching)-limit:]
+	}
+	now := time.Now()
+	filters := auditExportFilters{Format: format, Since: strings.TrimSpace(c.Query("since")), Until: strings.TrimSpace(c.Query("until")), Actor: actor, Action: action, Limit: limit}
+	var body []byte
+	if format == "json" {
+		body, err = json.Marshal(auditExportJSON{ExportedAt: now.Format(time.RFC3339), Count: len(matching), Filters: filters, Entries: matching})
+	} else {
+		body, err = auditExportCSV(matching)
+	}
+	if err != nil {
+		jiyingErr(c, "生成导出内容失败")
+		return
+	}
+	filename := "jiying-audit-" + now.Format("20060102-150405") + "." + format
+	filterSummary := "format=" + format + " count=" + strconv.Itoa(len(matching))
+	if filters.Since != "" {
+		filterSummary += " since=" + filters.Since
+	}
+	if filters.Until != "" {
+		filterSummary += " until=" + filters.Until
+	}
+	if actor != "" {
+		filterSummary += " actor=" + actor
+	}
+	if action != "" {
+		filterSummary += " action=" + action
+	}
+	if limit > 0 {
+		filterSummary += " limit=" + strconv.Itoa(limit)
+	}
+	RecordAudit(consoleUser(c), "audit.export", filename, truncateRunes(filterSummary, 200), "成功")
+	contentType := "text/csv; charset=utf-8"
+	if format == "json" {
+		contentType = "application/json; charset=utf-8"
+	}
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, contentType, body)
+}
+
+func parseAuditExportTime(raw string, endOfDay bool) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts, nil
+	}
+	day, err := time.ParseInLocation("2006-01-02", raw, time.Local)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if endOfDay {
+		return day.AddDate(0, 0, 1), nil
+	}
+	return day, nil
+}
+
+func parseAuditEntryTime(raw string) (time.Time, error) {
+	if ts, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(raw)); err == nil {
+		return ts, nil
+	}
+	return time.Parse(time.RFC3339, strings.TrimSpace(raw))
+}
+
+func sanitizeAuditExportEntry(entry AuditEntry) AuditEntry {
+	clean := func(v string) string { return sanitizeLogText(redactSecretText(v)) }
+	entry.Time = clean(entry.Time)
+	entry.Actor = clean(entry.Actor)
+	entry.AppID = clean(entry.AppID)
+	entry.Identity = clean(entry.Identity)
+	entry.Channel = clean(entry.Channel)
+	entry.Action = clean(entry.Action)
+	entry.Target = clean(entry.Target)
+	entry.Detail = clean(entry.Detail)
+	entry.Result = clean(entry.Result)
+	return entry
+}
+
+func auditExportCSV(entries []AuditEntry) ([]byte, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	w.UseCRLF = true
+	if err := w.Write([]string{"time", "actor", "app_id", "identity", "channel", "action", "target", "detail", "result"}); err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		row := []string{entry.Time, entry.Actor, entry.AppID, entry.Identity, entry.Channel, entry.Action, entry.Target, entry.Detail, entry.Result}
+		for i, value := range row {
+			if value != "" && strings.ContainsRune("=+-@\t\r", rune(value[0])) {
+				row[i] = "'" + value
+			}
+		}
+		if err := w.Write(row); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // AuditLogSummary 供功能与命令回显，避免调用方自己拼格式。

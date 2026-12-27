@@ -77,7 +77,7 @@ Relay 补齐这一层执行面：
 
 - API Key 分 readonly / ops / master 三档，公开 AI 文档按 scope 裁剪。
 - 任务与定时按归属隔离：主控可见全部，其他身份只能查看和操作自己创建的任务；Webhook 管理仅接受主控浏览器会话。
-- 危险操作写审计，审计 URL 会剥离 userinfo 与查询参数中的凭据。
+- 危险操作写审计，审计 URL 会剥离 userinfo 与查询参数中的凭据；审计支持 CSV/JSON 导出（仅主控浏览器会话），结果脱敏并防 CSV 公式注入。
 - 控制台覆盖会话、消息发送、媒体上传、功能、插件、技能、定时、Webhook、执行记录、审计与运行日志。
 - `/healthz` 匿名输出存活；`/readyz`、`/metrics` 输出就绪与任务排队等待、执行耗时、终态计数，默认需要 `JIYING_METRICS_TOKEN`。
 
@@ -372,7 +372,7 @@ Claude Desktop / Cursor 等支持 MCP 的客户端可配置：
 
 外部 MCP 工具只对主控 Agent 动态暴露，普通用户不可见。工具名稳定映射为 `mcp_<服务ID前段>_<远端工具名哈希>`，参数 schema 直接采用远端 `inputSchema`；调用失败返回 `FAILED:`，成功结果经过脱敏与 12 KiB 截断，并写 `mcp.client.call` 审计。外部工具不会暴露到 Relay 自身的 `/mcp` Server。
 
-服务地址保存前与每次出站连接都会校验，默认拒绝回环、私网与云元数据地址，`JIYING_ALLOW_PRIVATE_HOSTS=1` 沿用既有私网例外。鉴权密钥以 `enc:v1:` 密文落盘且不回显；更新时留空保持原密钥，传 `-` 或 `clear_secret=true` 清除。密文解密失败时调用会失败关闭，不降级为匿名请求。
+服务地址保存前与每次出站连接都会校验，默认拒绝回环、私网与云元数据地址，`JIYING_ALLOW_PRIVATE_HOSTS=1` 沿用既有私网例外。鉴权密钥以 `enc:v1:` 密文落盘且不回显；创建或更新拒绝调用方传入 `enc:v1:` 开头的伪密文，历史密文仍可读取；更新时留空保持原密钥，传 `-` 或 `clear_secret=true` 清除。密文解密失败时调用会失败关闭，不降级为匿名请求。
 
 ## 安全设计
 

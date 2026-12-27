@@ -7,11 +7,11 @@
 
 | 文件 | 版本 | 来源 | 许可 |
 |------|------|------|------|
-| `bootstrap/bootstrap.min.css` | 5.3.3 | `https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css` | MIT |
-| `bootstrap/bootstrap.bundle.min.js` | 5.3.3 | `https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js` | MIT |
-| `bootstrap/bootstrap-icons.min.css` | 1.11.3 | `https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css` | MIT |
-| `bootstrap/fonts/bootstrap-icons.woff2` | 1.11.3 | `https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff2` | MIT |
-| `bootstrap/fonts/bootstrap-icons.woff` | 1.11.3 | `https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff` | MIT |
+| `bootstrap/bootstrap.min.css` | 5.3.3 | Bootstrap 5.3.3 官方发布包 | MIT |
+| `bootstrap/bootstrap.bundle.min.js` | 5.3.3 | Bootstrap 5.3.3 官方发布包 | MIT |
+| `bootstrap/bootstrap-icons.min.css` | 1.11.3 | Bootstrap Icons 1.11.3 官方发布包 | MIT |
+| `bootstrap/fonts/bootstrap-icons.woff2` | 1.11.3 | Bootstrap Icons 1.11.3 官方发布包 | MIT |
+| `bootstrap/fonts/bootstrap-icons.woff` | 1.11.3 | Bootstrap Icons 1.11.3 官方发布包 | MIT |
 
 ## 约定
 
@@ -25,5 +25,5 @@
 
 ## 升级方式
 
-按上表 URL 覆盖同名文件即可，无需构建步骤；升级后确认 `bootstrap-icons.min.css`
+按上表版本替换同名文件即可，无需构建步骤；升级后确认 `bootstrap-icons.min.css`
 中字体引用仍为相对路径 `fonts/bootstrap-icons.woff2`。

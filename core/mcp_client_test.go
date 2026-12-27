@@ -155,6 +155,13 @@ func TestMCPClientCRUDAndSecretIsolation(t *testing.T) {
 	if len(views) != 1 || strings.Contains(string(encoded), "plain-secret-value") {
 		t.Fatalf("列表泄露 secret: %s", encoded)
 	}
+	if _, err := UpdateMCPServerConfig(first.ID, mcpServerPatch{}, secretEncPrefix+"forged", false); err == nil {
+		t.Fatal("更新时传入 enc:v1: 前缀应被拒绝")
+	}
+	stored, _ := getMCPServerConfig(first.ID)
+	if got, err := openMCPServerSecret(stored); err != nil || got != "plain-secret-value" {
+		t.Fatalf("拒绝伪密文更新后应保留原 secret: got=%q err=%v", got, err)
+	}
 	enabled := false
 	timeout := 12
 	updated, err := UpdateMCPServerConfig(first.ID, mcpServerPatch{
@@ -166,7 +173,7 @@ func TestMCPClientCRUDAndSecretIsolation(t *testing.T) {
 	if updated.Enabled || updated.TimeoutSeconds != 12 || !updated.view().HasSecret {
 		t.Fatalf("更新字段异常: %+v", updated)
 	}
-	stored, _ := getMCPServerConfig(first.ID)
+	stored, _ = getMCPServerConfig(first.ID)
 	if got, err := openMCPServerSecret(stored); err != nil || got != "plain-secret-value" {
 		t.Fatalf("留空更新应保持原 secret: got=%q err=%v", got, err)
 	}
@@ -224,6 +231,13 @@ func TestMCPClientRejectsInvalidConfigAndSSRF(t *testing.T) {
 		{Name: "danger-header", URL: "https://example.com/mcp", AuthType: "header", AuthHeader: "Host", AuthSecret: "x"},
 	}
 	t.Setenv("JIYING_ALLOW_PRIVATE_HOSTS", "")
+	before := len(ListMCPServerViews())
+	if _, err := CreateMCPServerConfig(MCPServerConfig{Name: "enc-prefix", URL: "https://example.com/mcp", AuthType: "bearer", AuthSecret: secretEncPrefix + "forged"}); err == nil {
+		t.Fatal("enc:v1: 前缀的伪密文应被拒绝")
+	}
+	if after := len(ListMCPServerViews()); after != before {
+		t.Fatalf("拒绝伪密文后列表不应新增: before=%d after=%d", before, after)
+	}
 	for _, tc := range cases {
 		if _, err := CreateMCPServerConfig(tc); err == nil {
 			t.Fatalf("非法配置应被拒绝: %+v", tc)

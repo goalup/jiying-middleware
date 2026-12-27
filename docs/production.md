@@ -72,6 +72,7 @@ docker run -d --name jymw --restart unless-stopped \
 - `deploy/nginx.conf` 对外提供 80（仅跳转到 HTTPS）与 443，并通过 `proxy_pass http://127.0.0.1:8080` 访问同机进程；8080 不要直接暴露到公网。
 - 反转代理必须把来源地址写进 `X-Forwarded-For`；只有来自 `http.trusted_proxies`（或 `JIYING_TRUSTED_PROXIES`，默认 `127.0.0.1,::1`）的转发头会被采信，用于客户端 IP、限流键与 HTTPS 判定。
 - `/healthz` 保持匿名；`/readyz` 与 `/metrics` 默认需要 `Authorization: Bearer <JIYING_METRICS_TOKEN>`。公网 nginx 入口已拒绝这两个路径，内网采集器直接访问本机端口并携带令牌。若必须沿用匿名采集，显式配置 `metrics.allow_anonymous: true`。
+- `deploy/nginx.conf` 已开启 gzip（级别 5，最小 1024 字节）并只压缩文本类响应，`text/event-stream` 不列入压缩类型；`/assets/relay.js`、`/assets/relay.css`、`/assets/theme.js` 使用 `Cache-Control: no-cache` 以配合 ETag/Last-Modified 协商缓存，`/assets/vendor/` 与图片、字体等静态资源使用 `public, max-age=86400`，HTML 与 API 不加长缓存。
 
 Webhook 源配置在控制台「运行 → Webhook」中维护，仅主控浏览器会话可管理。控制台给出的回调地址是 `<公网入口>/webhook/<source_id>`；外部系统使用创建时返回一次的 secret 计算 `hex(HMAC-SHA256(secret, timestamp + "." + nonce + "." + rawBody))`。请求必须携带 `X-Relay-Timestamp`、`X-Relay-Nonce` 与 `X-Relay-Signature`，时间戳允许 ±300 秒，同一源在 10 分钟内不能重复使用同一个 nonce，每分钟触发次数受源级限流限制。验证成功返回 `202 {"task_id":"...","status":"queued"}`，目标功能由统一任务队列执行；Webhook 任务为静默任务，不回发即应会话，结果与失败原因在控制台任务队列、执行记录、审计与运行日志中查询。生产环境先在控制台任务队列确认执行结果，再调整上游重试策略。
 

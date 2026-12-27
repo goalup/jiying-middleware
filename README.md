@@ -243,6 +243,8 @@ dws auth login
 
 单实例部署、反向代理、备份恢复、告警与多实例边界见 `docs/production.md`。
 
+反向代理静态资源缓存：浏览器实际访问的根路径 `/`、`/login.html`、`/relay.js`、`/relay.css`、`/login.js`、`/theme.js` 使用 `Cache-Control: no-cache`，兼容入口 `/assets/...` 同样保持 `no-cache`；`/vendor/`、`/assets/vendor/` 与图片、字体资源使用 `public, max-age=86400`。
+
 ## 配置
 
 连接参数通过环境变量或控制台提供，不写入仓库：

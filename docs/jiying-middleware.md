@@ -575,5 +575,5 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 - `main.go` 新增 `-reset-2fa <username>`，在 `InitCore()` 前执行，要求已停服并使用与服务相同的 `-c` / `JIYING_DATA`；失败退出 1，空用户名退出 2，无记录退出 0 并提示未修改，成功 Flush 后退出 0 并提示重启服务。离线命令不启动 HTTP、不写审计。
 - 登录页改用 `<form id="loginForm">` 提交，2FA 输入自动聚焦、失败标记 `aria-invalid` 并选中重填，恢复码输入自动转大写；提示和按钮文案均有中英文。
 - 主控「账号安全」页在个人安全面板后新增“管理员重置两步验证”面板：要求目标账号、当前管理员密码与确认勾选，经二次确认后提交重置；失败清空密码、成功清空账号密码与勾选；离开视图、重渲染或切换语言时清空敏感 DOM，避免密码残留。
-- `deploy/nginx.conf` 为 `/assets/login.js` 与 `/assets/login.html` 增加与 `relay.js`/`relay.css`/`theme.js` 相同的 `Cache-Control: no-cache` 精确 location；`docs/production.md` 同步缓存清单。
+- `deploy/nginx.conf` 为浏览器实际访问的根路径 `/`、`/login.html`、`/relay.js`、`/relay.css`、`/login.js`、`/theme.js` 配置 `Cache-Control: no-cache` 精确 location；兼容入口 `/assets/login.js` 与 `/assets/login.html` 及既有 `/assets/relay.js`、`/assets/relay.css`、`/assets/theme.js` 保持相同规则。根路径 `/vendor/` 与图片、字体静态资源使用 `public, max-age=86400`，`docs/production.md` 同步缓存清单。
 - 测试约束：`core/twofa_test.go` 使用由 RFC 测试向量派生的 `rfcTOTPSecret()`，仓库不出现硬编码测试密钥；覆盖重置生命周期、离线删除、管理员接口权限/同源/限流/目标校验/审计、启用后当前步首次验证与重放拒绝、Gin 改密/删号/仅改昵称/邮箱找回的 2FA 保留或清理语义。

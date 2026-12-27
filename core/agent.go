@@ -395,6 +395,17 @@ func buildAgentToolsForApp(userID, appID string) ([]map[string]any, map[string]s
 			},
 		})
 	}
+	used := make(map[string]bool, len(index)+1)
+	used[askChoiceTool] = true
+	for name := range index {
+		used[name] = true
+	}
+	remoteDefs, remoteIndex, remoteNames := buildMCPRemoteAgentTools(userID, used)
+	defs = append(defs, remoteDefs...)
+	for name, feature := range remoteIndex {
+		index[name] = feature
+	}
+	names = append(names, remoteNames...)
 	defs = append(defs, askChoiceToolDef())
 	return defs, index, names
 }
@@ -981,6 +992,9 @@ func runAgentTool(ctx context.Context, feature, rawArgs, userID, convID string) 
 		return "FAILED: 未知工具"
 	}
 	appID := appIDForConversation(convID)
+	if strings.HasPrefix(feature, mcpRemoteToolPrefix) {
+		return runMCPRemoteAgentTool(ctx, feature, rawArgs, userID, convID)
+	}
 	if strings.HasPrefix(feature, "dingtalk:") {
 		if !dingTalkToolAllowed(userID, appID) {
 			RecordAuditApp(appID, userID, "dingtalk.tool", strings.TrimPrefix(feature, "dingtalk:"), auditArgsSummary(rawArgs), "拒绝: 无权限或应用未绑定")

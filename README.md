@@ -70,6 +70,7 @@ Relay 补齐这一层执行面：
 - Python 脚本在独立工作目录执行，只读插件副本配合 mount namespace 隐藏平台数据/资源目录，并带环境变量白名单、CPU/内存/输出限制；`[network: false]` 额外使用无网络命名空间。脚本不再注入控制台账号凭据，改用一次性 `JIYING_SCRIPT_TOKEN` 调用仅回环可访问的发送端点。
 - Agent 把功能目录映射为工具，模型只负责选功能与填参数，执行仍走可审计的任务队列。
 - MCP Server 通过 `POST /mcp` 暴露已授权功能目录（Streamable HTTP JSON 响应模式），外部 AI 可列工具并调用，执行继续走统一队列与审计。
+- MCP Client 由主控控制台配置外部 MCP Server，主控 Agent 动态发现并调用外部工具；密钥以 `enc:v1:` 密文落盘，出站请求全程经过 SSRF 防护。
 - Agent 可配置轮次、工具调用次数与上下文预算，超预算时裁剪历史并停止下发工具定义。
 
 ### 治理与可观测
@@ -360,10 +361,24 @@ Claude Desktop / Cursor 等支持 MCP 的客户端可配置：
 }
 ```
 
+### 外部 MCP Client
+
+主控可在控制台「AI 接入 → 外部 MCP 服务」中添加外部 MCP Server，或通过以下接口管理。全部接口要求登录后的主控浏览器会话：
+
+- `GET /jiying/api/mcp/servers`：列出服务配置（只返回 `has_secret`，不回显鉴权密钥）。
+- `POST /jiying/api/mcp/servers`：创建或更新服务；`id` 留空为创建，带 `id` 为更新；`auth_type` 支持 `none`、`bearer`、`header`，`timeout_seconds` 取值 1-60，默认 15。
+- `POST /jiying/api/mcp/servers/delete`：删除服务。
+- `POST /jiying/api/mcp/servers/test`：执行 `initialize` 与 `tools/list` 握手并返回协议版本、服务信息、工具数量及前 20 个工具摘要。
+
+外部 MCP 工具只对主控 Agent 动态暴露，普通用户不可见。工具名稳定映射为 `mcp_<服务ID前段>_<远端工具名哈希>`，参数 schema 直接采用远端 `inputSchema`；调用失败返回 `FAILED:`，成功结果经过脱敏与 12 KiB 截断，并写 `mcp.client.call` 审计。外部工具不会暴露到 Relay 自身的 `/mcp` Server。
+
+服务地址保存前与每次出站连接都会校验，默认拒绝回环、私网与云元数据地址，`JIYING_ALLOW_PRIVATE_HOSTS=1` 沿用既有私网例外。鉴权密钥以 `enc:v1:` 密文落盘且不回显；更新时留空保持原密钥，传 `-` 或 `clear_secret=true` 清除。密文解密失败时调用会失败关闭，不降级为匿名请求。
+
 ## 安全设计
 
 - 连接密钥以 `enc:v1:` 密文落盘，API Key 只保存哈希，页面不回显已存密钥。
 - Webhook secret 同样以 `enc:v1:` 密文落盘，创建后不再回显；签名时间戳、Nonce、来源 IP 与限流在入队前校验，失败请求不执行目标功能。
+- 外部 MCP 服务鉴权密钥同样以 `enc:v1:` 密文落盘且不回显；管理接口仅接受主控浏览器会话，出站请求复用 SSRF 防护客户端，密文解密失败时调用失败关闭。
 - 出站请求默认拒绝回环、私网与云元数据地址，脚本可关闭网络命名空间。
 - 插件安装校验 Ed25519 签名与内容摘要，插件配置中的 `secret` 字段以 `enc:v1:` 密文落盘，接口只返回是否已设置。
 - 公开 AI 文档按 API Key 角色裁剪；任务与定时按归属隔离，危险操作写审计。

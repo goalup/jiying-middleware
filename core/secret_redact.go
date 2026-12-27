@@ -51,6 +51,26 @@ func redactSecretValues() []string {
 		}
 	}
 	features.mu.RUnlock()
+	mcpServers.mu.Lock()
+	if mcpServers.loaded && mcpServers.bucket == BucketApp {
+		for _, server := range mcpServers.items {
+			if server == nil || server.AuthType == "none" {
+				continue
+			}
+			stored := strings.TrimSpace(server.AuthSecret)
+			if stored == "" {
+				continue
+			}
+			if strings.HasPrefix(stored, secretEncPrefix) {
+				if secret := strings.TrimSpace(redactDecryptSecret(stored)); secret != "" {
+					values = append(values, secret)
+				}
+			} else {
+				values = append(values, stored)
+			}
+		}
+	}
+	mcpServers.mu.Unlock()
 	legacy := loadRelayConn()
 	values = append(values, legacy.App.AppSecret, legacy.Account.Secret)
 	if BucketApp != nil {

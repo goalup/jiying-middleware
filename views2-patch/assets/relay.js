@@ -5832,6 +5832,161 @@
       + '<div class="field mt-16"><label>列出工具</label><div class="input-row"><input class="input mono" id="mcpListBody" readonly value="' + esc(listBody) + '"><button class="btn btn-ghost btn-sm" id="copyMcpList">复制</button></div></div>'
       + '<p class="hint">POST /mcp · Content-Type: application/json · GET/DELETE 返回 405。只读密钥可列工具，ops/master 可调用并进入 Relay 队列。</p></div></div>';
   }
+  function externalMCPServerHTML() {
+    if (state.role !== "master") return "";
+    return '<div class="panel mt-16" id="mcpClientPanel"><div class="panel-head"><h3>外部 MCP 服务</h3><span class="hint">仅主控 Agent 可使用；密钥加密保存且不回显</span></div><div class="panel-body">'
+      + '<form id="mcpClientForm" class="grid grid-2">'
+      + '<input type="hidden" id="mcpClientId">'
+      + '<div class="field"><label for="mcpClientName">名称</label><input class="input" id="mcpClientName" maxlength="64" placeholder="例如 知识库 MCP" required></div>'
+      + '<div class="field"><label for="mcpClientURL">MCP URL</label><input class="input mono" id="mcpClientURL" placeholder="https://mcp.example.com/mcp" required></div>'
+      + '<div class="field"><label for="mcpClientAuthType">鉴权方式</label><select class="select" id="mcpClientAuthType"><option value="none">无</option><option value="bearer">Bearer</option><option value="header">自定义 Header</option></select></div>'
+      + '<div class="field" id="mcpClientHeaderField" hidden><label for="mcpClientAuthHeader">Header 名称</label><input class="input mono" id="mcpClientAuthHeader" value="Authorization" placeholder="Authorization"></div>'
+      + '<div class="field" id="mcpClientSecretField" hidden><label for="mcpClientSecret">鉴权密钥</label><input class="input mono" id="mcpClientSecret" type="password" autocomplete="new-password" placeholder="留空保持原密钥"></div>'
+      + '<div class="field"><label for="mcpClientTimeout">超时秒数（1-60）</label><input class="input" id="mcpClientTimeout" type="number" min="1" max="60" value="15"></div>'
+      + '<div class="field"><label for="mcpClientEnabled">状态</label><label class="hint"><input type="checkbox" id="mcpClientEnabled" checked> 启用</label></div>'
+      + '<div class="field" style="align-self:end"><div class="input-row"><button type="submit" class="btn btn-primary" id="mcpClientSave">保存</button><button type="button" class="btn btn-ghost" id="mcpClientCancel" hidden>取消编辑</button></div></div>'
+      + '</form>'
+      + '<p class="hint">保存前会校验目标地址并拒绝云元数据与私网地址；编辑时密钥留空表示沿用原值。</p>'
+      + '<div id="mcpClientList" class="mt-16">' + loadingState() + '</div>'
+      + '</div></div>';
+  }
+  function syncMCPClientAuthFields() {
+    var type = ($("#mcpClientAuthType") || {}).value || "none";
+    var headerBox = $("#mcpClientHeaderField");
+    var secretBox = $("#mcpClientSecretField");
+    if (headerBox) headerBox.hidden = type !== "header";
+    if (secretBox) secretBox.hidden = type === "none";
+    var secret = $("#mcpClientSecret");
+    if (secret) {
+      secret.placeholder = $("#mcpClientId") && $("#mcpClientId").value ? "留空保持原密钥" : "请输入鉴权密钥";
+    }
+  }
+  function resetMCPClientForm() {
+    var form = $("#mcpClientForm");
+    if (!form) return;
+    $("#mcpClientId").value = "";
+    $("#mcpClientName").value = "";
+    $("#mcpClientURL").value = "";
+    $("#mcpClientAuthType").value = "none";
+    $("#mcpClientAuthHeader").value = "Authorization";
+    $("#mcpClientSecret").value = "";
+    $("#mcpClientTimeout").value = "15";
+    $("#mcpClientEnabled").checked = true;
+    $("#mcpClientCancel").hidden = true;
+    syncMCPClientAuthFields();
+  }
+  function editMCPClient(item) {
+    $("#mcpClientId").value = item.id || "";
+    $("#mcpClientName").value = item.name || "";
+    $("#mcpClientURL").value = item.url || "";
+    $("#mcpClientAuthType").value = item.auth_type || "none";
+    $("#mcpClientAuthHeader").value = item.auth_header || "Authorization";
+    $("#mcpClientSecret").value = "";
+    $("#mcpClientTimeout").value = item.timeout_seconds || 15;
+    $("#mcpClientEnabled").checked = !!item.enabled;
+    $("#mcpClientCancel").hidden = false;
+    syncMCPClientAuthFields();
+    var form = $("#mcpClientForm");
+    if (form && form.scrollIntoView) form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function renderMCPClients(servers) {
+    var box = $("#mcpClientList");
+    if (!box) return;
+    if (!servers || !servers.length) {
+      box.innerHTML = emptyState("key", "暂无外部 MCP 服务", "添加一个已启用的外部 MCP Server 后，主控 Agent 会自动发现其工具。");
+      return;
+    }
+    var rows = servers.map(function (s) {
+      var auth = s.auth_type === "bearer" ? "Bearer" : s.auth_type === "header" ? ("Header · " + (s.auth_header || "Authorization")) : "无";
+      return '<tr>'
+        + '<td><strong>' + esc(s.name || "") + '</strong><div class="hint mono">' + esc(s.url || "") + '</div></td>'
+        + '<td>' + esc(auth) + (s.has_secret ? ' <span class="hint">已配置密钥</span>' : '') + '</td>'
+        + '<td>' + (s.enabled ? '<span class="badge text-bg-success">启用</span>' : '<span class="badge text-bg-secondary">停用</span>') + '</td>'
+        + '<td>' + esc(String(s.timeout_seconds || 15)) + ' 秒</td>'
+        + '<td><div class="input-row">'
+        + '<button class="btn btn-ghost btn-sm" data-mcp-test="' + esc(s.id) + '">测试</button>'
+        + '<button class="btn btn-ghost btn-sm" data-mcp-edit="' + esc(s.id) + '">编辑</button>'
+        + '<button class="btn btn-ghost btn-sm text-danger" data-mcp-delete="' + esc(s.id) + '">删除</button>'
+        + '</div></td></tr>';
+    }).join("");
+    box.innerHTML = '<div class="rl-table-wrap"><table class="table table-sm align-middle"><thead><tr><th>名称 / URL</th><th>鉴权</th><th>状态</th><th>超时</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      + '<div class="mt-16" id="mcpClientTestResult" hidden></div>';
+    $$("[data-mcp-test]", box).forEach(function (btn) {
+      btn.addEventListener("click", function () { runMCPClientTest(btn.getAttribute("data-mcp-test")); });
+    });
+    $$("[data-mcp-edit]", box).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var target = servers.filter(function (s) { return s.id === btn.getAttribute("data-mcp-edit"); })[0];
+        if (target) editMCPClient(target);
+      });
+    });
+    $$("[data-mcp-delete]", box).forEach(function (btn) {
+      btn.addEventListener("click", function () { deleteMCPClient(btn.getAttribute("data-mcp-delete")); });
+    });
+  }
+  function loadMCPClients() {
+    if (state.role !== "master" || !$("#mcpClientList")) return;
+    api("/jiying/api/mcp/servers").then(function (r) {
+      if (r.code !== 200) { errorState($("#mcpClientList"), "key", "加载 MCP 服务失败", r.msg || "请稍后重试", loadMCPClients); return; }
+      renderMCPClients((r.data && r.data.servers) || []);
+    });
+  }
+  function saveMCPClient() {
+    var id = ($("#mcpClientId").value || "").trim();
+    var form = {
+      name: ($("#mcpClientName").value || "").trim(),
+      url: ($("#mcpClientURL").value || "").trim(),
+      auth_type: $("#mcpClientAuthType").value || "none",
+      auth_header: ($("#mcpClientAuthHeader").value || "").trim(),
+      auth_secret: $("#mcpClientSecret").value || "",
+      timeout_seconds: ($("#mcpClientTimeout").value || "15").trim(),
+      enabled: $("#mcpClientEnabled").checked ? "true" : "false"
+    };
+    if (id) form.id = id;
+    if (form.auth_type === "none") { form.auth_secret = ""; form.auth_header = ""; }
+    api("/jiying/api/mcp/servers", { method: "POST", form: form }).then(function (r) {
+      if (r.code !== 200) { toast(r.msg || r.message || "保存 MCP 服务失败", "err"); return; }
+      toast("外部 MCP 服务已保存", "ok");
+      resetMCPClientForm();
+      loadMCPClients();
+    });
+  }
+  function runMCPClientTest(id) {
+    api("/jiying/api/mcp/servers/test", { method: "POST", form: { id: id } }).then(function (r) {
+      var box = $("#mcpClientTestResult");
+      if (r.code !== 200) {
+        if (box) { box.hidden = false; box.innerHTML = '<div class="alert alert-danger" role="alert">测试失败：' + esc(r.msg || r.message || "未知错误") + '</div>'; }
+        toast(r.msg || r.message || "MCP 测试失败", "err");
+        return;
+      }
+      var d = r.data || {};
+      var tools = (d.tools || []).map(function (item) { return '<li><code>' + esc(item.name || "") + '</code> ' + esc(item.description || "") + '</li>'; }).join("");
+      if (box) {
+        box.hidden = false;
+        box.innerHTML = '<div class="alert alert-success" role="status">测试成功：协议 ' + esc(d.protocol_version || "-") + '，发现 ' + esc(String(d.tool_count || 0)) + ' 个工具'
+          + (tools ? '<ul class="mt-8">' + tools + '</ul>' : '') + '</div>';
+      }
+      toast("MCP 连接测试成功", "ok");
+    });
+  }
+  function deleteMCPClient(id) {
+    confirmDialog("删除外部 MCP 服务", "确认删除该服务？主控 Agent 将不再发现其工具。", "删除", function () {
+      api("/jiying/api/mcp/servers/delete", { method: "POST", form: { id: id } }).then(function (r) {
+        if (r.code !== 200) { toast(r.msg || "删除失败", "err"); return; }
+        toast("外部 MCP 服务已删除", "ok");
+        loadMCPClients();
+      });
+    });
+  }
+  function bindMCPClientPanel() {
+    var form = $("#mcpClientForm");
+    if (!form) return;
+    form.addEventListener("submit", function (e) { e.preventDefault(); saveMCPClient(); });
+    $("#mcpClientAuthType").addEventListener("change", syncMCPClientAuthFields);
+    $("#mcpClientCancel").addEventListener("click", function () { resetMCPClientForm(); });
+    loadMCPClients();
+    syncMCPClientAuthFields();
+  }
   function renderAI() {
     var cont = $("#view-ai");
     var master = state.role === "master";
@@ -5851,6 +6006,7 @@
       + '</div>'
       + '<div id="keyList" class="mt-16">' + loadingState() + "</div></div></div>"
       + mcpPanelHTML()
+      + externalMCPServerHTML()
       + (roleAllowed("ops") ? uploadPanelHTML() : "")
       + '<div class="panel mt-16"><div class="panel-head"><h3>给 AI 的说明书</h3><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="copyPrompt">复制说明</button><button class="btn btn-ghost btn-sm" id="downloadGuide">下载说明</button></div><div class="panel-body"><pre class="ai-prompt mono" id="aiPrompt"></pre></div></div>';
     $("#aiPrompt").textContent = aiPromptText("");
@@ -5860,6 +6016,7 @@
     $("#copyMcpEndpoint").addEventListener("click", function () { copyPlain($("#mcpEndpoint").value, "已复制端点"); });
     $("#copyMcpInit").addEventListener("click", function () { copyPlain($("#mcpInitBody").value, "已复制初始化示例"); });
     $("#copyMcpList").addEventListener("click", function () { copyPlain($("#mcpListBody").value, "已复制工具列表示例"); });
+    bindMCPClientPanel();
     $("#copyPrompt").addEventListener("click", function () { copyPlain(aiPromptText(""), "已复制说明"); });
     $("#downloadGuide").addEventListener("click", function () {
       downloadBlob(new Blob([aiPromptText("")], { type: "text/plain;charset=utf-8" }), "relay-ai-guide.txt");

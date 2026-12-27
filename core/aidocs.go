@@ -44,6 +44,10 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/webhooks/update", "更新 Webhook 源", "master", []string{"id", "name", "target_feature_id", "secret", "max_body_bytes", "rate_limit_per_min", "ip_allowlist"}, "仅主控浏览器会话可更新；secret 留空或 **** 保持原值，填写新值则重新加密；ip_allowlist 留空清空白名单"},
 	{"POST", "/jiying/api/webhooks/delete", "删除 Webhook 源", "master", []string{"id"}, "仅主控浏览器会话可删除；破坏性操作，执行前确认"},
 	{"POST", "/jiying/api/webhooks/toggle", "启用或停用 Webhook 源", "master", []string{"id", "enabled"}, "仅主控浏览器会话可操作；停用后对外入口返回 404"},
+	{"GET", "/jiying/api/mcp/servers", "外部 MCP 服务配置列表（不含鉴权密钥）", "master", nil, "仅主控浏览器会话可查看；返回 id/name/url/auth_type/auth_header/has_secret/enabled/timeout_seconds"},
+	{"POST", "/jiying/api/mcp/servers", "创建或更新外部 MCP 服务", "master", []string{"id", "name", "url", "auth_type", "auth_header", "auth_secret", "clear_secret", "enabled", "timeout_seconds"}, "仅主控浏览器会话可操作；id 留空创建、带 id 更新；url 保存前做 SSRF 与云元数据校验；auth_type 支持 none/bearer/header；auth_secret 加密落盘且列表/审计不回显，更新留空保持原值，传 - 或 clear_secret=true 清除；timeout_seconds 1-60 默认 15"},
+	{"POST", "/jiying/api/mcp/servers/delete", "删除外部 MCP 服务", "master", []string{"id"}, "仅主控浏览器会话可操作；破坏性操作，执行前确认"},
+	{"POST", "/jiying/api/mcp/servers/test", "测试外部 MCP 服务握手与工具列表", "master", []string{"id"}, "仅主控浏览器会话可操作；返回 protocol_version/server_info/tool_count/tools（最多前 20 个）；总超时不超过配置值且上限 20 秒；错误脱敏"},
 	{"GET", "/jiying/api/executions", "执行账本", "readonly", []string{"kind", "name", "status", "limit"}, "kind: cron/feature/task/message"},
 	{"GET", "/jiying/api/tasks", "任务队列（含 app_id 应用归属）", "readonly", []string{"status", "feature", "user_id", "limit", "silent"}, "主控返回全部，其他身份只返回本人发起的任务；silent=1 返回最近 50 条 Agent 工具调用（静默任务）"},
 	{"POST", "/jiying/api/tasks/cancel", "取消任务", "ops", []string{"id"}, "可取消 queued/retrying/running 任务；running 取消会中断执行上下文且不再重试，仅本人任务或主控可操作并写入审计"},
@@ -349,6 +353,10 @@ var aiSessionOnly = map[string]bool{
 	"POST /jiying/api/feature/install":              true,
 	"POST /jiying/api/feature/update":               true,
 	"POST /jiying/api/feature/delete":               true,
+	"GET /jiying/api/mcp/servers":                   true,
+	"POST /jiying/api/mcp/servers":                  true,
+	"POST /jiying/api/mcp/servers/delete":           true,
+	"POST /jiying/api/mcp/servers/test":             true,
 	"POST /jiying/api/script/install":               true,
 	"POST /jiying/api/script/delete":                true,
 	"POST /jiying/api/skill/install":                true,
@@ -684,7 +692,15 @@ chat_id 可选，用于把结果发回指定会话。
 	b.WriteString("    }\n")
 	b.WriteString("  }\n")
 	b.WriteString("}\n")
-	b.WriteString("```\n")
+	b.WriteString("```\n\n")
+	b.WriteString("MCP Client（外部工具，仅主控浏览器会话管理）：\n")
+	b.WriteString("- GET /jiying/api/mcp/servers：列出外部 MCP 服务配置，返回 id/name/url/auth_type/auth_header/has_secret/enabled/timeout_seconds，不返回鉴权密钥\n")
+	b.WriteString("- POST /jiying/api/mcp/servers：创建（id 留空）或更新（带 id）外部 MCP 服务；url 保存前校验 SSRF 与云元数据，auth_type=none|bearer|header，auth_secret 以 enc:v1: 密文落盘且不回显，更新留空保持原值，传 - 或 clear_secret=true 清除，timeout_seconds=1..60 默认 15\n")
+	b.WriteString("- POST /jiying/api/mcp/servers/delete：删除服务，写 mcp.server.delete 审计\n")
+	b.WriteString("- POST /jiying/api/mcp/servers/test：执行 initialize + tools/list 握手，返回 protocol_version/server_info/tool_count 与前 20 个工具摘要，错误响应脱敏；总超时不超过配置值且上限 20 秒\n")
+	b.WriteString("- 外部工具只在 buildAgentToolsForApp 中对主控用户（privilegedUser）动态发现并暴露，普通用户零感知；工具名 mcp_<serverID前6位>_<sha1(原工具名)前8位> 稳定且不超过 64 字符，描述带 [外部 MCP: 服务名]，参数 schema 直接采用远端 inputSchema\n")
+	b.WriteString("- runAgentTool 执行前再次校验主控权限、服务存在与启用；结果经脱敏与 12 KiB 截断，写 mcp.client.call 审计（不落密钥或原始敏感参数）；外部工具不会暴露到 Relay 自身 /mcp Server\n")
+	b.WriteString("- 出站协议使用 Streamable HTTP JSON 响应模式，initialize 默认 2025-03-26 并发送 notifications/initialized；tools/list 支持 nextCursor 分页，最多 20 页与 200 个工具；tools/call 的 arguments 必须是 JSON 对象，isError=true 返回 FAILED；单响应上限 2 MiB；所有请求经安全客户端防 SSRF/DNS 重绑定并拒绝重定向到非法目标\n")
 	b.WriteString(`
 十、安全边界
 - 不要尝试读取或转储密钥、密码、Cookie

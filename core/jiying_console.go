@@ -27,6 +27,7 @@ func init() {
 	registerScriptCapabilityAPI()
 	registerWebhookAPI()
 	registerMCPAPI()
+	registerMCPClientAPI()
 }
 
 func registerJiyingConsole() {

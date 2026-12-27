@@ -105,7 +105,7 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 
 插件还可用 `[class: 分类名]` 归档，用 `[service: 服务名]` 把同一业务/项目的多个插件收进同一文件夹，用 `[apps: app-a, app-b]` 声明可服务的应用白名单（`*` 或省略表示全部应用）。`/jiying/api/scripts` 会返回 `class` / `service` / `apps`，功能记录同步保存；执行功能与 Agent 工具裁剪都会校验当前应用是否命中白名单，未授权返回「该插件未授权当前应用」。控制台按「分类 → 服务 → 插件」三层展示：分类是顶层文件夹，服务是分类内的子文件夹，未声明服务的插件直接挂在分类下；搜索同时匹配分类、服务、应用与插件说明。
 
-脚本运行时按最小权限执行：每次运行创建独立工作目录并替换 `HOME` / `TMPDIR`，环境变量只放行 `PATH`、语言与 `JIYING_*` 白名单，插件目录通过 `JIYING_PLUGIN_DIR` 只读暴露；Python 子进程用 `prlimit` 限制地址空间、CPU、进程数与文件句柄，输出上限 256 KB，超时 15 秒。文件系统命名空间只隐藏平台敏感路径：资源目录下的 `backups`、`ops`、`plugin`、`config.yaml`、`executions.json`、`user_sessions.json` 与 `data/buckets`，以及独立于资源目录的数据目录整树；旧插件依赖的 `lib`、`scripts`、`env.sh`、`xiaoapi.key`、`secrets`、其余 `data`、`media`、`logs` 保持可读，脚本只能写本次工作目录。`[network: false]` 的 Python 插件在独立网络命名空间中运行；非 root 部署使用 `unshare -Urn`。缺少 `prlimit`、`unshare` 或内核禁用用户命名空间时直接失败关闭，不再退化为无限制子进程。安装含 `subprocess`、`os.system`、`child_process`、`requests`、`fetch`、`eval` 等高风险能力的脚本时，API 要求 `confirm=true`，控制台先弹确认框。
+脚本运行时按最小权限执行：每次运行创建独立工作目录并替换 `HOME` / `TMPDIR`，环境变量只放行 `PATH`、语言与 `JIYING_*` 白名单，插件目录通过 `JIYING_PLUGIN_DIR` 只读暴露；Python 子进程用 `prlimit` 限制地址空间、CPU、进程数与文件句柄，输出上限 256 KB，超时 15 秒。文件系统命名空间隐藏平台敏感路径：资源目录下的 `backups`、`ops`、`plugin`、`config.yaml`、`executions.json`、`user_sessions.json` 与 `data/buckets`，以及独立于资源目录的数据目录整树；旧插件依赖的 `lib`、`scripts`、`env.sh`、`xiaoapi.key`、`secrets`、其余 `data`、`media`、`logs` 保持可读。脚本可写本次工作目录及保留下来的可写旧插件路径，这是兼容旧插件的已知边界，不等同于把写操作限制在本次工作目录。`[network: false]` 的 Python 插件在独立网络命名空间中运行；非 root 部署使用 `unshare -Urn`。缺少 `prlimit`、`unshare` 或内核禁用用户命名空间时直接失败关闭，不再退化为无限制子进程。安装含 `subprocess`、`os.system`、`child_process`、`requests`、`fetch`、`eval` 等高风险能力的脚本时，API 要求 `confirm=true`，控制台先弹确认框。
 
 插件市场使用 Ed25519 发布者签名。本机发布者首次发布自动生成 `<数据目录>/.market_signing_key`(0600) 并登记 `local` 公钥；外部发布者先通过 `POST /jiying/api/market/publishers` 登记公钥，再在发布或导入时携带 `publisher` 与 `signature`（base64，payload 为规范化元数据）。安装前同时校验发布者签名与内容摘要，签名失败或未知发布者直接拒绝；`force` 仅允许降级，不能绕过校验。发布者的公钥登记后不能更换，需要先删除旧记录。
 
@@ -357,6 +357,14 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 - 工具目录：`initialize` 支持 `2025-03-26` 与 `2024-11-05` 协议版本；`tools/list` 复用 Agent 工具契约与 `tool_<hash>` 稳定命名，返回 `{name, description, inputSchema}`；`tools/call` 按现有参数拼接规则转换，经统一任务队列（`Source="mcp"`、`Silent=true`）同步等待并返回 `{content:[{type:"text",text}],isError}`，失败、超时或取消均返回 `isError:true`。
 - 审计与边界：每次工具调用写 `mcp.tool` 审计，仅记录参数长度与脱敏后的结果摘要；响应与任务结果经 `redactSecretText` 清理，结果长度沿用 Agent 12 KiB 上限；不改变现有 `/jiying/api`、`/webhook`、`/internal` 行为。
 - 文档与控制台：`README.md`、`docs/jiying-middleware.md`、`GET /jiying/ai.txt` 增加 MCP 接入说明与客户端配置示例；「AI 接入」页增加 MCP 端点、权限要求、初始化/列工具示例与复制按钮。
+
+### MCP Client（Wave 16B）
+
+- 配置模型：主控控制台维护外部 MCP Server 的 `id`（服务端生成 `mcp_` + 随机串）、`name`、`url`、`auth_type`（`none` / `bearer` / `header`）、`auth_header`、`auth_secret`、`enabled`、`timeout_seconds`（1-60，默认 15）与时间戳。配置持久化到 bbolt 桶键 `jiying_mcp_servers`；`auth_secret` 复用 `enc:v1:` 加密落盘，列表返回 `has_secret` 且绝不回显明文；更新留空保持原密钥，传 `-` 或 `clear_secret=true` 可清除。历史明文密钥仍可读取；已存在密文解密失败时失败关闭，不发送空或降级的鉴权请求。
+- 管理接口：`GET /jiying/api/mcp/servers`、`POST /jiying/api/mcp/servers`、`POST /jiying/api/mcp/servers/delete`、`POST /jiying/api/mcp/servers/test`。全部要求登录后的主控浏览器会话，API Key 即使具备 master scope 也被拒绝。保存、删除、测试分别写入 `mcp.server.save`、`mcp.server.delete`、`mcp.server.test` 审计，不记录密钥。
+- 出站协议：使用 Streamable HTTP JSON 响应模式，`initialize`（默认协议 `2025-03-26`，携带 `notifications/initialized` 通知）、`tools/list` 分页（最多 20 页、最多 200 个工具、重复游标保护）与 `tools/call`。每次请求带 `application/json` 的 `Content-Type` 与 `Accept`；响应体上限 2 MiB；所有出站请求先经 `validateOutboundURL`，再使用 `safeOutboundHTTPClient` 处理重定向与 DNS 重绑定，云元数据地址始终拒绝，`JIYING_ALLOW_PRIVATE_HOSTS=1` 沿用既有私网例外。错误响应、日志与审计不包含 Authorization 或 token。
+- Agent 集成：仅主控用户（`privilegedUser`）在 `buildAgentToolsForApp` 中动态发现已启用服务的工具；普通用户零感知。工具名稳定映射为 `mcp_<服务ID前段>_<远端工具名哈希>`（全小写字母数字下划线，总长不超过 64，碰撞时追加稳定后缀），描述带 `[外部 MCP: <服务名>]`，参数直接透传远端 `inputSchema`（缺失或非法时退化为空对象 schema）。`runAgentTool` 再次校验主控身份、服务存在且启用后调用远端；失败返回 `FAILED:` 原因，成功结果经 `redactSecretText` 与 12 KiB 截断；审计动作 `mcp.client.call` 仅记录参数摘要与结果状态，不落密钥。外部工具不暴露到 Relay 自身的 `/mcp` Server，避免递归转发。
+- 控制台：主控「AI 接入」页新增「外部 MCP 服务」面板，支持列表、新建、编辑、启停、删除、鉴权方式切换与连接测试；密钥输入为密码框且编辑留空保持原密钥，测试结果只展示协议版本、工具数与工具摘要，不展示密钥。
 
 ## 当前实现补充（2026-10-18）
 

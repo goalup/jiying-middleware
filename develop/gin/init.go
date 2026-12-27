@@ -20,6 +20,8 @@ func init() {
 
 func initLogin() {
 	core.Server.POST("/login", sameOriginOnly(), PostLogin)
+	core.Server.POST("/login/2fa", sameOriginOnly(), PostLogin2FA)
+	core.Server.POST("/login/2fa/cancel", sameOriginOnly(), CancelLogin2FA)
 	core.Server.GET("/login", GetLogin)
 	core.Server.GET("/icp", GetICPP)
 	core.Server.POST("/sendCode2", sameOriginOnly(), SendCode2)

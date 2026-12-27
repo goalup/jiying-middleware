@@ -557,3 +557,12 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 - `verifyAPIKey` 仍走哈希索引后 `ConstantTimeCompare`，过期拒绝与 `LastUsedAt` 分钟节流不变。
 - `mergedConversationList` 并发拉取账号通道（6s）与各在线应用（3s），外层 ctx 取消结束全部 goroutine；主协程按账号先、appID 升序合并去重后再注解一次。
 - accessLog 对 `/jiying/api/connect/status`、`/assets/` 与静态扩展名在 `time.Now` / defer 之前跳过。删除无调用方的 `utils.HTTPGet`。
+
+### 账号两步验证与登录挑战（Wave 18）
+
+- `core/twofa.go` 实现标准 TOTP（SHA1、6 位、30 秒，前后各 1 个时间步容差）与 10 个一次性恢复码；同一时间步以 `LastUsedStep` 防重放，恢复码规范化后只保存加盐 SHA-256 哈希并在消费后立即移除。
+- 2FA 记录保存在独立桶 `jiyingUser2FA`，挑战保存在 `jiying2FAChallenges`；密钥与待确认密钥使用 `enc:v1:` 密文落盘。存储损坏、密文无法解密或恢复码记录结构异常时按已启用失败关闭，登录不会降级为单因素。
+- 启用 2FA 后，`POST /login` 密码通过时只返回 `{"code":200,"data":{"two_factor_required":true}}` 并写入短时挑战 Cookie，不签发会话；`POST /login/2fa` 校验动态码或恢复码后才签发会话，`POST /login/2fa/cancel` 会同时清 Cookie 与服务端挑战。
+- 登录挑战有效期 300 秒并绑定账号会话代次，改密、禁用或删除用户导致代次变化后自动失效。验证码尝试按 `2fa|<IP>|<账号>` 独立限流，密码错误计数在 2FA 成功后才清零。
+- `/jiying/api/security/2fa*` 管理接口要求登录且仅接受浏览器会话：API Key 调用返回 403；`/setup`、`/disable` 与 `/recovery-codes` 需校验当前密码，`/enable` 需提交当前动态码；setup 待确认记录 15 分钟过期，启用或重新生成时恢复码明文仅在响应中出现一次。
+- 审计仅记录 `2fa.setup`、`2fa.enable`、`2fa.disable`、`2fa.recovery.regenerate`、`login.2fa.*` 等动作与结果，不包含密码、密钥、验证码或恢复码。

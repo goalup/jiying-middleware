@@ -19,6 +19,7 @@ func init() {
 	registerConnectionsAPI()
 	registerAccountAIAPI()
 	registerAPIKeysAPI()
+	registerTwoFAApi()
 	registerAIDocs()
 	registerSkillsAPI()
 	registerAgentAPI()

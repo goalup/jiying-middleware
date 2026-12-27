@@ -35,7 +35,7 @@
     "nav.connect": { zh: "接入系统", en: "Connect" },
     "nav.pool": { zh: "连接池", en: "Connection pool" },
     "nav.dingtalk": { zh: "钉钉连接器", en: "DingTalk connector" },
-    "nav.roles": { zh: "权限管理", en: "Access control" },
+    "nav.roles": { zh: "账号安全", en: "Account security" },
     "nav.ai": { zh: "AI 接入", en: "AI access" },
     "nav.scripts": { zh: "插件", en: "Plugins" },
     "nav.market": { zh: "插件市场", en: "Plugin market" },
@@ -90,6 +90,67 @@
     "login.fail": { zh: "登录失败", en: "Sign-in failed" },
     "login.network": { zh: "网络错误，请稍后重试", en: "Network error, please retry" },
     "login.parse": { zh: "服务返回了无法解析的响应", en: "Unreadable response from server" },
+    "login.2fa.label": { zh: "两步验证码", en: "Two-factor code" },
+    "login.2fa.placeholder": { zh: "6 位动态码或恢复码", en: "6-digit code or recovery code" },
+    "login.2fa.hint": { zh: "输入身份验证器中的 6 位动态码，或使用一次性恢复码", en: "Enter the 6-digit code from your authenticator or a one-time recovery code." },
+    "login.2fa.submit": { zh: "验证并登录", en: "Verify and sign in" },
+    "login.2fa.back": { zh: "返回重新登录", en: "Back to sign in" },
+    "login.2fa.required": { zh: "请输入两步验证码", en: "Enter your two-factor code" },
+    "login.2fa.empty": { zh: "请输入两步验证码", en: "Enter your two-factor code" },
+    "login.2fa.busy": { zh: "正在验证…", en: "Verifying…" },
+    "login.2fa.expired": { zh: "登录验证已过期，请重新输入用户名和密码", en: "Verification expired. Enter your username and password again." },
+    "login.2fa.fail": { zh: "验证码错误或已过期", en: "Invalid or expired code" },
+    "security.title": { zh: "账号安全", en: "Account security" },
+    "security.2fa": { zh: "两步验证（TOTP）", en: "Two-factor authentication (TOTP)" },
+    "security.enabled": { zh: "已启用", en: "Enabled" },
+    "security.disabled": { zh: "未启用", en: "Disabled" },
+    "security.pending": { zh: "待确认绑定", en: "Pending confirmation" },
+    "security.remaining": { zh: "剩余恢复码", en: "Recovery codes remaining" },
+    "security.enabledAt": { zh: "启用时间", en: "Enabled at" },
+    "security.lastUsed": { zh: "最后使用", en: "Last used" },
+    "security.enable": { zh: "启用两步验证", en: "Enable 2FA" },
+    "security.regenerate": { zh: "重新生成恢复码", en: "Regenerate recovery codes" },
+    "security.disable": { zh: "停用两步验证", en: "Disable 2FA" },
+    "security.password": { zh: "当前密码", en: "Current password" },
+    "security.code": { zh: "验证码或恢复码", en: "Code or recovery code" },
+    "security.cancel": { zh: "取消", en: "Cancel" },
+    "security.confirm": { zh: "确认", en: "Confirm" },
+    "security.refresh": { zh: "刷新", en: "Refresh" },
+    "security.loadFail": { zh: "账号安全状态加载失败", en: "Failed to load account security" },
+    "security.secret": { zh: "绑定密钥（Base32）", en: "Setup secret (Base32)" },
+    "security.uri": { zh: "otpauth URI", en: "otpauth URI" },
+    "security.copy": { zh: "复制", en: "Copy" },
+    "security.copyAll": { zh: "复制全部恢复码", en: "Copy all recovery codes" },
+    "security.download": { zh: "下载恢复码", en: "Download recovery codes" },
+    "security.recoveryHint": { zh: "恢复码只在本次显示，请离线妥善保存；每个恢复码只能使用一次。", en: "Recovery codes are shown once. Store them offline; each code can be used only once." },
+    "security.enableHint": { zh: "将密钥添加到身份验证器，再输入 6 位动态码确认启用。", en: "Add the secret to your authenticator, then enter the 6-digit code to confirm." },
+    "security.disableConfirm": { zh: "确认停用两步验证？停用后登录只需密码。", en: "Disable two-factor authentication? Sign-in will use only your password." },
+    "security.regenerateConfirm": { zh: "确认重新生成恢复码？旧恢复码会立即失效。", en: "Regenerate recovery codes? Existing codes will stop working immediately." },
+    "security.network": { zh: "请求失败，请检查网络后重试", en: "Request failed. Check your network and retry." },
+    "security.saved": { zh: "操作成功", en: "Done" },
+    "security.heading": { zh: "账号安全", en: "Account security" },
+    "security.intro": { zh: "管理两步验证、恢复码与登录保护", en: "Manage two-factor authentication, recovery codes and sign-in protection" },
+    "security.setupHint": { zh: "请输入当前密码以生成绑定密钥。", en: "Enter your current password to generate a setup secret." },
+    "security.setupTitle": { zh: "绑定身份验证器", en: "Connect authenticator" },
+    "security.setupExpiry": { zh: "绑定密钥将在 15 分钟内有效。重新生成后旧密钥立即失效。", en: "The setup secret is valid for 15 minutes. Regenerating it invalidates the previous secret." },
+    "security.setupFail": { zh: "生成绑定密钥失败", en: "Failed to generate setup secret" },
+    "security.codeLabel": { zh: "验证码", en: "Verification code" },
+    "security.codePlaceholder": { zh: "6 位动态码", en: "6-digit code" },
+    "security.confirmEnable": { zh: "确认启用", en: "Confirm and enable" },
+    "security.regenerateSetup": { zh: "重新生成绑定密钥", en: "Regenerate setup secret" },
+    "security.passwordEmpty": { zh: "请输入当前密码", en: "Enter your current password" },
+    "security.codeEmpty": { zh: "请输入验证码", en: "Enter a verification code" },
+    "security.codeInvalid": { zh: "验证码错误或已过期", en: "Invalid or expired code" },
+    "security.fieldsEmpty": { zh: "请输入密码和验证码", en: "Enter your password and verification code" },
+    "security.enabledToast": { zh: "两步验证已启用", en: "Two-factor authentication enabled" },
+    "security.disabledToast": { zh: "两步验证已停用", en: "Two-factor authentication disabled" },
+    "security.disableFail": { zh: "停用失败", en: "Failed to disable two-factor authentication" },
+    "security.regenerateFail": { zh: "重新生成恢复码失败", en: "Failed to regenerate recovery codes" },
+    "security.regeneratedToast": { zh: "恢复码已重新生成", en: "Recovery codes regenerated" },
+    "security.recoveryTitle": { zh: "恢复码", en: "Recovery codes" },
+    "security.recoveryCopied": { zh: "已复制全部恢复码", en: "All recovery codes copied" },
+    "security.secretCopied": { zh: "已复制绑定密钥", en: "Setup secret copied" },
+    "security.uriCopied": { zh: "已复制 otpauth URI", en: "otpauth URI copied" },
     "login.title": { zh: "登录 · Relay 控制台", en: "Sign in · Relay Console" }
   };
 
@@ -1084,7 +1145,7 @@
   }
   function t(key) {
     var e = DICT[key];
-    if (!e) return key;
+    if (!e) return arguments.length > 1 ? arguments[1] : key;
     return (LANG === "en" && e.en) ? e.en : e.zh;
   }
   function setLang(v) {
@@ -1759,6 +1820,7 @@
       toast("当前角色无权查看该页面", "err");
       id = "home";
     }
+    if (state.view === "roles" && id !== "roles") clearSecurityWork();
     if (renderers[id]) renderers[id]();
     decoratePage(id);
     if (LANG === "en") i18nLocalize(document.getElementById("view-" + id) || document.body);
@@ -5730,14 +5792,234 @@
 
   function renderRoles() {
     var cont = $("#view-roles");
-      cont.innerHTML = '<div class="page-head"><div><h2>权限管理</h2><p>主人权限面向即应用户 ID（在即应会话里发送「我的ID」获取）；运营与只读面向控制台登录账号。</p></div></div>'
-        + '<div class="panel"><div class="panel-head"><h3>授权成员</h3><span class="hint" id="myAccount"></span></div><div class="panel-body"><div class="input-row"><input class="input" id="roleUser" placeholder="输入用户 ID"><select class="select" id="roleValue" style="max-width:150px"><option value="ops">运营</option><option value="readonly">只读</option><option value="master">主人</option></select><button class="btn btn-primary" id="grantRole">授予权限</button></div></div></div>'
-       + '<div class="panel mt-16"><div class="panel-head"><h3>成员角色</h3></div><div class="panel-body" id="roleList">' + loadingState() + '</div></div>'
-       + '<div class="panel mt-16"><div class="panel-head"><h3>主人列表</h3></div><div class="panel-body" id="masterList">' + loadingState() + '</div></div>';
-     $("#grantRole").addEventListener("click", grantRole);
+    cont.innerHTML = '<div class="page-head"><div><h2>' + esc(t("security.heading")) + '</h2><p>' + esc(t("security.intro")) + '</p></div></div>'
+      + '<div class="panel" id="securityPanel"><div class="panel-head"><h3>' + esc(t("security.title")) + '</h3><span class="hint" id="securityState"></span></div><div class="panel-body" id="securityBody">' + loadingState() + '</div></div>'
+      + (state.role === "master" ? '<div class="panel mt-16" id="roleGrantPanel"><div class="panel-head"><h3>授权成员</h3><span class="hint" id="myAccount"></span></div><div class="panel-body"><div class="input-row"><input class="input" id="roleUser" placeholder="输入用户 ID"><select class="select" id="roleValue" style="max-width:150px"><option value="ops">运营</option><option value="readonly">只读</option><option value="master">主人</option></select><button class="btn btn-primary" id="grantRole">授予权限</button></div></div></div>'
+        + '<div class="panel mt-16" id="roleListPanel"><div class="panel-head"><h3>成员角色</h3></div><div class="panel-body" id="roleList">' + loadingState() + '</div></div>'
+        + '<div class="panel mt-16" id="masterListPanel"><div class="panel-head"><h3>主人列表</h3></div><div class="panel-body" id="masterList">' + loadingState() + '</div></div>' : "");
+    var grant = $("#grantRole");
+    if (grant) grant.addEventListener("click", grantRole);
+    loadSecurity();
     loadRoles();
   }
+  function securityText(key, fallback) { return t("security." + key, fallback); }
+  function securityError(message) {
+    var box = $("#securityBody");
+    if (!box) return;
+    clearSensitiveSecurityDOM();
+    box.innerHTML = emptyState("shield", securityText("loadFail", "账号安全状态加载失败"), message || "请稍后重试。", '<button class="btn btn-ghost btn-sm" id="securityRetry">重试</button>');
+    var retry = $("#securityRetry");
+    if (retry) retry.addEventListener("click", loadSecurity);
+  }
+  function securityStatusHTML(data) {
+    var enabled = !!(data && data.enabled);
+    var pending = !!(data && data.pending);
+    var label = enabled ? securityText("enabled", "已启用") : (pending ? securityText("pending", "待确认绑定") : securityText("disabled", "未启用"));
+    var cls = enabled ? "badge-ok" : (pending ? "badge-warn" : "badge-off");
+    return '<div class="security-status">'
+      + '<div class="kv"><span class="k">' + esc(securityText("2fa", "两步验证（TOTP）")) + '</span><span class="v"><span class="badge ' + cls + '">' + esc(label) + '</span></span></div>'
+      + '<div class="kv"><span class="k">' + esc(securityText("remaining", "剩余恢复码")) + '</span><span class="v">' + Number((data && data.recovery_codes_remaining) || 0) + '</span></div>'
+      + (data && data.enabled_at ? '<div class="kv"><span class="k">' + esc(securityText("enabledAt", "启用时间")) + '</span><span class="v">' + esc(data.enabled_at) + '</span></div>' : "")
+      + (data && data.last_used_at ? '<div class="kv"><span class="k">' + esc(securityText("lastUsed", "最后使用")) + '</span><span class="v">' + esc(data.last_used_at) + '</span></div>' : "")
+      + '</div>';
+  }
+  function loadSecurity() {
+    var box = $("#securityBody");
+    if (!box) return;
+    clearSensitiveSecurityDOM();
+    box.innerHTML = loadingState();
+    var stateEl = $("#securityState");
+    if (stateEl) stateEl.textContent = "";
+    api("/jiying/api/security/2fa").then(function (r) {
+      if (!$("#securityBody")) return;
+      if (r.code !== 200) { securityError(r.msg || r.message || "请稍后重试。"); return; }
+      var d = r.data || {};
+      var enabled = !!d.enabled;
+      var pending = !!d.pending;
+      if (stateEl) stateEl.textContent = enabled ? securityText("enabled", "已启用") : (pending ? securityText("pending", "待确认") : securityText("disabled", "未启用"));
+      box.innerHTML = securityStatusHTML(d)
+        + '<div class="mt-16" id="securityActions">'
+        + (enabled
+          ? '<button type="button" class="btn btn-ghost" id="securityRegenerate">' + esc(securityText("regenerate", "重新生成恢复码")) + '</button> <button type="button" class="btn btn-outline-danger" id="securityDisable">' + esc(securityText("disable", "停用两步验证")) + '</button>'
+          : '<button type="button" class="btn btn-primary" id="securityEnable">' + esc(pending ? securityText("regenerateSetup", "重新生成绑定密钥") : securityText("enable", "启用两步验证")) + '</button>')
+        + '<button type="button" class="btn btn-ghost" id="securityRefresh">' + esc(securityText("refresh", "刷新")) + '</button></div>'
+        + '<div id="securityWork" class="mt-16"></div>';
+      var refresh = $("#securityRefresh");
+      if (refresh) refresh.addEventListener("click", loadSecurity);
+      var enable = $("#securityEnable");
+      if (enable) enable.addEventListener("click", securityShowEnable);
+      var regen = $("#securityRegenerate");
+      if (regen) regen.addEventListener("click", securityShowRegenerate);
+      var disable = $("#securityDisable");
+      if (disable) disable.addEventListener("click", securityShowDisable);
+    });
+  }
+  function clearSecurityWork() {
+    var work = $("#securityWork");
+    if (!work) return;
+    clearSensitiveSecurityDOM();
+    work.innerHTML = "";
+  }
+  function securityFormHTML(title, hint, needsPassword, needsCode) {
+    return '<div class="panel mt-16 rl-security-form"><div class="panel-head"><h3>' + esc(title) + '</h3></div><div class="panel-body">'
+      + (hint ? '<p class="sub muted">' + esc(hint) + '</p>' : "")
+      + (needsPassword ? '<div class="field"><label for="securityPassword">' + esc(securityText("password", "当前密码")) + '</label><input class="input" id="securityPassword" type="password" autocomplete="current-password"></div>' : "")
+      + (needsCode ? '<div class="field"><label for="securityCode">' + esc(securityText("code", "验证码或恢复码")) + '</label><input class="input" id="securityCode" autocomplete="one-time-code"></div>' : "")
+      + '<div class="input-row security-actions"><button type="button" class="btn btn-primary" id="securitySubmit">' + esc(securityText("confirm", "确认")) + '</button><button type="button" class="btn btn-ghost" id="securityCancel">' + esc(securityText("cancel", "取消")) + '</button></div>'
+      + '</div></div>';
+  }
+  function securityShowEnable() {
+    var work = $("#securityWork");
+    if (!work) return;
+    clearSensitiveSecurityDOM();
+    work.innerHTML = securityFormHTML(securityText("enable", "启用两步验证"), securityText("setupHint", "请输入当前密码以生成绑定密钥。"), true, false);
+    $("#securityCancel").addEventListener("click", clearSecurityWork);
+    $("#securitySubmit").addEventListener("click", function () {
+      var password = $("#securityPassword").value;
+      if (!password) { toast(securityText("passwordEmpty", "请输入当前密码"), "err"); return; }
+      var btn = $("#securitySubmit");
+      btn.disabled = true;
+      api("/jiying/api/security/2fa/setup", { method: "POST", form: { password: password } }).then(function (r) {
+        btn.disabled = false;
+        if (r.code !== 200) { toast(r.msg || securityText("setupFail", "生成绑定密钥失败"), "err"); return; }
+        clearSensitiveSecurityDOM();
+        renderSecuritySetup(r.data || {});
+      });
+    });
+  }
+  function renderSecuritySetup(data) {
+    var work = $("#securityWork");
+    if (!work) return;
+    clearSensitiveSecurityDOM();
+    var secret = String(data.secret || "");
+    var uri = String(data.otpauth_uri || "");
+    work.innerHTML = '<div class="panel mt-16 rl-security-secret"><div class="panel-head"><h3>' + esc(securityText("setupTitle", "绑定身份验证器")) + '</h3></div><div class="panel-body">'
+      + '<p class="sub">' + esc(securityText("setupExpiry", "绑定密钥将在 15 分钟内有效。重新生成后旧密钥立即失效。")) + '</p>'
+      + '<div class="field"><label>' + esc(securityText("secret", "绑定密钥（Base32）")) + '</label><div class="input-row"><input class="input mono" id="securitySecret" readonly value="' + esc(secret) + '"><button type="button" class="btn btn-ghost btn-sm" id="copySecret">' + esc(securityText("copy", "复制")) + '</button></div></div>'
+      + '<div class="field"><label>' + esc(securityText("uri", "otpauth URI")) + '</label><div class="input-row"><input class="input mono" id="securityURI" readonly value="' + esc(uri) + '"><button type="button" class="btn btn-ghost btn-sm" id="copyURI">' + esc(securityText("copy", "复制")) + '</button></div></div>'
+      + '<p class="sub muted">' + esc(securityText("enableHint", "将密钥添加到身份验证器，再输入 6 位动态码确认启用。")) + '</p>'
+      + '<div class="field"><label for="securityEnableCode">' + esc(securityText("codeLabel", "验证码")) + '</label><input class="input" id="securityEnableCode" autocomplete="one-time-code" placeholder="' + esc(securityText("codePlaceholder", "6 位动态码")) + '"></div>'
+      + '<div class="input-row security-actions"><button type="button" class="btn btn-primary" id="confirmEnable">' + esc(securityText("confirmEnable", "确认启用")) + '</button><button type="button" class="btn btn-ghost" id="regenerateSetup">' + esc(securityText("regenerateSetup", "重新生成密钥")) + '</button></div>'
+      + '</div></div>';
+    $("#copySecret").addEventListener("click", function () { copyPlain(secret, securityText("secretCopied", "已复制绑定密钥")); });
+    $("#copyURI").addEventListener("click", function () { copyPlain(uri, securityText("uriCopied", "已复制 otpauth URI")); });
+    $("#regenerateSetup").addEventListener("click", function () { clearSecurityWork(); securityShowEnable(); });
+    $("#confirmEnable").addEventListener("click", function () {
+      var code = $("#securityEnableCode").value.trim();
+      if (!code) { toast(securityText("codeEmpty", "请输入验证码"), "err"); return; }
+      var btn = $("#confirmEnable");
+      btn.disabled = true;
+      api("/jiying/api/security/2fa/enable", { method: "POST", form: { code: code } }).then(function (r) {
+        btn.disabled = false;
+        if (r.code !== 200) { toast(r.msg || securityText("codeInvalid", "验证码错误或已过期"), "err"); return; }
+        clearSensitiveSecurityDOM();
+        renderSecurityRecovery(r.data && r.data.recovery_codes);
+        toast(securityText("enabledToast", "两步验证已启用"), "ok");
+        loadSecurityStatusOnly();
+      });
+    });
+  }
+  function renderSecurityRecovery(codes) {
+    clearSensitiveSecurityDOM();
+    var work = $("#securityWork");
+    if (!work) return;
+    var list = Array.isArray(codes) ? codes.map(String) : [];
+    var text = list.join("\n");
+    work.innerHTML = '<div class="panel mt-16 rl-security-recovery"><div class="panel-head"><h3>' + esc(securityText("recoveryTitle", "恢复码")) + '</h3></div><div class="panel-body">'
+      + '<p class="sub">' + esc(securityText("recoveryHint", "恢复码只在本次显示，请离线妥善保存；每个恢复码只能使用一次。")) + '</p>'
+      + '<pre class="mono rl-codeblock" id="securityRecoveryList">' + esc(text) + '</pre>'
+      + '<div class="input-row security-actions"><button type="button" class="btn btn-ghost" id="copyRecovery">' + esc(securityText("copyAll", "复制全部恢复码")) + '</button><button type="button" class="btn btn-ghost" id="downloadRecovery">' + esc(securityText("download", "下载恢复码")) + '</button><button type="button" class="btn btn-primary" id="closeRecovery">' + esc(securityText("saved", "我已保存")) + '</button></div>'
+      + '</div></div>';
+    $("#copyRecovery").addEventListener("click", function () { copyPlain(text, securityText("recoveryCopied", "已复制全部恢复码")); });
+    $("#downloadRecovery").addEventListener("click", function () {
+      downloadBlob(new Blob([text + "\n"], { type: "text/plain;charset=utf-8" }), "relay-2fa-recovery-codes.txt");
+    });
+    $("#closeRecovery").addEventListener("click", function () { clearSecurityWork(); loadSecurity(); });
+  }
+  function clearSensitiveSecurityDOM() {
+    var work = $("#securityWork");
+    if (!work) return;
+    var inputs = work.querySelectorAll("input, textarea, pre");
+    Array.prototype.forEach.call(inputs, function (el) {
+      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") el.value = "";
+      else el.textContent = "";
+    });
+  }
+  function loadSecurityStatusOnly() {
+    var box = $("#securityBody");
+    if (!box) return;
+    api("/jiying/api/security/2fa").then(function (r) {
+      if (!$("#securityBody") || r.code !== 200) return;
+      var d = r.data || {};
+      var enabled = !!d.enabled;
+      var pending = !!d.pending;
+      var stateEl = $("#securityState");
+      if (stateEl) stateEl.textContent = enabled ? securityText("enabled", "已启用") : (pending ? securityText("pending", "待确认") : securityText("disabled", "未启用"));
+      var status = box.querySelector(".security-status");
+      if (status) status.innerHTML = securityStatusHTML(d);
+      var regen = $("#securityRegenerate");
+      var disable = $("#securityDisable");
+      if (enabled && (!regen || !disable)) loadSecurity();
+      if (pending) {
+        var enable = $("#securityEnable");
+        if (enable) enable.textContent = securityText("regenerateSetup", "重新生成绑定密钥");
+      }
+    });
+  }
+  function securityShowRegenerate() {
+    var work = $("#securityWork");
+    if (!work) return;
+    clearSensitiveSecurityDOM();
+    work.innerHTML = securityFormHTML(securityText("regenerate", "重新生成恢复码"), securityText("regenerateConfirm", "确认重新生成恢复码？旧恢复码会立即失效。"), true, true);
+    $("#securityCancel").addEventListener("click", clearSecurityWork);
+    $("#securitySubmit").addEventListener("click", function () {
+      var password = $("#securityPassword").value;
+      var code = $("#securityCode").value.trim();
+      if (!password || !code) { toast(securityText("fieldsEmpty", "请输入密码和验证码"), "err"); return; }
+      var btn = $("#securitySubmit");
+      btn.disabled = true;
+      api("/jiying/api/security/2fa/recovery-codes", { method: "POST", form: { password: password, code: code } }).then(function (r) {
+        btn.disabled = false;
+        if (r.code !== 200) { toast(r.msg || securityText("regenerateFail", "重新生成恢复码失败"), "err"); return; }
+        clearSensitiveSecurityDOM();
+        renderSecurityRecovery(r.data && r.data.recovery_codes);
+        toast(securityText("regeneratedToast", "恢复码已重新生成"), "ok");
+        loadSecurityStatusOnly();
+      });
+    });
+  }
+  function securityShowDisable() {
+    var work = $("#securityWork");
+    if (!work) return;
+    clearSensitiveSecurityDOM();
+    work.innerHTML = securityFormHTML(securityText("disable", "停用两步验证"), securityText("disableConfirm", "确认停用两步验证？停用后登录只需密码。"), true, true);
+    $("#securityCancel").addEventListener("click", clearSecurityWork);
+    $("#securitySubmit").addEventListener("click", function () {
+      var password = $("#securityPassword").value;
+      var code = $("#securityCode").value.trim();
+      if (!password || !code) { toast(securityText("fieldsEmpty", "请输入密码和验证码"), "err"); return; }
+      if (typeof confirmDialog === "function") {
+        confirmDialog(securityText("disable", "停用两步验证"), securityText("disableConfirm", "确认停用两步验证？停用后登录只需密码。"), securityText("disable", "停用"), function () {
+          submitSecurityDisable(password, code);
+        });
+      } else {
+        submitSecurityDisable(password, code);
+      }
+    });
+  }
+  function submitSecurityDisable(password, code) {
+    var btn = $("#securitySubmit");
+    if (btn) btn.disabled = true;
+    api("/jiying/api/security/2fa/disable", { method: "POST", form: { password: password, code: code } }).then(function (r) {
+      if (btn) btn.disabled = false;
+      if (r.code !== 200) { toast(r.msg || securityText("disableFail", "停用失败"), "err"); return; }
+      clearSecurityWork();
+      toast(securityText("disabledToast", "两步验证已停用"), "ok");
+      loadSecurity();
+    });
+  }
   function loadRoles() {
+    if (state.role !== "master") return;
     api("/jiying/api/roles").then(function (r) {
       var box = $("#masterList");
       if (!box) return;
@@ -6516,6 +6798,8 @@
   if (modal) {
     modal.addEventListener("click", function (e) { if (e.target === this) closeModal(); });
     modal.addEventListener("hide.bs.modal", function (e) {
+      var rolesView = $("#view-roles");
+      if (rolesView && !rolesView.hidden) clearSecurityWork();
       if (keyRevealOpen) {
         e.preventDefault();
         toast("请先复制密钥，再点击「我已保存」", "info");

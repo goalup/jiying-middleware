@@ -127,6 +127,11 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/agent/run", "调用内置 AI 代理", "ops", []string{"prompt", "conversation_id", "reset"}, "需要先在控制台配置模型；按会话归属应用选择系统提示与工具范围；reset=true 清空上下文；审计只记 prompt 长度"},
 	{"GET", "/jiying/api/icon", "生成并缓存图标（需 msg 关键词）", "readonly", []string{"msg", "n"}, "n 非空时返回 PNG"},
 	{"GET", "/jiying/api/keys", "列出 API Key（仅浏览器会话）", "master", nil, "密钥不能管理自身"},
+	{"GET", "/jiying/api/security/2fa", "读取当前账号两步验证状态（仅当前登录浏览器会话可管理本人 2FA）", "readonly", nil, "仅当前登录浏览器会话可管理本人 2FA；不返回密钥、待确认密钥或恢复码哈希"},
+	{"POST", "/jiying/api/security/2fa/setup", "生成当前账号两步验证绑定密钥（仅当前登录浏览器会话可管理本人 2FA）", "readonly", []string{"password"}, "仅当前登录浏览器会话可管理本人 2FA；每次重新生成会轮换未启用的待确认密钥"},
+	{"POST", "/jiying/api/security/2fa/enable", "确认动态码并启用当前账号两步验证（仅当前登录浏览器会话可管理本人 2FA）", "readonly", []string{"code"}, "仅当前登录浏览器会话可管理本人 2FA；启用响应仅一次返回 10 个恢复码"},
+	{"POST", "/jiying/api/security/2fa/disable", "停用当前账号两步验证（仅当前登录浏览器会话可管理本人 2FA）", "readonly", []string{"password", "code"}, "仅当前登录浏览器会话可管理本人 2FA；接受动态码或一次性恢复码，停用后清空记录"},
+	{"POST", "/jiying/api/security/2fa/recovery-codes", "重新生成当前账号恢复码（仅当前登录浏览器会话可管理本人 2FA）", "readonly", []string{"password", "code"}, "仅当前登录浏览器会话可管理本人 2FA；旧恢复码立即失效，响应仅一次返回 10 个新恢复码"},
 	{"POST", "/jiying/api/keys", "创建 API Key（仅浏览器会话）", "master", []string{"label", "scope", "expires_days"}, "创建后明文只返回一次"},
 	{"POST", "/jiying/api/keys/rotate", "轮换 API Key（仅浏览器会话）", "master", []string{"id", "expires_days"}, "expires_days 留空则沿用旧密钥剩余有效期"},
 	{"POST", "/jiying/api/keys/delete", "撤销 API Key（仅浏览器会话）", "master", []string{"id"}, ""},
@@ -324,6 +329,11 @@ var aiSessionOnly = map[string]bool{
 	"POST /jiying/api/keys":                         true,
 	"POST /jiying/api/keys/rotate":                  true,
 	"POST /jiying/api/keys/delete":                  true,
+	"GET /jiying/api/security/2fa":                  true,
+	"POST /jiying/api/security/2fa/setup":           true,
+	"POST /jiying/api/security/2fa/enable":          true,
+	"POST /jiying/api/security/2fa/disable":         true,
+	"POST /jiying/api/security/2fa/recovery-codes":  true,
 	"POST /jiying/api/masters":                      true,
 	"POST /jiying/api/masters/delete":               true,
 	"POST /jiying/api/roles":                        true,
@@ -710,6 +720,7 @@ chat_id 可选，用于把结果发回指定会话。
 - 不要尝试读取或转储密钥、密码、Cookie
 - 不要绕过权限；403 表示当前 scope 不足，或该写操作仅限浏览器会话
 `)
+	b.WriteString("登录两步验证（仅浏览器会话）：启用 2FA 后，POST /login 密码通过时返回 {\"code\":200,\"data\":{\"two_factor_required\":true}} 且不建立会话；随后向 POST /login/2fa 提交 code（6 位动态码或一次性恢复码）完成登录。每个恢复码只能使用一次；管理当前账号 2FA 的 /jiying/api/security/2fa* 接口只接受当前登录浏览器会话，不接受 API Key。\n")
 	if !public {
 		b.WriteString("- 不要在未确认时批量发送、删除或停用\n- 日志与审计只读，修改类操作都会记录操作者\n- agent.run / feature.run / script.run / skill.run / dingtalk.tool 的审计只记参数长度，不保存 prompt 或 args 正文\n")
 	}

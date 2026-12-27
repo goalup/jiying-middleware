@@ -118,7 +118,7 @@ func csrfProtection() gin.HandlerFunc {
 
 func csrfExemptPath(path string) bool {
 	switch path {
-	case "/login", "/sendCode2", "/forgetPassword", "/logout", "/local/msg":
+	case "/login", "/login/2fa", "/login/2fa/cancel", "/sendCode2", "/forgetPassword", "/logout", "/local/msg":
 		return true
 	}
 	return false

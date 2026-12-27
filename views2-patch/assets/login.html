@@ -44,6 +44,12 @@
       <p class="sub" data-i18n="login.sub">登录后接入即应应用或账号通道</p>
        <div class="field"><label for="username" data-i18n="login.username">用户名</label><input class="input" id="username" autocomplete="username" placeholder="请输入用户名" data-i18n-ph="login.username.ph" required></div>
        <div class="field"><label for="password" data-i18n="login.password">密码</label><input class="input" id="password" type="password" autocomplete="current-password" placeholder="请输入密码" data-i18n-ph="login.password.ph" required></div>
+       <div class="field" id="twoFARow" hidden>
+         <label for="totpCode" data-i18n="login.2fa.label">两步验证码</label>
+         <input class="input" id="totpCode" autocomplete="one-time-code" inputmode="text" placeholder="6 位动态码或恢复码" data-i18n-ph="login.2fa.placeholder">
+         <p class="sub" data-i18n="login.2fa.hint">输入身份验证器中的 6 位动态码，或使用一次性恢复码</p>
+         <button type="button" class="btn btn-ghost btn-sm" id="twoFABack" data-i18n="login.2fa.back">返回重新登录</button>
+       </div>
        <button type="button" class="btn btn-primary btn-lg" style="width:100%;justify-content:center" id="loginBtn" data-i18n="login.submit">登 录</button>
        <div class="muted mt-16" style="text-align:center;font-size:12px" id="loginMsg" role="status" aria-live="polite"></div>
     </div>

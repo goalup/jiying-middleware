@@ -89,12 +89,91 @@ func PostLogin(c *gin.Context) {
 		jsonErr(c, "用户名或密码错误")
 		return
 	}
+	if core.UserHasTOTP(u.ID) {
+		if err := core.BeginTOTPChallenge(c, u.ID); err != nil {
+			core.GetMyLog().Warn("用户 %s 无法发起两步验证，%s", username, utils.GetClientIP(c))
+			core.RecordAudit(username, "login.2fa.fail", username, "来源 "+utils.GetClientIP(c), "失败: 无法发起挑战")
+			jsonErr(c, "无法发起两步验证，请稍后重试")
+			return
+		}
+		core.GetMyLog().Info("用户 %s 密码验证通过，等待两步验证，%s", username, utils.GetClientIP(c))
+		jsonOK(c, gin.H{"two_factor_required": true})
+		return
+	}
 	core.ResetLoginFailures(guardKey)
 	IssueUserSession(c, u)
 	// 管理员已取回一次性引导口令，登录成功后清理该文件。
 	users.ClearInitialPasswordFile()
 	core.GetMyLog().Info("用户 %s 登录成功 %s", username, utils.GetClientIP(c))
 	core.RecordAudit(username, "login.success", username, "来源 "+utils.GetClientIP(c), "成功")
+	jsonOK(c, nil)
+}
+
+func PostLogin2FA(c *gin.Context) {
+	code := strings.TrimSpace(c.PostForm("code"))
+	rawCode := code
+	if code == "" {
+		jsonErr(c, "请输入两步验证码")
+		return
+	}
+	if len(rawCode) > 128 {
+		jsonErr(c, "验证码格式错误")
+		return
+	}
+	userID, nonce, ok := core.PendingTOTPChallenge(c)
+	if !ok {
+		core.ClearTOTPChallenge(c)
+		jsonErr(c, "登录验证已过期，请重新输入用户名和密码")
+		return
+	}
+	guardKey := "2fa|" + utils.GetClientIP(c) + "|" + strings.ToLower(userID)
+	passwordGuardKey := utils.GetClientIP(c) + "|" + strings.ToLower(userID)
+	if !core.ReserveLoginAttempt(guardKey) {
+		core.RecordAudit(userID, "login.2fa.blocked", userID, "来源 "+utils.GetClientIP(c), "失败: 验证码尝试次数过多")
+		jsonErr(c, "验证码错误次数过多，请约 5 分钟后再试")
+		return
+	}
+	u := users.GetUser(userID)
+	if u == nil || u.Disable {
+		core.ConsumeTOTPChallenge(c, nonce)
+		core.RecordAudit(userID, "login.2fa.fail", userID, "来源 "+utils.GetClientIP(c), "失败: 账号不可用")
+		jsonErr(c, "验证码错误或已过期")
+		return
+	}
+	verified, method, err := core.VerifyUserTOTP(userID, code)
+	if err != nil {
+		core.ClearTOTPChallenge(c)
+		core.GetMyLog().Warn("用户 %s 两步验证状态异常，拒绝登录，%s", userID, utils.GetClientIP(c))
+		core.RecordAudit(userID, "login.2fa.fail", userID, "来源 "+utils.GetClientIP(c), "失败: 状态异常")
+		jsonErr(c, "验证码错误或已过期")
+		return
+	}
+	if !verified {
+		core.GetMyLog().Warn("用户 %s 两步验证失败，%s", userID, utils.GetClientIP(c))
+		core.RecordAudit(userID, "login.2fa.fail", userID, "来源 "+utils.GetClientIP(c), "失败: 验证码错误")
+		jsonErr(c, "验证码错误或已过期")
+		return
+	}
+	core.ResetLoginFailures(guardKey)
+	core.ResetLoginFailures(passwordGuardKey)
+	core.ConsumeTOTPChallenge(c, nonce)
+	IssueUserSession(c, u)
+	users.ClearInitialPasswordFile()
+	label := "2FA"
+	if method == "recovery" {
+		label = "恢复码"
+	}
+	core.GetMyLog().Info("用户 %s 登录成功（%s），%s", u.ID, label, utils.GetClientIP(c))
+	core.RecordAudit(u.ID, "login.success", u.ID, "来源 "+utils.GetClientIP(c)+" · "+label, "成功")
+	jsonOK(c, nil)
+}
+
+func CancelLogin2FA(c *gin.Context) {
+	if _, nonce, ok := core.PendingTOTPChallenge(c); ok {
+		core.ConsumeTOTPChallenge(c, nonce)
+	} else {
+		core.ClearTOTPChallenge(c)
+	}
 	jsonOK(c, nil)
 }
 
@@ -114,6 +193,7 @@ func PostLogout(c *gin.Context) {
 		s.Options.MaxAge = -1
 		_ = s.Save(c.Request, c.Writer)
 	}
+	core.ClearTOTPChallenge(c)
 	c.JSON(http.StatusOK, gin.H{"code": 200})
 }
 

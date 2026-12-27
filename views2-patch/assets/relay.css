@@ -717,6 +717,11 @@ tr:last-child td { border-bottom: none; }
 
 /* ---------- 表单 ---------- */
 .field { margin-bottom: 12px; }
+@media (max-width: 480px) {
+  #twoFARow .btn { width: 100%; margin-top: 8px; }
+  #twoFARow .input { min-width: 0; }
+}
+#twoFARow .sub { margin: 6px 0 8px; font-size: 12px; line-height: 1.5; }
 .key-create-grid { align-items: end; }
 .key-create-grid .field { margin-bottom: 0; }
 .key-create-grid .input-row { gap: 8px; }
@@ -1733,3 +1738,17 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 .app-picker:empty { display: none; }
 .check.app-pick { color: var(--text); }
 .check.app-pick .mono { font-size: 10.5px; }
+
+/* ---------- 账号安全 ---------- */
+.security-status { display: flex; flex-direction: column; }
+.security-actions { flex-wrap: wrap; gap: 8px; }
+.rl-security-form .field { margin-bottom: 10px; }
+.rl-security-form .sub { margin: 0 0 10px; font-size: 12px; line-height: 1.55; }
+.rl-security-secret .input-row { gap: 8px; }
+.rl-security-secret .input { min-width: 0; font-size: 11px; }
+.rl-security-recovery .rl-codeblock { margin: 0 0 12px; white-space: pre-wrap; word-break: break-all; }
+@media (max-width: 480px) {
+  .security-actions .btn { flex: 1 1 auto; }
+  .rl-security-secret .input-row { flex-wrap: wrap; }
+  .rl-security-secret .input-row .input { flex: 1 1 100%; }
+}

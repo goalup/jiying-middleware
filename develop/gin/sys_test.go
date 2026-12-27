@@ -10,11 +10,14 @@ import (
 	"github.com/gorilla/securecookie"
 	"github.com/gorilla/sessions"
 	"jiying/middleware/core"
+	"jiying/middleware/develop/users"
+	"jiying/middleware/utils"
 )
 
 func setupSysBucket(t *testing.T, name string) core.Bucket {
 	t.Helper()
 	t.Setenv("JIYING_DATA", t.TempDir())
+	t.Setenv("JIYING_SECRET_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
 	b, err := core.MakeBucket(name, 6)
 	if err != nil {
 		t.Fatal(err)
@@ -23,6 +26,79 @@ func setupSysBucket(t *testing.T, name string) core.Bucket {
 	core.BucketApp = b
 	t.Cleanup(func() { core.BucketApp = old })
 	return b
+}
+
+func setupLoginTest(t *testing.T, name string) {
+	t.Helper()
+	setupSysBucket(t, name)
+	oldStore, oldServer := core.SessionStore, core.Server
+	oldUsers := append([]*users.User(nil), users.GetAll()...)
+	users.SetUsers(nil)
+	core.SetConsolePasswordVerifier(func(userID, password string) bool {
+		u := users.VerifyPassword(userID, password)
+		return u != nil && u.ID == userID && !u.Disable
+	})
+	core.SessionStore = sessions.NewCookieStore(securecookie.GenerateRandomKey(32))
+	core.Server = gin.New()
+	initLogin()
+	t.Cleanup(func() {
+		core.SessionStore, core.Server = oldStore, oldServer
+		for _, key := range []string{
+			"twofa-login-legacy",
+			"twofa-login-required",
+			"twofa-login-recovery",
+			"twofa-login-cancel",
+			"twofa-login-expired",
+			"twofa-login-epoch",
+			"twofa-login-limit",
+			"twofa-login-api-key",
+			"twofa-login-origin",
+		} {
+			core.ResetLoginFailures("127.0.0.1|" + key)
+			core.ResetLoginFailures("127.0.0.1|twofa-ip")
+			core.ResetLoginFailures("2fa|127.0.0.1|" + key)
+			core.ResetLoginFailures("2fa-mgmt|" + key)
+		}
+		core.SetConsolePasswordVerifier(nil)
+		users.SetUsers(oldUsers)
+	})
+}
+
+func createLoginUser(t *testing.T, username, password string) {
+	t.Helper()
+	oldUsers := append([]*users.User(nil), users.GetAll()...)
+	u := users.NewUser()
+	if err := u.Register(username, password, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		users.SetUsers(oldUsers)
+	})
+}
+
+func loginRequest(t *testing.T, method, path, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "console.example"
+	req.RemoteAddr = "127.0.0.1:12345"
+	if body != "" || method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	core.Server.ServeHTTP(rec, req)
+	return rec
+}
+
+func currentLoginCookies(t *testing.T, rec *httptest.ResponseRecorder) []*http.Cookie {
+	t.Helper()
+	return rec.Result().Cookies()
+}
+
+func loginClientIP() string {
+	return utils.GetClientIP(nil)
 }
 
 func TestSensitiveBucketKey(t *testing.T) {

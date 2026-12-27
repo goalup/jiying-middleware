@@ -105,7 +105,7 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 
 插件还可用 `[class: 分类名]` 归档，用 `[service: 服务名]` 把同一业务/项目的多个插件收进同一文件夹，用 `[apps: app-a, app-b]` 声明可服务的应用白名单（`*` 或省略表示全部应用）。`/jiying/api/scripts` 会返回 `class` / `service` / `apps`，功能记录同步保存；执行功能与 Agent 工具裁剪都会校验当前应用是否命中白名单，未授权返回「该插件未授权当前应用」。控制台按「分类 → 服务 → 插件」三层展示：分类是顶层文件夹，服务是分类内的子文件夹，未声明服务的插件直接挂在分类下；搜索同时匹配分类、服务、应用与插件说明。
 
-脚本运行时按最小权限执行：每次运行创建独立工作目录并替换 `HOME` / `TMPDIR`，环境变量只放行 `PATH`、语言与 `JIYING_*` 白名单，插件目录通过 `JIYING_PLUGIN_DIR` 只读暴露；Python 子进程用 `prlimit` 限制地址空间、CPU、进程数与文件句柄，输出上限 256 KB，超时 15 秒。`[network: false]` 的 Python 插件在独立网络命名空间中运行；非 root 部署使用 `unshare -Urn`。缺少 `prlimit`、`unshare` 或内核禁用用户命名空间时直接失败关闭，不再退化为无限制子进程。安装含 `subprocess`、`os.system`、`child_process`、`requests`、`fetch`、`eval` 等高风险能力的脚本时，API 要求 `confirm=true`，控制台先弹确认框。
+脚本运行时按最小权限执行：每次运行创建独立工作目录并替换 `HOME` / `TMPDIR`，环境变量只放行 `PATH`、语言与 `JIYING_*` 白名单，插件目录通过 `JIYING_PLUGIN_DIR` 只读暴露；Python 子进程用 `prlimit` 限制地址空间、CPU、进程数与文件句柄，输出上限 256 KB，超时 15 秒。文件系统命名空间只隐藏平台敏感路径：资源目录下的 `backups`、`ops`、`plugin`、`config.yaml`、`executions.json`、`user_sessions.json` 与 `data/buckets`，以及独立于资源目录的数据目录整树；旧插件依赖的 `lib`、`scripts`、`env.sh`、`xiaoapi.key`、`secrets`、其余 `data`、`media`、`logs` 保持可读，脚本只能写本次工作目录。`[network: false]` 的 Python 插件在独立网络命名空间中运行；非 root 部署使用 `unshare -Urn`。缺少 `prlimit`、`unshare` 或内核禁用用户命名空间时直接失败关闭，不再退化为无限制子进程。安装含 `subprocess`、`os.system`、`child_process`、`requests`、`fetch`、`eval` 等高风险能力的脚本时，API 要求 `confirm=true`，控制台先弹确认框。
 
 插件市场使用 Ed25519 发布者签名。本机发布者首次发布自动生成 `<数据目录>/.market_signing_key`(0600) 并登记 `local` 公钥；外部发布者先通过 `POST /jiying/api/market/publishers` 登记公钥，再在发布或导入时携带 `publisher` 与 `signature`（base64，payload 为规范化元数据）。安装前同时校验发布者签名与内容摘要，签名失败或未知发布者直接拒绝；`force` 仅允许降级，不能绕过校验。发布者的公钥登记后不能更换，需要先删除旧记录。
 

@@ -193,35 +193,74 @@ func sandboxNamespaceFlags(euid int, network bool) []string {
 	return flags
 }
 
-// sandboxHiddenPaths 返回插件不可读取的平台目录；运行时再确认它们存在。
+// sandboxHiddenPaths 返回需要在插件命名空间内屏蔽的平台路径。
+// ResHome 下的旧插件依赖 lib/scripts/env/secrets/data/media/logs，
+// 因此只隐藏平台自己的敏感子路径；独立于 ResHome 的数据目录则整树隐藏。
 func sandboxHiddenPaths() []string {
-	paths := []string{DataHome, utils.GetResHome(), utils.GetDataHome()}
+	resHome := cleanAbsPath(utils.GetResHome())
+	dataHomes := []string{DataHome, utils.GetDataHome()}
+	// GetDataHome 会缓存环境变量；只追踪本进程实际使用的数据目录。
+	if candidate := strings.TrimSpace(os.Getenv("JIYING_DATA")); filepath.IsAbs(candidate) {
+		dataHomes = append(dataHomes, filepath.Clean(candidate))
+	}
+	paths := make([]string, 0, 8)
+	if resHome != "" {
+		for _, rel := range []string{
+			"backups", "ops", "plugin", "config.yaml",
+			"executions.json", "user_sessions.json", filepath.Join("data", "buckets"),
+		} {
+			paths = append(paths, filepath.Join(resHome, rel))
+		}
+	}
+	for _, dataHome := range dataHomes {
+		dataHome = cleanAbsPath(dataHome)
+		if dataHome == "" || (resHome != "" && pathWithin(dataHome, resHome)) {
+			continue
+		}
+		paths = append(paths, dataHome)
+	}
 	out := make([]string, 0, len(paths))
 	seen := map[string]bool{}
 	for _, p := range paths {
-		p = strings.TrimSpace(p)
-		if p == "" || !filepath.IsAbs(p) {
-			continue
-		}
-		p = filepath.Clean(p)
-		if seen[p] {
+		if p == "" || seen[p] {
 			continue
 		}
 		seen[p] = true
 		out = append(out, p)
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool {
+		// 先挂子路径再挂父路径，避免独立数据目录覆盖其下的 buckets。
+		if len(out[i]) == len(out[j]) {
+			return out[i] < out[j]
+		}
+		return len(out[i]) > len(out[j])
+	})
 	return out
 }
 
-// buildNamespaceScript 在进入命名空间后把平台目录替换成只读空 tmpfs，
-// 并把插件文件绑定到自身副本，避免脚本通过宿主路径读取其他插件。
+func cleanAbsPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || !filepath.IsAbs(path) {
+		return ""
+	}
+	return filepath.Clean(path)
+}
+
+// pathWithin 判断 path 是否等于 root 或位于 root 之下。
+func pathWithin(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// buildNamespaceScript 在进入命名空间后屏蔽平台路径：
+// 目录替换成隔离 tmpfs，普通文件绑定到 /dev/null；插件文件绑定到自身只读副本。
 func buildNamespaceScript(paths []string, pluginDir, pluginFile string) string {
 	var b strings.Builder
 	b.WriteString("mount --make-rslave /\n")
 	for _, p := range paths {
 		quoted := shellQuote(p)
-		fmt.Fprintf(&b, "if [ -e %s ]; then mount -t tmpfs -o size=1m,mode=0500,noexec,nosuid,nodev tmpfs %s; fi\n", quoted, quoted)
+		fmt.Fprintf(&b, "if [ -d %s ]; then mount -t tmpfs -o size=1m,mode=0500,noexec,nosuid,nodev tmpfs %s; fi\n", quoted, quoted)
+		fmt.Fprintf(&b, "if [ -f %s ]; then mount --bind /dev/null %s; fi\n", quoted, quoted)
 	}
 	quotedDir := shellQuote(pluginDir)
 	fmt.Fprintf(&b, "mount --bind %s %s\nmount -o remount,bind,ro %s\n", quotedDir, quotedDir, quotedDir)

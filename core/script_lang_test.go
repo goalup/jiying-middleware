@@ -248,34 +248,97 @@ func TestPythonSandboxHidesPlatformDataAndWritesOnlyWorkdir(t *testing.T) {
 		t.Skipf("当前环境不允许创建文件系统命名空间: %v %s", err, out)
 	}
 
-	resDir := t.TempDir()
-	t.Setenv("JIYING_RES", resDir)
-	if err := os.WriteFile(filepath.Join(resDir, "secret.txt"), []byte("res-secret"), 0o600); err != nil {
+	root := t.TempDir()
+	resDir := filepath.Join(root, "jiying")
+	dataDir := filepath.Join(root, "data")
+	for _, dir := range []string{
+		filepath.Join(resDir, "backups"),
+		filepath.Join(resDir, "ops"),
+		filepath.Join(resDir, "plugin"),
+		filepath.Join(resDir, "data", "buckets"),
+		filepath.Join(resDir, "lib"),
+		filepath.Join(resDir, "secrets"),
+	} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	dataDir := t.TempDir()
+	files := map[string]string{
+		filepath.Join(resDir, "backups", "secret.txt"):         "backup-secret",
+		filepath.Join(resDir, "ops", "secret.txt"):             "ops-secret",
+		filepath.Join(resDir, "plugin", "secret.txt"):          "plugin-secret",
+		filepath.Join(resDir, "config.yaml"):                   "config-secret",
+		filepath.Join(resDir, "executions.json"):               "executions-secret",
+		filepath.Join(resDir, "user_sessions.json"):            "sessions-secret",
+		filepath.Join(resDir, "data", "buckets", "secret.txt"): "bucket-secret",
+		filepath.Join(resDir, "lib", "jycompat.py"):            "VALUE = 'jycompat-ok'\n",
+		filepath.Join(resDir, "env.sh"):                        "export JIYING_RES=/opt/jiying\n",
+		filepath.Join(resDir, "xiaoapi.key"):                   "xiao-key-ok\n",
+		filepath.Join(resDir, "secrets", "dm.env"):             "DM_TOKEN=dm-ok\n",
+		filepath.Join(resDir, "data", "hlx_token"):             "hlx-ok\n",
+		filepath.Join(resDir, "media", "keep.txt"):             "media-ok\n",
+		filepath.Join(resDir, "logs", "tool_hub.log"):          "log-ok\n",
+		filepath.Join(dataDir, "secret.txt"):                   "data-secret",
+	}
+	for path, body := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("JIYING_RES", resDir)
+	t.Setenv("JIYING_DATA", dataDir)
 	oldDataHome := DataHome
 	DataHome = dataDir
 	t.Cleanup(func() { DataHome = oldDataHome })
-	if err := os.WriteFile(filepath.Join(dataDir, "secret.txt"), []byte("data-secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
 	dataSecret := filepath.Join(dataDir, "secret.txt")
-	resSecret := filepath.Join(resDir, "secret.txt")
+	hidden := []string{
+		filepath.Join(resDir, "backups", "secret.txt"),
+		filepath.Join(resDir, "ops", "secret.txt"),
+		filepath.Join(resDir, "plugin", "secret.txt"),
+		filepath.Join(resDir, "config.yaml"),
+		filepath.Join(resDir, "executions.json"),
+		filepath.Join(resDir, "user_sessions.json"),
+		filepath.Join(resDir, "data", "buckets", "secret.txt"),
+		dataSecret,
+	}
+	visible := []string{
+		filepath.Join(resDir, "lib", "jycompat.py"),
+		filepath.Join(resDir, "env.sh"),
+		filepath.Join(resDir, "xiaoapi.key"),
+		filepath.Join(resDir, "secrets", "dm.env"),
+		filepath.Join(resDir, "data", "hlx_token"),
+		filepath.Join(resDir, "media", "keep.txt"),
+		filepath.Join(resDir, "logs", "tool_hub.log"),
+	}
+	hiddenQuoted := quotePythonPaths(hidden)
+	visibleQuoted := quotePythonPaths(visible)
 	code := fmt.Sprintf("import os\n"+
+		"import sys\n"+
 		"def probe(path):\n"+
 		"    try:\n"+
-		"        open(path, 'r').read()\n"+
-		"        return 'LEAK'\n"+
+		"        body = open(path, 'r').read()\n"+
+		"        return 'EMPTY' if body == '' else 'LEAK'\n"+
 		"    except OSError:\n"+
 		"        return 'BLOCKED'\n"+
-		"print('DATA=' + probe(%q))\n"+
-		"print('RES=' + probe(%q))\n"+
+		"hidden = [%s]\n"+
+		"visible = [%s]\n"+
+		"print('HIDDEN=' + ','.join('OK' if probe(p) in ('BLOCKED', 'EMPTY') else 'FAIL' for p in hidden))\n"+
+		"print('VISIBLE=' + ','.join('OK' if probe(p) in ('LEAK', 'EMPTY') else 'FAIL' for p in visible))\n"+
+		"sys.path.insert(0, os.path.dirname(sys.argv[0]))\n"+
+		"sys.path.insert(0, %q)\n"+
+		"import jycompat\n"+
+		"print('JYCOMPAT=' + jycompat.VALUE)\n"+
 		"print('PLUGIN=OK' if open(__file__, 'r').read() else 'PLUGIN=FAIL')\n"+
 		"with open(os.path.join(os.getcwd(), 'write.txt'), 'w') as fh:\n"+
 		"    fh.write('ok')\n"+
-		"print('WRITE=OK')\n", dataSecret, resSecret)
+		"print('WRITE=OK')\n", hiddenQuoted, visibleQuoted, filepath.Join(resDir, "lib"))
 	if err := InstallScript("probe.py", code); err != nil {
 		t.Fatalf("安装隔离探针失败: %v", err)
 	}
@@ -283,9 +346,17 @@ func TestPythonSandboxHidesPlatformDataAndWritesOnlyWorkdir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("运行隔离探针失败: %v", err)
 	}
-	if out != "DATA=BLOCKED\nRES=BLOCKED\nPLUGIN=OK\nWRITE=OK" {
+	if out != "HIDDEN=OK,OK,OK,OK,OK,OK,OK,OK\nVISIBLE=OK,OK,OK,OK,OK,OK,OK\nJYCOMPAT=jycompat-ok\nPLUGIN=OK\nWRITE=OK" {
 		t.Fatalf("隔离探针结果异常: %q", out)
 	}
+}
+
+func quotePythonPaths(paths []string) string {
+	quoted := make([]string, 0, len(paths))
+	for _, path := range paths {
+		quoted = append(quoted, fmt.Sprintf("%q", path))
+	}
+	return strings.Join(quoted, ",")
 }
 
 func TestPythonScriptRuntimeTokenIsOneShotAndCredentialFree(t *testing.T) {

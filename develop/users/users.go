@@ -1,3 +1,4 @@
+// users.go: 账号用户持久化、初始化、口令哈希与用户管理。
 package users
 
 import (

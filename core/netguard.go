@@ -1,3 +1,4 @@
+// netguard.go: 出站 SSRF 防护、私网/元数据地址拒绝与安全 HTTP 客户端。
 package core
 
 import (

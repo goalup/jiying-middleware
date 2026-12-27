@@ -1,3 +1,4 @@
+// scripts_api.go: 脚本列表、内容读取、保存与删除接口。
 package gin
 
 import (

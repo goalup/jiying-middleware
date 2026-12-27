@@ -1,3 +1,4 @@
+// secret_at_rest.go: 落盘密钥封装、解密与密钥派生。
 package core
 
 import (

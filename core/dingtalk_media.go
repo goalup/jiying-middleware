@@ -1,3 +1,4 @@
+// dingtalk_media.go: 钉钉消息媒体提取、图片识别与名称清理辅助。
 package core
 
 import (

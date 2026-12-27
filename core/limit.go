@@ -1,3 +1,4 @@
+// limit.go: 队列深度、用户/功能限流与配额判断。
 package core
 
 import (

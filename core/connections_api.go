@@ -1,3 +1,4 @@
+// connections_api.go: 连接池控制台 API：连接快照、账号选择与资料管理。
 package core
 
 import (

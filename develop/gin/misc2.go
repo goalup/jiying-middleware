@@ -1,3 +1,4 @@
+// misc2.go: 杂项 JSON 响应、云端 JS/脚本/技能文件接口。
 package gin
 
 import (

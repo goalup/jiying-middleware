@@ -1,3 +1,4 @@
+// handle_msg.go: 入站消息处理、应用回复预算、Agent 触发与命令匹配。
 package core
 
 import (

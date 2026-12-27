@@ -1,3 +1,4 @@
+// account_ai.go: 账号 AI 自动回复配置、会话状态与持久化模型。
 package core
 
 import (

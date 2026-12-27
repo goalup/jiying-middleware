@@ -1,3 +1,4 @@
+// jiying_user.go: 即应账号登录、会话快照与账号通道状态管理。
 package core
 
 import (

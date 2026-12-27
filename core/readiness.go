@@ -1,3 +1,4 @@
+// readiness.go: 应用/账号/Agent/连接就绪探测与远端检查。
 package core
 
 import (

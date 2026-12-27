@@ -1,3 +1,4 @@
+// accountpool.go: 账号通道连接池加载、保存、选择与账号资料管理。
 package core
 
 import (

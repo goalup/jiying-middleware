@@ -1,3 +1,4 @@
+// script_capability.go: 脚本发送凭据、能力消费与控制台脚本发送接口。
 package core
 
 import (

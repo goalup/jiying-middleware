@@ -1,3 +1,4 @@
+// dashboard.go: 控制台仪表盘统计、实时状态、CPU/内存与说明接口。
 package gin
 
 import (

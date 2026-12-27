@@ -1,3 +1,4 @@
+// agent_runtime.go: Agent 模型调用运行时、工具契约与回退调用封装。
 package core
 
 import (

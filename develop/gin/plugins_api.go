@@ -1,3 +1,4 @@
+// plugins_api.go: 插件管理与调试 API、插件文件读取和启停。
 package gin
 
 import (

@@ -1,3 +1,4 @@
+// logtail.go: 运行日志尾部读取与行提取。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// init2.go: 核心路由初始化、访问日志、安全响应头与 trace 中间件。
 package core
 
 import (

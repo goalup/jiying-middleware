@@ -1,3 +1,4 @@
+// market.go: 插件市场发布者、签名载荷、签名校验与市场 API。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// account_ai_poll.go: 账号 AI 轮询生命周期、状态快照与后台任务同步。
 package core
 
 import (

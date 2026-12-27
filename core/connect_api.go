@@ -1,3 +1,4 @@
+// connect_api.go: 接入配置管理 API、状态探测与敏感值脱敏。
 package core
 
 import (

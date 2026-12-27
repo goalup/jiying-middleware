@@ -1,5 +1,7 @@
 //go:build !windows
 
+// proc_unix.go: 非 Windows 平台进程组配置。
+
 package core
 
 import (

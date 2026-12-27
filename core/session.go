@@ -1,3 +1,4 @@
+// session.go: goroutine 当前发送器上下文栈与回复辅助。
 package core
 
 import (

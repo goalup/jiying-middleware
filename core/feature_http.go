@@ -1,3 +1,4 @@
+// feature_http.go: HTTP 功能熔断、重试与请求辅助。
 package core
 
 import (

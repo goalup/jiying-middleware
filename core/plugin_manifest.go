@@ -1,3 +1,4 @@
+// plugin_manifest.go: 插件清单解析、字段转换与脚本功能元数据应用。
 package core
 
 import (

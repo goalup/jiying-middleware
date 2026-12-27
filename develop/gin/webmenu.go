@@ -1,3 +1,4 @@
+// webmenu.go: 控制台菜单配置读取、构建、分类解析与页面信息。
 package gin
 
 import (

@@ -43,6 +43,14 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: Build
         run: go build ./...
+      - name: Frontend sync
+        run: python3 scripts/build_frontend.py --check
+      - name: Hygiene
+        run: python3 scripts/check_hygiene.py
+      - name: JavaScript syntax
+        run: |
+          node --check views2-patch/assets/relay.js
+          node --check views2-patch/assets/login.js
       - name: Vet
         run: go vet ./...
       - name: Test

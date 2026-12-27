@@ -1,3 +1,4 @@
+// bucket.go: 业务桶抽象、批量 flush 与桶数据迁移辅助。
 package core
 
 import (

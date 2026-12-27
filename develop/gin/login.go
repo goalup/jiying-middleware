@@ -1,3 +1,4 @@
+// login.go: 登录/2FA 会话、登录接口、用户状态与 JSON 响应辅助。
 package gin
 
 import (

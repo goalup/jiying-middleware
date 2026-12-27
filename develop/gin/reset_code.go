@@ -1,3 +1,4 @@
+// reset_code.go: 2FA 重置票据生成、校验与过期清理。
 package gin
 
 import (

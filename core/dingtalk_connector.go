@@ -1,3 +1,4 @@
+// dingtalk_connector.go: 钉钉连接器配置、启停、守护循环与连接状态。
 package core
 
 import (

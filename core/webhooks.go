@@ -1,3 +1,4 @@
+// webhooks.go: Webhook 源配置、签名校验、管理 API 与入站处理。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// bucket.go: bbolt 桶封装：缓存、加载、写回、关闭与刷盘。
 package a_boltdb
 
 import (

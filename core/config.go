@@ -1,3 +1,4 @@
+// config.go: YAML 配置加载、HTTP/代理/指标配置读取与默认值处理。
 package core
 
 import (

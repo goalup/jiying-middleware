@@ -1,3 +1,4 @@
+// idgen.go: ID 与位置序列生成器。
 package utils
 
 import (

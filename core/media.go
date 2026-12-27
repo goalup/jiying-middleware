@@ -1,3 +1,4 @@
+// media.go: 消息媒体构建、URL 解析与发送辅助。
 package core
 
 import (

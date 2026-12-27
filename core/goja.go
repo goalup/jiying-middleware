@@ -1,3 +1,4 @@
+// goja.go: Goja 脚本运行环境初始化、脚本加载、调试与基础 API 注册。
 package core
 
 import (

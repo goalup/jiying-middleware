@@ -1,0 +1,236 @@
+/* 40-dialogs-login.css: 控制台样式源分片（构建时按顺序拼接）。 */
+/* ---------- 提示条 ---------- */
+.rl-toasts { top: calc(var(--topbar-h) + 14px); right: 20px; left: auto; bottom: auto; z-index: 1095; }
+.rl-toast {
+  min-width: 260px;
+  max-width: 380px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--info);
+  border-radius: 2px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+.rl-toast .toast-body { display: flex; align-items: center; gap: 9px; padding: 10px 4px 10px 12px; font-size: 12px; line-height: 1.45; }
+.rl-toast-ico { font-size: 13px; flex: 0 0 auto; color: var(--info); }
+.rl-toast-msg { flex: 1 1 auto; }
+.rl-toast-x { margin: 0 10px 0 4px; flex: 0 0 auto; opacity: .6; }
+.rl-toast-x:hover { opacity: 1; }
+.rl-toast-act { flex: 0 0 auto; white-space: nowrap; border-color: var(--line-strong); color: inherit; }
+.rl-toast-act:hover { background: var(--panel-2); color: inherit; }
+.rl-toast.rl-toast-ok { border-left-color: var(--ok); }
+.rl-toast.rl-toast-ok .rl-toast-ico { color: var(--ok); }
+.rl-toast.rl-toast-err { border-left-color: var(--err); }
+.rl-toast.rl-toast-err .rl-toast-ico { color: var(--err); }
+
+/* ---------- 弹窗 ---------- */
+.modal-dialog { max-width: 560px; }
+.modal-body { max-height: 60vh; overflow-y: auto; }
+.modal-title { font-weight: 600; font-size: 13px; letter-spacing: .04em; }
+.modal-body textarea.input { resize: vertical; font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+.modal-body .code-editor {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+  -moz-tab-size: 2;
+  line-height: 1.55;
+}
+.modal-body .rl-confirm-msg { margin: 0; line-height: 1.65; overflow-wrap: anywhere; word-break: break-word; }
+.modal-body .script-out {
+  margin: 0;
+  max-height: 280px;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.modal-body .grid.grid-2 { gap: 12px; }
+
+/* ---------- 通用 ---------- */
+code {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-family: var(--mono);
+}
+.mono { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.strong { font-weight: 600; }
+.rl-row { display: flex; gap: 10px; align-items: center; }
+.rl-row .grow { flex: 1; }
+.mt-8 { margin-top: 8px; } .mt-16 { margin-top: 16px; } .mb-8 { margin-bottom: 8px; } .mb-16 { margin-bottom: 16px; }
+.text-right { text-align: right; }
+.hint { font-size: 11.5px; color: var(--muted); }
+
+.kv { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.kv:last-child { border-bottom: none; }
+.kv .k {
+  width: 108px;
+  flex: 0 0 108px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.kv .v { flex: 1; word-break: break-all; font-size: 12.5px; }
+.kv .v code { font-size: 11px; }
+
+.conn-card { display: flex; flex-direction: column; gap: 12px; }
+.conn-state {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px 9px 12px;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.conn-state::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--line-strong);
+}
+.conn-state.on::before { background: var(--ok); }
+.conn-state.off::before { background: var(--err); }
+.conn-state.on { background: color-mix(in oklab, var(--ok) 5%, var(--panel)); border-color: color-mix(in oklab, var(--ok) 22%, var(--line)); }
+.conn-state.off { background: color-mix(in oklab, var(--err) 5%, var(--panel)); border-color: color-mix(in oklab, var(--err) 22%, var(--line)); }
+.health-card { border: 1px solid var(--line); border-radius: 3px; padding: 10px 12px; background: var(--panel-2); }
+.health-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 12.5px; }
+.health-card .input-row { gap: 6px; flex-wrap: wrap; }
+.conn-state .dot { width: 6px; height: 6px; flex: 0 0 6px; }
+.conn-state .grow { flex: 1; min-width: 0; }
+.conn-state .grow b { font-size: 12.5px; font-weight: 600; display: block; }
+.conn-state .grow .muted { word-break: break-word; font-size: 11px !important; }
+.conn-main { flex: 1; min-width: 0; }
+.conn-av-stack { display: inline-flex; align-items: center; padding-left: 7px; margin-right: 2px; }
+.conn-av-stack .conn-av { display: inline-flex; margin-left: -7px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel); }
+.conn-av-stack .conn-av:first-child { margin-left: 0; }
+.conn-av-stack .conn-avatar { border-radius: 50%; }
+.conn-av-more { margin-left: 4px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.conn-app-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.conn-app-list .app-chip { flex: 0 0 auto; max-width: 100%; white-space: nowrap; }
+.conn-acct-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.conn-acct-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 2px; background: color-mix(in oklab, var(--panel) 82%, var(--bg)); }
+.conn-acct-row.active { border-color: color-mix(in oklab, var(--primary) 36%, var(--line)); background: color-mix(in oklab, var(--primary) 6%, var(--panel)); }
+.conn-acct-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.conn-acct-main b, .conn-acct-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-acct-main b { font-size: 12px; font-weight: 600; }
+.conn-acct-main small { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.conn-acct-row .badge { flex: 0 0 auto; }
+@media (max-width: 560px) {
+  .conn-acct-row { flex-wrap: wrap; }
+  .conn-acct-main { flex-basis: calc(100% - 40px); }
+}
+
+/* ---------- 登录页 ---------- */
+.login-page { min-height: 100vh; min-height: 100dvh; display: flex; background: var(--bg); }
+.login-left {
+  flex: 1.15;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 56px;
+  position: relative;
+  overflow: hidden;
+  background: #0d1112;
+  color: #e8eeec;
+}
+.login-left::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, .045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, .045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse at 30% 40%, #000 20%, transparent 75%);
+}
+.login-left::after {
+  content: "";
+  position: absolute;
+  width: 2px;
+  height: 220px;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  background: linear-gradient(to bottom, transparent, var(--primary), transparent);
+}
+.login-left .inner { position: relative; z-index: 1; max-width: 440px; }
+.login-left h1 { font-size: 30px; margin: 0 0 12px; letter-spacing: -.015em; font-weight: 600; line-height: 1.2; }
+.login-left p { color: #94a19d; font-size: 13.5px; line-height: 1.75; margin: 0 0 26px; }
+.login-left .brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 34px; }
+.login-left .brand-row strong { font-size: 13px; letter-spacing: .18em; text-transform: uppercase; color: #eef3f1; }
+.login-features { display: flex; gap: 8px; flex-wrap: wrap; }
+.login-features span {
+  background: rgba(255, 255, 255, .03);
+  border: 1px solid rgba(255, 255, 255, .1);
+  padding: 5px 10px;
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: #9aa7a3;
+}
+.login-right { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px; overflow: visible; }
+.login-card { width: min(380px, 100%); }
+.login-card .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+.login-card h2 { margin: 0 0 5px; font-size: 20px; letter-spacing: -.01em; font-weight: 600; }
+.login-card .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 22px; }
+.login-card .brand-row strong { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+@media (max-width: 860px) { .login-left { display: none; } }
+@media (max-width: 480px) {
+  .login-right { padding: 64px 16px 24px; }
+  .login-page { min-height: 100dvh; }
+  .login-card { padding: 22px 18px 18px; }
+  .login-card .input { min-height: 44px; }
+  .login-card .btn { min-height: 44px; }
+  #twoFARow .sub { overflow-wrap: anywhere; word-break: break-word; }
+  #loginMsg { overflow-wrap: anywhere; }
+}
+
+/* ---------- 功能 / Agent 工作台 ---------- */
+.rl-dim { opacity: .5; }
+.rl-switch { margin: 0; min-height: 18px; padding-left: 0; }
+.rl-switch .form-check-input { float: none; width: 32px; height: 17px; margin: 0; cursor: pointer; box-shadow: none; border-radius: 2px; }
+.rl-switch .form-check-input:checked { background-color: var(--primary); border-color: var(--primary); }
+.rl-switch .form-check-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 18%, transparent); }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.check input { margin: 0; }
+.rl-out {
+  margin: 12px 0 0;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  border-radius: 2px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow: auto;
+  line-height: 1.6;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+@keyframes rl-flash { 0% { opacity: .25; } 100% { opacity: 1; } }
+.tile .t-val.rl-flash { animation: rl-flash .5s ease; }
+@keyframes rl-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .page, .panel, .tile .t-val.rl-flash { animation: none !important; transition: none !important; }
+  .rl-skel span { animation: none !important; }
+}

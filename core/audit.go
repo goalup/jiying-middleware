@@ -1,3 +1,4 @@
+// audit.go: 审计记录、内存缓冲、持久化与 CSV/JSON 导出 API。
 package core
 
 import (

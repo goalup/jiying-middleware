@@ -1,0 +1,20 @@
+/* 70-security.css: 控制台样式源分片（构建时按顺序拼接）。 */
+/* ---------- 账号安全 ---------- */
+.security-status { display: flex; flex-direction: column; }
+.security-actions { flex-wrap: wrap; gap: 8px; }
+.rl-security-form .field { margin-bottom: 10px; }
+.rl-security-form .sub { margin: 0 0 10px; font-size: 12px; line-height: 1.55; }
+.rl-security-secret .input-row { gap: 8px; }
+.rl-security-secret .input { min-width: 0; font-size: 11px; }
+.rl-security-recovery .rl-codeblock { margin: 0 0 12px; white-space: pre-wrap; word-break: break-all; }
+.rl-admin-reset .rl-admin-reset-check { display: flex; align-items: flex-start; gap: 8px; font-family: var(--font); font-size: 12px; font-weight: 500; letter-spacing: 0; line-height: 1.5; text-transform: none; color: var(--text); cursor: pointer; }
+.rl-admin-reset .rl-admin-reset-check input { margin-top: 3px; flex: 0 0 auto; width: 16px; height: 16px; }
+.rl-admin-reset .rl-admin-reset-actions { margin-top: 4px; }
+@media (max-width: 480px) {
+  .security-actions .btn { flex: 1 1 auto; }
+  .rl-security-secret .input-row { flex-wrap: wrap; }
+  .rl-security-secret .input-row .input { flex: 1 1 100%; }
+  .rl-admin-reset .input-row { flex-direction: column; align-items: stretch; }
+  .rl-admin-reset .input-row .btn { width: 100%; min-height: 40px; }
+  .rl-admin-reset .panel-body { overflow-wrap: anywhere; }
+}

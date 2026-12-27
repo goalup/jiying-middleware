@@ -1,3 +1,4 @@
+// init_watcher.go: 脚本与插件文件监听、变更事件处理和热重载。
 package core
 
 import (

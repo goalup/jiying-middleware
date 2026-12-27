@@ -1,3 +1,4 @@
+// dingtalk_api.go: 钉钉控制台 API：状态、事件、配置、启停、探测与工具。
 package core
 
 import (

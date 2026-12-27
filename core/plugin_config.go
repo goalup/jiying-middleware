@@ -1,3 +1,4 @@
+// plugin_config.go: 插件配置字段校验、schema 解析与生效配置读取。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// apikeys.go: API Key 创建、哈希、过期清理、认证与 scope 校验。
 package core
 
 import (

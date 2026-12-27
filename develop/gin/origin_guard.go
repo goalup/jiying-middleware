@@ -1,3 +1,4 @@
+// origin_guard.go: 同源请求与主机校验中间件。
 package gin
 
 import (

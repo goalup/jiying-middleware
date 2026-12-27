@@ -1,3 +1,4 @@
+// health.go: 健康、就绪与 Prometheus 指标端点及指标鉴权。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// dingtalk_topics.go: 钉钉主题映射持久化、查询与清理。
 package core
 
 import (

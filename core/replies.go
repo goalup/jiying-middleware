@@ -1,3 +1,4 @@
+// replies.go: 自动回复配置、持久化、加载、保存与查询。
 package core
 
 import (

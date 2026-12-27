@@ -4,9 +4,9 @@
 
 - Go 1.25 或更新版本
 - 可访问即应服务的测试应用（仅运行完整接入流程时需要）
-- Python 3（仅验证脚本执行能力时需要）
+- Python 3（前端构建与校验脚本必需）
 
-控制台前端资源已随仓库提供，位于 `views2-patch/assets`，无需额外构建。
+控制台前端源分片位于 `frontend/console/js` 与 `frontend/console/css`，由 Python 3 标准库构建脚本生成到 `views2-patch/assets/relay.js` 与 `relay.css`。`views2-patch/assets/login.js`、`theme.js` 仍是手写源文件。
 
 ## 本地检查
 
@@ -17,6 +17,10 @@ gofmt -l .
 go build ./...
 go vet ./...
 go test ./... -count=1
+python3 scripts/build_frontend.py --check
+python3 scripts/check_hygiene.py
+node --check views2-patch/assets/relay.js
+node --check views2-patch/assets/login.js
 ```
 
 改动并发相关代码时，补充运行：
@@ -33,6 +37,9 @@ go test -race -count=1 ./core
 - 保持单实例写入假设；涉及共享状态时先阅读 `docs/production.md` 中的多实例边界。
 - 新增环境变量时同步更新 README 配置表，并保留安全的默认值。
 - 修改控制台资源时同时检查深色与浅色主题。
+- 修改 `relay.js` 或 `relay.css` 时只编辑 `frontend/console/` 源分片，运行 `python3 scripts/build_frontend.py` 重新生成；不要直接手改带有 `GENERATED`/`DO NOT EDIT` 头标记的生成物。
+- Go 源与测试文件不超过 800 行，控制台 JS/CSS 源分片不超过 600 行；新增或修改文件补充顶部职责注释。
+- 文档入口：`AGENTS.md`、`docs/architecture.md`、`docs/README.md`；历史实现细节按主题查 `docs/jiying-middleware.md`。
 - 错误处理应返回可诊断的信息，同时避免暴露密钥、路径中的用户名等敏感内容。
 
 ## 提交与 Pull Request

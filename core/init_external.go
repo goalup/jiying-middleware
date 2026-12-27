@@ -1,3 +1,4 @@
+// init_external.go: 外部插件加载、注册回调与外部路由装配。
 package core
 
 import (

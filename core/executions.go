@@ -1,3 +1,4 @@
+// executions.go: 任务执行账本初始化、加载、持久化与记录生命周期。
 package core
 
 import (

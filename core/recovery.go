@@ -1,3 +1,4 @@
+// recovery.go: 请求 panic 恢复日志中间件。
 package core
 
 import (

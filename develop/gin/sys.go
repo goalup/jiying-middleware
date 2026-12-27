@@ -1,3 +1,4 @@
+// sys.go: 系统参数与桶管理接口、敏感键保护。
 package gin
 
 import (

@@ -1,3 +1,4 @@
+// users.go: 控制台用户列表、保存、删除、启停与审计辅助。
 package gin
 
 import (

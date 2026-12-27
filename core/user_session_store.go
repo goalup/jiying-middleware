@@ -1,3 +1,4 @@
+// user_session_store.go: 账号用户会话持久化、token 保存与退出流程。
 package core
 
 import (

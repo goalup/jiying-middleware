@@ -1,3 +1,4 @@
+// session_epoch.go: 会话 epoch 原子读取与递增。
 package core
 
 import (

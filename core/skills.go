@@ -1,3 +1,4 @@
+// skills.go: 技能目录、扫描、安装、删除与运行。
 package core
 
 import (

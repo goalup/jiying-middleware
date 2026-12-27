@@ -1,3 +1,4 @@
+// icon_api.go: 图标缓存、图标代理接口与上游请求处理。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// main.go: 进程入口：解析运行参数、加载配置并启动 Relay 核心与控制台服务。
 package main
 
 import (

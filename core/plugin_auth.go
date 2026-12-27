@@ -1,3 +1,4 @@
+// plugin_auth.go: 插件授权表加载、保存与权限查询。
 package core
 
 import (

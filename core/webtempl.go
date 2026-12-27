@@ -1,3 +1,4 @@
+// webtempl.go: 控制台页面模板初始化、模板加载与索引页服务。
 package core
 
 import (

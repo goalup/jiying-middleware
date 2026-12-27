@@ -1,3 +1,4 @@
+// im.go: IM 入站通道注册、消息循环与发送器处理。
 package core
 
 import "sync"

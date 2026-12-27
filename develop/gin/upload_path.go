@@ -1,3 +1,4 @@
+// upload_path.go: 上传路径规范化、根目录约束与安全文件名。
 package gin
 
 import (

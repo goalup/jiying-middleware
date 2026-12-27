@@ -1,3 +1,4 @@
+// encrypt_aes.go: AES 加解密、填充与密钥归一化辅助。
 package utils
 
 import (

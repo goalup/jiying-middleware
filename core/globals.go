@@ -1,3 +1,4 @@
+// globals.go: 核心全局会话、当前发送器与消息发送接口辅助。
 package core
 
 import (

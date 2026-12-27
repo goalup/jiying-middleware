@@ -1,3 +1,4 @@
+// cvt.go: 转换任务配置、命令转换执行与查询上报。
 package core
 
 import (

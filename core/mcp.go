@@ -1,3 +1,4 @@
+// mcp.go: MCP Server 入口、授权工具列表与工具调用分发。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// roles.go: 应用角色与用户角色加载、保存及管理权限判断。
 package core
 
 import (

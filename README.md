@@ -79,6 +79,7 @@ Relay 补齐这一层执行面：
 - 任务与定时按归属隔离：主控可见全部，其他身份只能查看和操作自己创建的任务；Webhook 管理仅接受主控浏览器会话。
 - 危险操作写审计，审计 URL 会剥离 userinfo 与查询参数中的凭据；审计支持 CSV/JSON 导出（仅主控浏览器会话），结果脱敏并防 CSV 公式注入。
 - 控制台覆盖会话、消息发送、媒体上传、功能、插件、技能、定时、Webhook、执行记录、审计与运行日志。
+- AI 编程代理从 `AGENTS.md` 开始；架构与改动地图见 `docs/architecture.md`，文档索引见 `docs/README.md`。
 - `/healthz` 匿名输出存活；`/readyz`、`/metrics` 输出就绪与任务排队等待、执行耗时、终态计数，默认需要 `JIYING_METRICS_TOKEN`。
 
 ## 界面

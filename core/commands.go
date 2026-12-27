@@ -1,3 +1,4 @@
+// commands.go: 命令功能注册表、优先级排序与命令查询分发。
 package core
 
 import (

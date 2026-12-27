@@ -1,3 +1,4 @@
+// daemon.go: 后台守护进程启动辅助。
 package utils
 
 import (

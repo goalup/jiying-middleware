@@ -1,3 +1,4 @@
+// init_http.go: 本地回环 HTTP 管理路由、消息钩子与命令分发入口。
 package core
 
 import (

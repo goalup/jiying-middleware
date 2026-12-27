@@ -1,3 +1,4 @@
+// jiying_rpc.go: 即应开放 API RPC 调用封装与目标解析。
 package core
 
 import (

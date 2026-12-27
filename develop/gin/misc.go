@@ -1,3 +1,4 @@
+// misc.go: 杂项页面路由、图库上传校验与绑定邮箱处理。
 package gin
 
 import (

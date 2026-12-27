@@ -1,3 +1,5 @@
+/* GENERATED — DO NOT EDIT. Source: frontend/console; build: python3 scripts/build_frontend.py */
+/* 00-tokens-layout.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ==========================================================================
    Relay 控制台 · 工控台视觉系统（Ops Console）
 
@@ -291,6 +293,7 @@ body {
   font-size: 10.5px;
   letter-spacing: .03em;
 }
+/* 10-console-shell.css: 控制台样式源分片（构建时按顺序拼接）。 */
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sidebar-muted); flex: 0 0 6px; }
 .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(92, 203, 149, .12); }
 .dot.off { background: var(--err); box-shadow: 0 0 0 3px rgba(239, 122, 112, .12); }
@@ -427,7 +430,7 @@ body {
 .grid-aside { display: grid; gap: 14px; grid-template-columns: minmax(300px, 360px) 1fr; align-items: start; }
 @media (max-width: 1100px) { .grid-4 { grid-template-columns: repeat(2, 1fr); } .grid-3 { grid-template-columns: repeat(2, 1fr); } .grid-2 { grid-template-columns: 1fr; } .grid-aside { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .grid-4, .grid-3 { grid-template-columns: 1fr; } }
-
+/* 20-panels-tables.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 面板 ---------- */
 .panel {
   background: var(--panel);
@@ -662,7 +665,7 @@ tr:last-child td { border-bottom: none; }
 .table td.clip.mono { max-width: 150px; }
 .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
+/* 30-components.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 徽标 ---------- */
 .badge {
   display: inline-flex;
@@ -905,7 +908,7 @@ textarea.input { resize: vertical; min-height: 80px; font-family: var(--mono); f
 .conv-item .conv-app-none { font-family: var(--mono); letter-spacing: .02em; }
 .chat-grid { display: grid; gap: 14px; grid-template-columns: 290px 1fr; align-items: start; }
 @media (max-width: 860px) { .chat-grid { grid-template-columns: 1fr; } }
-
+/* 40-dialogs-login.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 提示条 ---------- */
 .rl-toasts { top: calc(var(--topbar-h) + 14px); right: 20px; left: auto; bottom: auto; z-index: 1095; }
 .rl-toast {
@@ -1141,7 +1144,7 @@ code {
   .page, .panel, .tile .t-val.rl-flash { animation: none !important; transition: none !important; }
   .rl-skel span { animation: none !important; }
 }
-
+/* 50-responsive.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 响应式 ---------- */
 @media (max-width: 1100px) { .content { padding: 18px; } }
 @media (max-width: 700px) {
@@ -1397,7 +1400,7 @@ h1, h2, h3, h4, h5, h6 { font-weight: 600; letter-spacing: -.005em; }
 .stat-cell.tile::after { display: none; }
 .stat-cell.tile .t-lab { color: var(--muted); }
 .stat-cell.tile .t-val { margin-top: 4px; color: var(--text); }
-
+/* 60-account-ai.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* 列表项图标块 */
 .li-ico {
   width: 30px;
@@ -1747,7 +1750,7 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 .app-picker:empty { display: none; }
 .check.app-pick { color: var(--text); }
 .check.app-pick .mono { font-size: 10.5px; }
-
+/* 70-security.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 账号安全 ---------- */
 .security-status { display: flex; flex-direction: column; }
 .security-actions { flex-wrap: wrap; gap: 8px; }

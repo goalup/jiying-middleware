@@ -1,3 +1,4 @@
+// engine.go: 控制台路由引擎、桶存储适配与配置持久化。
 package gin
 
 import (

@@ -1,3 +1,4 @@
+// script_lang.go: 脚本语言识别、Python 二进制解析与沙箱命令构造。
 package core
 
 import (

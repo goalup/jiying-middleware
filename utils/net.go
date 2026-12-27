@@ -1,3 +1,4 @@
+// net.go: 本机内网 IP 获取与私有地址判断。
 package utils
 
 import (

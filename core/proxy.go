@@ -1,3 +1,4 @@
+// proxy.go: 可信代理、同源判断、CSRF 保护与 HTTPS 转发识别。
 package core
 
 import (

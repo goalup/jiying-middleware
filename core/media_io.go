@@ -1,3 +1,4 @@
+// media_io.go: 上传文件名、内容类型、临时读取 URL 与媒体内容读取。
 package core
 
 import (

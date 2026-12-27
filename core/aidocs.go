@@ -1,3 +1,4 @@
+// aidocs.go: 公开 AI 接入文档与按 API Key scope 裁剪的接口清单。
 package core
 
 import (

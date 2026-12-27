@@ -1,3 +1,4 @@
+// stats.go: 消息/命令统计、函数快照与启动时间记录。
 package core
 
 import (

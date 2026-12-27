@@ -1,3 +1,4 @@
+// init.go: 核心初始化入口、数据目录与 bbolt 桶准备。
 package core
 
 import (

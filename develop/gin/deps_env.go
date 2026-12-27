@@ -1,3 +1,4 @@
+// deps_env.go: 依赖探测、记录展开与依赖安装参数处理。
 package gin
 
 import (

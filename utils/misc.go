@@ -1,3 +1,4 @@
+// misc.go: 通用对象裁剪、数值/数组转换、文件与字符串辅助。
 package utils
 
 import (

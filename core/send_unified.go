@@ -1,3 +1,4 @@
+// send_unified.go: 统一发送入口、发送身份解析、消息能力与客户端消息 ID。
 package core
 
 import (

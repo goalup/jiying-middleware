@@ -1,3 +1,4 @@
+// env.go: 可执行路径、数据目录、环境读取与客户端 IP 辅助。
 package utils
 
 import (

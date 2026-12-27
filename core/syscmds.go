@@ -1,3 +1,4 @@
+// syscmds.go: 系统命令注册、重启/升级/状态/日志管理等主控命令。
 package core
 
 import (

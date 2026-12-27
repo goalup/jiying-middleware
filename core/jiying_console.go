@@ -1,3 +1,4 @@
+// jiying_console.go: 控制台路由初始化、连接概览与状态接口。
 package core
 
 import (

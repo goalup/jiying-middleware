@@ -1,3 +1,4 @@
+// dingtalk_tools.go: 钉钉工具契约、权限判断与工具执行适配。
 package core
 
 import (

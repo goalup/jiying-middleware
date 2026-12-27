@@ -1,3 +1,4 @@
+// init_misc.go: 重启、升级、插件命令与杂项初始化入口。
 package core
 
 import (

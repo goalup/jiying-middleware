@@ -1,3 +1,4 @@
+// plugin_watch.go: 插件目录监听、文件扩展过滤与事件监听。
 package core
 
 import (

@@ -1,7 +1,8 @@
-/* Relay 控制台 */
+/* GENERATED — DO NOT EDIT. Source: frontend/console; build: python3 scripts/build_frontend.py */
 (function () {
   "use strict";
 
+/* 00-i18n-dict.js: 控制台源分片（构建时按顺序拼接）。 */
   // ---------- 国际化 ----------
   // 默认中文；语言选择存本机 localStorage，切换后刷新外壳文案（导航、顶栏、侧栏、登录页）。
   // 页面正文暂保持中文，新增文案统一走 t()/data-i18n 以便逐步扩展。
@@ -170,7 +171,8 @@
   };
 
   // 英文模式下的整页文案表：渲染完成后按文本节点精确替换，用户数据与代码块不参与。
-  var EN_TEXT = {
+/* 01-i18n-en-text-1.js: 控制台英文文案分片（构建时按顺序拼接）。 */
+  var EN_TEXT_PART_1 = {
     "网络异常，请检查服务状态。": "Network error. Check the service status.",
     "AI 接入": "AI access",
     "创建 API Key，把控制台能力交给外部 AI 或脚本；接口文档无需登录即可阅读。": "Create API keys for external AI or scripts. API docs are public.",
@@ -591,6 +593,9 @@
     "应用通道已更新": "App channel updated",
     "配置失败": "Configuration failed",
     "账号登录成功": "Signed in successfully",
+  };
+/* 01-i18n-en-text-2.js: 控制台英文文案分片（构建时按顺序拼接）。 */
+  var EN_TEXT_PART_2 = {
     "账号验证并登录成功": "Verified and signed in",
     "应用握手成功": "App handshake succeeded",
     "连接测试失败": "Connection test failed",
@@ -1012,6 +1017,8 @@
     "执行中间件功能「状态」（类型 builtin） · 参数 args": "Run middleware feature \"Status\" (type builtin) · args",
     "___END___": ""
   };
+  var EN_TEXT = Object.assign({}, EN_TEXT_PART_1, EN_TEXT_PART_2);
+/* 02-i18n-runtime.js: 控制台源分片（构建时按顺序拼接）。 */
   var I18N_SKIP = "code,script,style,textarea,[data-no-i18n],.conv-item,.msg-body,.log-line,.rl-codeblock";
   var I18N_RULES = [
     [/^(\d+) 项待处理$/, "$1 items pending"],
@@ -1599,7 +1606,7 @@
   function statusChip(ok, yes, no) {
     return '<span class="chip ' + (ok ? "chip-success" : "chip-danger") + '">' + esc(ok ? yes : no) + "</span>";
   }
-
+/* 10-navigation.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 导航 ---------- */
   // 侧栏自定义：顺序、置顶、隐藏三项偏好存在本机浏览器，新增菜单项会自动补齐。
   var NAV_PREF_KEY = "relay-nav-prefs";
@@ -1956,7 +1963,7 @@
       if (cb) cb(r);
     }).catch(function () { if (cb) cb({ code: 0 }); });
   }
-
+/* 11-dashboard.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 工作台 ---------- */
   function renderHome() {
     var cont = $("#view-home");
@@ -2082,7 +2089,7 @@
       }
     }, 1000);
   }
-
+/* 20-access.js: 接入状态与个人账号 AI 配置源分片（构建时按顺序拼接）。 */
   /* ---------- 接入系统 ---------- */
   var CONN_TAB = "app";
   var codeSendTimer = null;
@@ -2542,6 +2549,7 @@
       });
     }
   }
+/* 20-access-panel.js: 接入系统面板、连接状态与连接表单源分片（构建时按顺序拼接）。 */
   function renderConnect() {
     var cont = $("#view-connect");
     cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="javascript:Relay.go(\'home\')">工作台 · 接入检查</a> 逐项确认。</p></div></div>'
@@ -2870,7 +2878,7 @@
       b.addEventListener("click", function () { removeAccount(b.getAttribute("data-acct-del")); });
     });
   }
-
+/* 21-messages.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 消息收发 ---------- */
   function startChatTimer() {
     clearInterval(state.interval);
@@ -3306,7 +3314,7 @@
       }
     });
   }
-
+/* 22-plugins.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 插件（脚本资产） ---------- */
   var SCRIPT_LANG_LABEL = { js: "JavaScript", python: "Python" };
   var SENDER_LABEL = { user: "对方", system: "系统", bot: "机器人", app: "应用" };
@@ -3617,7 +3625,7 @@
       });
     });
   }
-
+/* 23-plugin-config.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 插件配置（头部 [config: ...] 动态渲染表单） ---------- */
   function configFieldHTML(f, values, set) {
     var id = "cfg_" + esc(f.key);
@@ -3690,7 +3698,7 @@
       });
     }).catch(function () { toast("读取配置失败", "err"); });
   }
-
+/* 24-skills.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 技能（可被插件 require 复用的模块） ---------- */
   var SKILL_TPL = {
     js: '// [title: 示例技能]\nmodule.exports = function (args) {\n  return "hello " + args;\n};\n',
@@ -3772,7 +3780,7 @@
       });
     });
   }
-
+/* 25-features.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 功能管理 ---------- */
   var FEATURE_KIND = { builtin: "内置", http: "HTTP", script: "脚本" };
   var FEATURE_SCOPE = { public: "公开", master: "主控" };
@@ -4111,7 +4119,7 @@
       });
     });
   }
-
+/* 26-agent.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- Agent 工作台 ---------- */
   function renderAgent() {
     var cont = $("#view-agent");
@@ -4257,7 +4265,7 @@
       out.textContent = r.code === 200 ? String(r.data) : (r.msg || "运行失败");
     }).catch(function () { out.textContent = "运行失败"; });
   }
-
+/* 27-executions.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 执行记录 ---------- */
   function renderExecutions() {
     var cont = $("#view-executions");
@@ -4375,7 +4383,7 @@
     state.execFilter = { kind: "", status: "", name: name || "" };
     switchView("executions");
   }
-
+/* 28-cron.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 定时任务 ---------- */
   function cronCommandLabel(cmd) {
     var raw = String(cmd || "").trim();
@@ -4627,7 +4635,7 @@
       api("/jiying/api/cron/delete", { method: "POST", form: { id: id } }).then(function (r) { toast(r.code === 200 ? "已删除" : r.msg, r.code === 200 ? "ok" : "err"); loadCrons(); });
     });
   }
-
+/* 29-webhooks.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- Webhook ---------- */
   function webhookFeatureName(id) {
     return String(id || "");
@@ -4777,7 +4785,7 @@
       });
     });
   }
-
+/* 30-tasks.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 任务队列 ---------- */
   function renderTasks() {
     var cont = $("#view-tasks");
@@ -4912,7 +4920,7 @@
       api("/jiying/api/task/delete", { method: "POST", form: { id: id } }).then(function (r) { toast(r.code === 200 ? "已删除" : r.msg, r.code === 200 ? "ok" : "err"); loadTasks(); });
     });
   }
-
+/* 31-logs.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 运行日志 ---------- */
   var LOG_LEVEL_LABEL = { error: "错误", warn: "警告", info: "信息", debug: "调试", log: "常规" };
   function renderLogs() {
@@ -5235,7 +5243,7 @@
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
-
+/* 32-connections.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 连接池 ---------- */
   function renderPool() {
     var cont = $("#view-pool");
@@ -5430,7 +5438,7 @@
       + '<div class="field"><label>应用级角色</label><div>' + roles + "</div></div>",
       '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button>');
   }
-
+/* 33-dingtalk.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 钉钉连接器 ---------- */
   function renderDingTalk() {
     var cont = $("#view-dingtalk");
@@ -5544,7 +5552,7 @@
       }
     });
   }
-
+/* 34-market.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 插件市场 ---------- */
   function renderMarket() {
     var cont = $("#view-market");
@@ -5682,7 +5690,7 @@
       });
     });
   }
-
+/* 35-audit.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 审计日志 ---------- */
   function renderAudit() {
     var cont = $("#view-audit");
@@ -5790,7 +5798,7 @@
     var s = String(result || "");
     return !AUDIT_FAIL_MARKERS.some(function (m) { return s.indexOf(m) >= 0; });
   }
-
+/* 36-observe.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 运行观测 ---------- */
   function renderObserve() {
     var cont = $("#view-observe");
@@ -6174,6 +6182,7 @@
       });
     });
   }
+/* 37-ai-access.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- AI 接入 ---------- */
   function aiStep(no, title, desc) {
     return '<div class="panel ai-step"><div class="panel-body"><span class="eyebrow">' + esc(no) + '</span><h3>' + esc(title) + "</h3><p>" + esc(desc) + "</p></div></div>";
@@ -6659,7 +6668,7 @@
       if (rl != null) setTile(5, String(rl), "累计拒绝 · 任务失败 " + (fail || 0));
     }).catch(function () { });
   }
-
+/* 38-render-table.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 渲染表 ---------- */
   var renderers = {
     home: renderHome,
@@ -6685,7 +6694,7 @@
   // 需要定时轮询的视图：切换视图时自动启动，离开时由 switchView 清理。
   var POLL = { home: function () { refreshHome(true); }, features: loadFeatures, observe: loadObserve, executions: function () { loadExecutions(true); } };
   var POLL_MS = { home: 10000, features: 10000, observe: 5000, executions: 8000 };
-
+/* 39-startup.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 启动 ---------- */
   /* ---------- 吉祥物挂件 ---------- */
   // 素材为 18 帧交付动画 + 8 方向像素切片。
@@ -6963,4 +6972,5 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
+
 })();

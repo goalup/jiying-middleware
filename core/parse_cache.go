@@ -1,3 +1,4 @@
+// parse_cache.go: 字符串键解析缓存与请求上下文副本辅助。
 package core
 
 import (

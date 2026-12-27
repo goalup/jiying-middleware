@@ -1,3 +1,4 @@
+// loggers.go: 日志订阅、广播、文件/终端级别与控制台日志输出。
 package core
 
 import (

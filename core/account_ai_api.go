@@ -1,3 +1,4 @@
+// account_ai_api.go: 账号 AI 控制台 API：配置、白名单、会话与预览接口。
 package core
 
 import (

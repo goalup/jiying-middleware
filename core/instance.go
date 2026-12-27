@@ -1,3 +1,4 @@
+// instance.go: 实例环境开关、分片、账号/定时/钉钉通道启用判断。
 package core
 
 import (

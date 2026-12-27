@@ -1,3 +1,4 @@
+// login_guard.go: 控制台登录失败锁定、尝试预留与窗口清理。
 package core
 
 import (

@@ -1,3 +1,4 @@
+// connect.go: 应用与账号基础连接配置、有效配置解析和通道初始化。
 package core
 
 import (

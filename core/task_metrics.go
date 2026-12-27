@@ -1,3 +1,4 @@
+// task_metrics.go: 任务指标、直方图、观察记录与 Prometheus 输出。
 package core
 
 import (

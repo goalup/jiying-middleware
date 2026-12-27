@@ -1,3 +1,4 @@
+// init.go: 控制台包初始化入口，装配登录、用户、公共与管理路由。
 package gin
 
 import (

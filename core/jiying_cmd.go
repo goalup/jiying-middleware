@@ -1,3 +1,4 @@
+// jiying_cmd.go: 即应聊天命令注册、主控鉴权与状态命令。
 package core
 
 import (

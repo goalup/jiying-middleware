@@ -1,3 +1,4 @@
+// secret_redact.go: 密钥、URL 与敏感文本脱敏规则。
 package core
 
 import (

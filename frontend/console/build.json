@@ -1,0 +1,53 @@
+{
+  "outputs": [
+    {
+      "type": "js",
+      "output": "views2-patch/assets/relay.js",
+      "prefix": "(function () {\n  \"use strict\";\n\n",
+      "chunks": [
+        "js/00-i18n-dict.js",
+        "js/01-i18n-en-text-1.js",
+        "js/01-i18n-en-text-2.js",
+        "js/02-i18n-runtime.js",
+        "js/10-navigation.js",
+        "js/11-dashboard.js",
+        "js/20-access.js",
+        "js/20-access-panel.js",
+        "js/21-messages.js",
+        "js/22-plugins.js",
+        "js/23-plugin-config.js",
+        "js/24-skills.js",
+        "js/25-features.js",
+        "js/26-agent.js",
+        "js/27-executions.js",
+        "js/28-cron.js",
+        "js/29-webhooks.js",
+        "js/30-tasks.js",
+        "js/31-logs.js",
+        "js/32-connections.js",
+        "js/33-dingtalk.js",
+        "js/34-market.js",
+        "js/35-audit.js",
+        "js/36-observe.js",
+        "js/37-ai-access.js",
+        "js/38-render-table.js",
+        "js/39-startup.js"
+      ],
+      "suffix": "\n})();\n"
+    },
+    {
+      "type": "css",
+      "output": "views2-patch/assets/relay.css",
+      "chunks": [
+        "css/00-tokens-layout.css",
+        "css/10-console-shell.css",
+        "css/20-panels-tables.css",
+        "css/30-components.css",
+        "css/40-dialogs-login.css",
+        "css/50-responsive.css",
+        "css/60-account-ai.css",
+        "css/70-security.css"
+      ]
+    }
+  ]
+}

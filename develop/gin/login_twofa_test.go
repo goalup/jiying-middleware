@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"jiying/middleware/core"
+	"jiying/middleware/develop/users"
 )
 
 const loginTwoFAPassword = "TwoFA-Login-9"
@@ -128,6 +129,7 @@ func enableLoginTwoFA(t *testing.T, fullServer *gin.Engine, username, password s
 		}
 		codes = append(codes, code)
 	}
+	_ = fullServer
 	return secret, codes, sessionCookies
 }
 
@@ -184,8 +186,27 @@ func TestLoginTwoFARequiredThenTOTPAndAntiReplay(t *testing.T) {
 	createLoginUser(t, username, loginTwoFAPassword)
 	secret, recoveryCodes, _ := enableLoginTwoFA(t, fullServer, username, loginTwoFAPassword)
 
+	// 启用后同一时间步应立即允许首次验证，并阻止立即重放。
+	firstCode := testTOTPCode(t, secret, time.Now())
+	firstChallenge := startTwoFALogin(t, username, loginTwoFAPassword)
+	first := completeTwoFALogin(t, firstChallenge, firstCode)
+	if decodeLoginJSON(t, first)["code"] != float64(200) {
+		t.Fatalf("启用后首次动态码验证失败: %s", first.Body.String())
+	}
+	if findCookie(first.Result().Cookies(), "jiying_session") == nil {
+		t.Fatal("启用后首次动态码验证应签发会话")
+	}
+	replayChallenge := startTwoFALogin(t, username, loginTwoFAPassword)
+	immediateReplay := completeTwoFALogin(t, replayChallenge, firstCode)
+	if decodeLoginJSON(t, immediateReplay)["code"] == float64(200) {
+		t.Fatalf("同一时间步重放不应成功: %s", immediateReplay.Body.String())
+	}
+	if findCookie(immediateReplay.Result().Cookies(), "jiying_session") != nil {
+		t.Fatal("重放失败不应签发会话")
+	}
+
 	challenge := startTwoFALogin(t, username, loginTwoFAPassword)
-	// 启用时已消耗当前时间步，登录改用下一步的验证码，避免触发防重放。
+	// 当前时间步已被首次验证消耗，后续登录改用下一步验证码。
 	code := testTOTPCode(t, secret, time.Now().Add(30*time.Second))
 	rec := completeTwoFALogin(t, challenge, code)
 	payload := decodeLoginJSON(t, rec)
@@ -335,5 +356,205 @@ func TestLoginTwoFAManagementRequiresConsoleSessionAndSameOrigin(t *testing.T) {
 	core.Server.ServeHTTP(loginOriginRec, loginOriginReq)
 	if loginOriginRec.Code != http.StatusForbidden || !strings.Contains(loginOriginRec.Body.String(), "跨站请求被拒绝") {
 		t.Fatalf("登录接口应拒绝跨站请求: status=%d body=%s", loginOriginRec.Code, loginOriginRec.Body.String())
+	}
+}
+
+func TestSaveUserPasswordClearsTwoFAAndInvalidatesSessions(t *testing.T) {
+	const username = "wave19-save-password"
+	const oldPassword = "Wave19-Old-Pass"
+	const newPassword = "Wave19-New-Pass"
+	fullServer := setupLoginTwoFAServer(t, username)
+	setupUserLoginTest(t, "wave19-save-password-routes")
+	createLoginUser(t, username, oldPassword)
+	enableLoginTwoFA(t, fullServer, username, oldPassword)
+	if !core.UserHasTOTP(username) {
+		t.Fatal("启用后应存在 2FA")
+	}
+
+	adminCookies := directSessionCookies(t, "admin")
+	targetCookies := directSessionCookies(t, username)
+	rec := serverFormRequest(t, core.Server, http.MethodPost, "/users/save",
+		url.Values{"username": {username}, "password": {newPassword}}.Encode(), adminCookies)
+	if decodeLoginJSON(t, rec)["code"] != float64(200) {
+		t.Fatalf("/users/save 失败: %s", rec.Body.String())
+	}
+
+	// 改密完成后 2FA 已清除，旧密码失效、新密码可直接单因素登录。
+	if core.UserHasTOTP(username) {
+		t.Fatal("修改密码后应清除 2FA")
+	}
+	if core.UserHasTOTP("wave19-orphan") {
+		t.Fatal("不存在用户误报 2FA")
+	}
+	relogin := loginRequest(t, http.MethodPost, "/login", loginForm(username, newPassword), nil)
+	reloginPayload := decodeLoginJSON(t, relogin)
+	if reloginPayload["code"] != float64(200) || reloginPayload["data"] != nil {
+		t.Fatalf("改密后应单因素登录: %s", relogin.Body.String())
+	}
+	if findCookie(relogin.Result().Cookies(), "jiying_session") == nil {
+		t.Fatal("改密后单因素登录应签发会话")
+	}
+	if core.SessionEpoch(username) == 0 {
+		t.Fatal("改密后会话代次未递增")
+	}
+	oldCheck := loginRequest(t, http.MethodGet, "/login", "", targetCookies)
+	if oldCheck.Code != http.StatusUnauthorized {
+		t.Fatalf("改密后旧会话应失效: %d %s", oldCheck.Code, oldCheck.Body.String())
+	}
+}
+
+func TestSaveUserPasswordClearAuditAndDeleteUserLifecycle(t *testing.T) {
+	const username = "wave19-delete-lifecycle"
+	const password = "Wave19-Delete-Pass"
+	const newPassword = "Wave19-Delete-NewPass"
+	fullServer := setupLoginTwoFAServer(t, username)
+	setupUserLoginTest(t, "wave19-delete-lifecycle-routes")
+	createLoginUser(t, username, password)
+	enableLoginTwoFA(t, fullServer, username, password)
+	adminCookies := directSessionCookies(t, "admin")
+	if rec := serverFormRequest(t, core.Server, http.MethodPost, "/users/save",
+		url.Values{"username": {username}, "password": {newPassword}}.Encode(), adminCookies); decodeLoginJSON(t, rec)["code"] != float64(200) {
+		t.Fatalf("改密清理失败: %s", rec.Body.String())
+	}
+	sawReset := false
+	for _, entry := range core.ListAudit(500) {
+		if entry.Action == "2fa.reset" && entry.Target == username && strings.Contains(entry.Detail, "管理员重置密码清理") {
+			sawReset = true
+		}
+	}
+	if !sawReset {
+		t.Fatal("改密清理缺少 2fa.reset 审计")
+	}
+	if core.UserHasTOTP(username) {
+		t.Fatal("改密后 2FA 未清除")
+	}
+
+	enableLoginTwoFA(t, fullServer, username, newPassword)
+	if !core.UserHasTOTP(username) {
+		t.Fatal("删除前应重新启用 2FA")
+	}
+	deleteRec := serverFormRequest(t, core.Server, http.MethodPost, "/users/delete",
+		url.Values{"username": {username}}.Encode(), adminCookies)
+	if decodeLoginJSON(t, deleteRec)["code"] != float64(200) {
+		t.Fatalf("删除用户失败: %s", deleteRec.Body.String())
+	}
+	if core.UserHasTOTP(username) {
+		t.Fatal("删除用户后应清除 2FA")
+	}
+	if after := loginRequest(t, http.MethodPost, "/login", loginForm(username, newPassword), nil); decodeLoginJSON(t, after)["code"] == float64(200) {
+		t.Fatalf("删除后不应登录成功: %s", after.Body.String())
+	}
+	// 不存在的账号再次删除应保持幂等成功。
+	again := serverFormRequest(t, core.Server, http.MethodPost, "/users/delete",
+		url.Values{"username": {username}}.Encode(), adminCookies)
+	if decodeLoginJSON(t, again)["code"] != float64(200) {
+		t.Fatalf("删除不存在账号应保持幂等: %s", again.Body.String())
+	}
+	// 同名重新创建后不应残留旧 2FA 记录。
+	recreated := users.NewUser()
+	if err := recreated.Register(username, newPassword, ""); err != nil {
+		t.Fatal(err)
+	}
+	relogin := loginRequest(t, http.MethodPost, "/login", loginForm(username, newPassword), nil)
+	if payload := decodeLoginJSON(t, relogin); payload["code"] != float64(200) || payload["data"] != nil {
+		t.Fatalf("重建同名账号后应单因素登录: %s", relogin.Body.String())
+	}
+}
+
+func TestDeleteUserCleansOrphanTwoFAWithAudit(t *testing.T) {
+	const username = "wave19-delete-orphan"
+	const password = "Wave19-Orphan-Pass"
+	fullServer := setupLoginTwoFAServer(t, username)
+	setupUserLoginTest(t, "wave19-delete-orphan-routes")
+	createLoginUser(t, username, password)
+	enableLoginTwoFA(t, fullServer, username, password)
+	if !core.UserHasTOTP(username) {
+		t.Fatal("孤儿场景删除前应存在 2FA")
+	}
+	if err := users.DeleteUser(username); err != nil {
+		t.Fatal(err)
+	}
+	dropUserFromMemory(username)
+	if users.GetUser(username) != nil {
+		t.Fatal("孤儿场景用户不应留在内存列表")
+	}
+
+	adminCookies := directSessionCookies(t, "admin")
+	rec := serverFormRequest(t, core.Server, http.MethodPost, "/users/delete",
+		url.Values{"username": {username}}.Encode(), adminCookies)
+	if decodeLoginJSON(t, rec)["code"] != float64(200) {
+		t.Fatalf("删除孤儿用户失败: %s", rec.Body.String())
+	}
+	if core.UserHasTOTP(username) {
+		t.Fatal("删除孤儿用户后应清除残留 2FA")
+	}
+	sawOrphanReset := false
+	for _, entry := range core.ListAudit(500) {
+		if entry.Action == "2fa.reset" && entry.Target == username &&
+			entry.Detail == "删除用户清理" && entry.Result == "已清除" {
+			sawOrphanReset = true
+		}
+	}
+	if !sawOrphanReset {
+		t.Fatal("删除孤儿用户缺少 2fa.reset 已清除审计")
+	}
+}
+
+func TestSaveUserNonPasswordEditPreservesTwoFA(t *testing.T) {
+	const username = "wave19-save-nickname"
+	const password = "Wave19-Nick-Pass"
+	fullServer := setupLoginTwoFAServer(t, username)
+	setupUserLoginTest(t, "wave19-save-nickname-routes")
+	createLoginUser(t, username, password)
+	secret, _, _ := enableLoginTwoFA(t, fullServer, username, password)
+	adminCookies := directSessionCookies(t, "admin")
+	rec := serverFormRequest(t, core.Server, http.MethodPost, "/users/save",
+		url.Values{"username": {username}, "nickname": {"仅修改昵称"}}.Encode(), adminCookies)
+	if decodeLoginJSON(t, rec)["code"] != float64(200) {
+		t.Fatalf("仅改昵称失败: %s", rec.Body.String())
+	}
+	if !core.UserHasTOTP(username) {
+		t.Fatal("未提交密码时不得清除 2FA")
+	}
+	challenge := startTwoFALogin(t, username, password)
+	loginRec := completeTwoFALogin(t, challenge, testTOTPCode(t, secret, time.Now()))
+	if decodeLoginJSON(t, loginRec)["code"] != float64(200) {
+		t.Fatalf("仅改昵称后仍应能完成 2FA 登录: %s", loginRec.Body.String())
+	}
+}
+
+func TestForgetPasswordResetPreservesTwoFA(t *testing.T) {
+	const username = "wave19-forget-password"
+	const oldPassword = "Wave19-Forget-Old"
+	const newPassword = "Wave19-Forget-New"
+	fullServer := setupLoginTwoFAServer(t, username)
+	createLoginUser(t, username, oldPassword)
+	secret, _, _ := enableLoginTwoFA(t, fullServer, username, oldPassword)
+
+	token, code := issueResetTicket(username)
+	if token == "" || code == "" {
+		t.Fatal("生成重置票据失败")
+	}
+	resetReq := httptest.NewRequest(http.MethodPost, "/forgetPassword",
+		strings.NewReader(url.Values{"code": {code}, "password": {newPassword}}.Encode()))
+	resetReq.Host = "console.example"
+	resetReq.RemoteAddr = "127.0.0.1:12345"
+	resetReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resetReq.AddCookie(&http.Cookie{Name: resetCookieName, Value: token})
+	resetRec := httptest.NewRecorder()
+	core.Server.ServeHTTP(resetRec, resetReq)
+	if !strings.Contains(resetRec.Body.String(), `"success":true`) {
+		t.Fatalf("邮箱重置密码失败: %s", resetRec.Body.String())
+	}
+	if !core.UserHasTOTP(username) {
+		t.Fatal("邮箱自助重置密码不得清除 2FA")
+	}
+	challenge := startTwoFALogin(t, username, newPassword)
+	loginRec := completeTwoFALogin(t, challenge, testTOTPCode(t, secret, time.Now()))
+	if decodeLoginJSON(t, loginRec)["code"] != float64(200) {
+		t.Fatalf("邮箱重置密码后仍应能完成 2FA 登录: %s", loginRec.Body.String())
+	}
+	if rec := loginRequest(t, http.MethodPost, "/login", loginForm(username, oldPassword), nil); decodeLoginJSON(t, rec)["code"] == float64(200) {
+		t.Fatalf("旧密码不应再登录成功: %s", rec.Body.String())
 	}
 }

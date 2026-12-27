@@ -100,6 +100,9 @@ func Init() {
 			u := VerifyPassword(userID, password)
 			return u != nil && u.ID == userID && !u.Disable
 		})
+		core.SetConsoleUserExists(func(id string) bool {
+			return GetUser(id) != nil
+		})
 	})
 }
 

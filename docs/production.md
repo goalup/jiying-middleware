@@ -72,7 +72,7 @@ docker run -d --name jymw --restart unless-stopped \
 - `deploy/nginx.conf` 对外提供 80（仅跳转到 HTTPS）与 443，并通过 `proxy_pass http://127.0.0.1:8080` 访问同机进程；8080 不要直接暴露到公网。
 - 反转代理必须把来源地址写进 `X-Forwarded-For`；只有来自 `http.trusted_proxies`（或 `JIYING_TRUSTED_PROXIES`，默认 `127.0.0.1,::1`）的转发头会被采信，用于客户端 IP、限流键与 HTTPS 判定。
 - `/healthz` 保持匿名；`/readyz` 与 `/metrics` 默认需要 `Authorization: Bearer <JIYING_METRICS_TOKEN>`。公网 nginx 入口已拒绝这两个路径，内网采集器直接访问本机端口并携带令牌。若必须沿用匿名采集，显式配置 `metrics.allow_anonymous: true`。
-- `deploy/nginx.conf` 已开启 gzip（级别 5，最小 1024 字节）并只压缩文本类响应，`text/event-stream` 不列入压缩类型；`/assets/relay.js`、`/assets/relay.css`、`/assets/theme.js` 使用 `Cache-Control: no-cache` 以配合 ETag/Last-Modified 协商缓存，`/assets/vendor/` 与图片、字体等静态资源使用 `public, max-age=86400`，HTML 与 API 不加长缓存。
+- `deploy/nginx.conf` 已开启 gzip（级别 5，最小 1024 字节）并只压缩文本类响应，`text/event-stream` 不列入压缩类型；`/assets/relay.js`、`/assets/relay.css`、`/assets/login.js`、`/assets/login.html`、`/assets/theme.js` 使用 `Cache-Control: no-cache` 以配合 ETag/Last-Modified 协商缓存，`/assets/vendor/` 与图片、字体等静态资源使用 `public, max-age=86400`，HTML 与 API 不加长缓存。
 
 Webhook 源配置在控制台「运行 → Webhook」中维护，仅主控浏览器会话可管理。控制台给出的回调地址是 `<公网入口>/webhook/<source_id>`；外部系统使用创建时返回一次的 secret 计算 `hex(HMAC-SHA256(secret, timestamp + "." + nonce + "." + rawBody))`。请求必须携带 `X-Relay-Timestamp`、`X-Relay-Nonce` 与 `X-Relay-Signature`，时间戳允许 ±300 秒，同一源在 10 分钟内不能重复使用同一个 nonce，每分钟触发次数受源级限流限制。验证成功返回 `202 {"task_id":"...","status":"queued"}`，目标功能由统一任务队列执行；Webhook 任务为静默任务，不回发即应会话，结果与失败原因在控制台任务队列、执行记录、审计与运行日志中查询。生产环境先在控制台任务队列确认执行结果，再调整上游重试策略。
 
@@ -183,7 +183,11 @@ JIYING_USER_PASSWORD=<账号密码>
 控制台账号可在「账号安全」面板启用 TOTP 两步验证。密钥与待确认密钥通过 `JIYING_SECRET_KEY` 或数据目录下 `.relay_secret_key` 加密后落盘，迁移或备份数据目录时必须一并保留该密钥文件，否则 2FA 记录无法解密，登录会按已启用状态失败关闭。
 
 - 启用时一次性展示 10 个恢复码，服务端只保存加盐哈希；恢复码用后即失效，可在面板重新生成全部恢复码。
+- 启用 2FA 不再消耗当前动态码步长，启用后可立即用当前动态码登录；登录与敏感操作仍按时间步严格防重放。
 - 登录挑战默认有效 300 秒；改密、禁用或删除账号会递增会话代次，未完成的 2FA 挑战和旧会话同时失效。
 - 2FA 管理接口只接受浏览器会话，API Key 调用会被拒绝；反向代理需保持 `Host`、`X-Forwarded-For` 与 `X-Forwarded-Proto`，以便同源校验、来源 IP 限流与挑战 Cookie 的 `Secure` 判定正确工作。
 - 若账号丢失验证器但仍有恢复码，请用任一恢复码登录后立即重新生成全部恢复码，或停用两步验证后重新绑定；恢复码应离线妥善保存。
-- 若验证器与全部恢复码都丢失，当前版本无法从控制台自助恢复，需由服务器运维按运维流程处理本地 2FA 记录；改密、禁用或删除账号均不会清除已保存的 2FA 记录。迁移或备份数据目录时必须保留 `.relay_secret_key`，否则 2FA 记录无法解密，登录会按已启用失败关闭。
+- 主控控制台在 `/users/save` 设置非空新密码后自动清除目标账号的 2FA（审计 `2fa.reset`）；仅修改昵称等非密码字段不会清除 2FA。`/users/delete` 删除用户时自动清除 2FA；仅通过邮箱验证码自助找回密码（`ForgetPassword`）不会解除 2FA；禁用账号仍保留 2FA 记录。
+- 主控已登录时可在「账号安全」页的管理员重置面板重置其他账号 2FA：`POST /jiying/api/security/2fa/reset` 仅接受 master 浏览器会话（API Key 返回 403），表单字段为 `username`、`password`（当前管理员密码）、`confirm`（必须等于目标用户名）。不能通过该接口重置当前登录账号；成功后清除目标已启用或待确认的 2FA 记录并使其全部登录会话失效。失败与成功分别审计 `2fa.admin.reset.fail` / `2fa.admin.reset`，审计不记录密码或密钥。
+- 若主控自身或任何账号丢失验证器且全部恢复码也已丢失：先停止 `jymw` 并确认进程已退出，备份数据目录并保留 `.relay_secret_key`；在与服务相同的 `-c` / `JIYING_DATA` 数据目录下执行 `./jymw -reset-2fa <username>`（超时或锁错误说明服务未停或数据目录不对）。命令输出“已清除...”后重新启动服务，用原密码登录并立即重新绑定 2FA。离线命令只清除 2FA（含待确认绑定），不改密码、不生成恢复码、不写业务审计或日志；服务运行时因 bbolt 单写锁必然失败，严禁热执行。
+- 迁移或备份数据目录时必须一并保留 `.relay_secret_key`，否则 2FA 记录无法解密，登录会按已启用失败关闭。

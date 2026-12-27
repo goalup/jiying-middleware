@@ -1046,7 +1046,7 @@ code {
 }
 
 /* ---------- 登录页 ---------- */
-.login-page { min-height: 100vh; display: flex; background: var(--bg); }
+.login-page { min-height: 100vh; min-height: 100dvh; display: flex; background: var(--bg); }
 .login-left {
   flex: 1.15;
   display: flex;
@@ -1094,13 +1094,22 @@ code {
   letter-spacing: .06em;
   color: #9aa7a3;
 }
-.login-right { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px; }
+.login-right { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px; overflow: visible; }
 .login-card { width: min(380px, 100%); }
 .login-card .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
 .login-card h2 { margin: 0 0 5px; font-size: 20px; letter-spacing: -.01em; font-weight: 600; }
 .login-card .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 22px; }
 .login-card .brand-row strong { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
 @media (max-width: 860px) { .login-left { display: none; } }
+@media (max-width: 480px) {
+  .login-right { padding: 64px 16px 24px; }
+  .login-page { min-height: 100dvh; }
+  .login-card { padding: 22px 18px 18px; }
+  .login-card .input { min-height: 44px; }
+  .login-card .btn { min-height: 44px; }
+  #twoFARow .sub { overflow-wrap: anywhere; word-break: break-word; }
+  #loginMsg { overflow-wrap: anywhere; }
+}
 
 /* ---------- 功能 / Agent 工作台 ---------- */
 .rl-dim { opacity: .5; }
@@ -1747,8 +1756,14 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 .rl-security-secret .input-row { gap: 8px; }
 .rl-security-secret .input { min-width: 0; font-size: 11px; }
 .rl-security-recovery .rl-codeblock { margin: 0 0 12px; white-space: pre-wrap; word-break: break-all; }
+.rl-admin-reset .rl-admin-reset-check { display: flex; align-items: flex-start; gap: 8px; font-family: var(--font); font-size: 12px; font-weight: 500; letter-spacing: 0; line-height: 1.5; text-transform: none; color: var(--text); cursor: pointer; }
+.rl-admin-reset .rl-admin-reset-check input { margin-top: 3px; flex: 0 0 auto; width: 16px; height: 16px; }
+.rl-admin-reset .rl-admin-reset-actions { margin-top: 4px; }
 @media (max-width: 480px) {
   .security-actions .btn { flex: 1 1 auto; }
   .rl-security-secret .input-row { flex-wrap: wrap; }
   .rl-security-secret .input-row .input { flex: 1 1 100%; }
+  .rl-admin-reset .input-row { flex-direction: column; align-items: stretch; }
+  .rl-admin-reset .input-row .btn { width: 100%; min-height: 40px; }
+  .rl-admin-reset .panel-body { overflow-wrap: anywhere; }
 }

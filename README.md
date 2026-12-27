@@ -383,8 +383,9 @@ Claude Desktop / Cursor 等支持 MCP 的客户端可配置：
 - `POST /jiying/api/security/2fa/enable`：提交动态码启用，成功响应一次性返回 10 个恢复码。
 - `POST /jiying/api/security/2fa/disable`：校验当前密码与动态码或恢复码后停用并清空记录。
 - `POST /jiying/api/security/2fa/recovery-codes`：校验当前密码与动态码或恢复码后重新生成全部恢复码，旧恢复码立即失效。
+- `POST /jiying/api/security/2fa/reset`：主控浏览器会话重置其他账号的 2FA；需提交 `username`、当前管理员 `password` 与等于目标用户名的 `confirm`，不能重置当前登录账号，成功后清除目标已启用或待确认记录并使其全部会话失效（API Key 返回 403）。
 
-动态码采用标准 TOTP（SHA1、6 位、30 秒），同一时间步不可重放；密钥与待确认密钥以 `enc:v1:` 密文落盘，恢复码只保存加盐哈希。登录挑战 Cookie 短时有效且绑定账号会话代次，取消或完成验证都会消费服务端挑战。
+动态码采用标准 TOTP（SHA1、6 位、30 秒），同一时间步不可重放；启用确认不消耗当前时间步。密钥与待确认密钥以 `enc:v1:` 密文落盘，恢复码只保存加盐哈希。登录挑战 Cookie 短时有效且绑定账号会话代次，取消或完成验证都会消费服务端挑战。管理员在 `/users/save` 设置非空新密码或删除用户时会自动清除目标 2FA，邮箱验证码自助找回密码不会解除 2FA；主控也可在账号安全面板重置其他账号。主控自身或全部恢复方式丢失时，需停服后在与服务相同的 `-c` / `JIYING_DATA` 数据目录执行 `./jymw -reset-2fa <username>`，重启后用原密码登录重新绑定；服务运行时不得执行该离线命令。
 
 ## 安全设计
 

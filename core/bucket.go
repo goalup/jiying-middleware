@@ -33,6 +33,11 @@ func FlushBucketWrites() {
 	a_boltdb.Flush()
 }
 
+// FlushBucketWritesErr 把进程内桶缓存的 dirty 立即落盘并返回持久化错误。
+func FlushBucketWritesErr() error {
+	return a_boltdb.FlushErr()
+}
+
 func MigrateBucket(from, to string) int {
 	src, err := a_boltdb.NewBucket(from, 6)
 	if err != nil || src == nil {

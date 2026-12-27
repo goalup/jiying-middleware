@@ -12,8 +12,18 @@
   var backBtn = document.getElementById("twoFABack");
   var msg = document.getElementById("loginMsg");
   var btn = document.getElementById("loginBtn");
+  var form = document.getElementById("loginForm");
+  function clearCodeInvalid() {
+    codeInput.removeAttribute("aria-invalid");
+  }
+  function markCodeInvalid() {
+    codeInput.setAttribute("aria-invalid", "true");
+    codeInput.focus();
+    codeInput.select();
+  }
   function setBusy(busy, labelKey, fallback) {
     btn.disabled = busy;
+    backBtn.disabled = busy;
     if (busy) btn.setAttribute("aria-busy", "true");
     else btn.removeAttribute("aria-busy");
     btn.textContent = busy ? T("login.busy", "登 录中…") : T(labelKey || (awaiting2FA ? "login.2fa.submit" : "login.submit"), fallback || (awaiting2FA ? "验证并登录" : "登 录"));
@@ -29,6 +39,7 @@
     usernameInput.disabled = false;
     passwordInput.disabled = false;
     codeInput.value = "";
+    clearCodeInvalid();
     btn.textContent = T("login.submit", "登 录");
     msg.textContent = message || "";
     setBusy(false);
@@ -40,16 +51,17 @@
     passwordInput.disabled = true;
     twoFARow.hidden = false;
     codeInput.value = "";
+    clearCodeInvalid();
     btn.textContent = T("login.2fa.submit", "验证并登录");
     msg.textContent = T("login.2fa.required", "请输入两步验证码");
     setBusy(false);
-    codeInput.focus();
+    requestAnimationFrame(function () { codeInput.focus(); });
   }
   function submitLogin() {
     if (btn.disabled) return;
     if (awaiting2FA) {
       var code = codeInput.value.trim();
-      if (!code) { msg.textContent = T("login.2fa.empty", "请输入两步验证码"); codeInput.focus(); return; }
+      if (!code) { msg.textContent = T("login.2fa.empty", "请输入两步验证码"); markCodeInvalid(); return; }
       setBusy(true, "login.2fa.submit", "验证并登录");
       msg.textContent = T("login.2fa.busy", "正在验证…");
       fetch("/login/2fa", {
@@ -63,7 +75,7 @@
         if (/过期|重新输入/.test(text)) { resetToPassword(T("login.2fa.expired", "登录验证已过期，请重新输入用户名和密码")); return; }
         msg.textContent = text;
         setBusy(false, "login.2fa.submit", "验证并登录");
-        codeInput.focus();
+        markCodeInvalid();
       }).catch(function () {
         msg.textContent = T("login.network", "网络错误，请稍后重试");
         setBusy(false, "login.2fa.submit", "验证并登录");
@@ -96,7 +108,20 @@
       setBusy(false);
     });
   }
-  btn.addEventListener("click", submitLogin);
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    submitLogin();
+  });
+  codeInput.addEventListener("input", function () {
+    clearCodeInvalid();
+    var start = codeInput.selectionStart;
+    var end = codeInput.selectionEnd;
+    var upper = codeInput.value.toUpperCase();
+    if (upper !== codeInput.value) {
+      codeInput.value = upper;
+      if (document.activeElement === codeInput && start != null && end != null) codeInput.setSelectionRange(start, end);
+    }
+  });
   backBtn.addEventListener("click", function () {
     if (backBtn.disabled) return;
     backBtn.disabled = true;
@@ -105,9 +130,6 @@
       backBtn.disabled = false;
       resetToPassword("");
     });
-  });
-  ["username", "password", "totpCode"].forEach(function (id) {
-    document.getElementById(id).addEventListener("keydown", function (e) { if (e.key === "Enter") submitLogin(); });
   });
   fetch("/login", { credentials: "same-origin" }).then(function (r) {
     if (r.ok) location.href = "index.html";

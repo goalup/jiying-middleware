@@ -563,6 +563,17 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 - `core/twofa.go` 实现标准 TOTP（SHA1、6 位、30 秒，前后各 1 个时间步容差）与 10 个一次性恢复码；同一时间步以 `LastUsedStep` 防重放，恢复码规范化后只保存加盐 SHA-256 哈希并在消费后立即移除。
 - 2FA 记录保存在独立桶 `jiyingUser2FA`，挑战保存在 `jiying2FAChallenges`；密钥与待确认密钥使用 `enc:v1:` 密文落盘。存储损坏、密文无法解密或恢复码记录结构异常时按已启用失败关闭，登录不会降级为单因素。
 - 启用 2FA 后，`POST /login` 密码通过时只返回 `{"code":200,"data":{"two_factor_required":true}}` 并写入短时挑战 Cookie，不签发会话；`POST /login/2fa` 校验动态码或恢复码后才签发会话，`POST /login/2fa/cancel` 会同时清 Cookie 与服务端挑战。
-- 登录挑战有效期 300 秒并绑定账号会话代次，改密、禁用或删除用户导致代次变化后自动失效。验证码尝试按 `2fa|<IP>|<账号>` 独立限流，密码错误计数在 2FA 成功后才清零。
+- 登录挑战有效期 300 秒并绑定账号会话代次，改密、禁用或删除用户导致代次变化后自动失效。验证码尝试按 `2fa|<IP>|<账号>` 独立限流，密码错误计数在 2FA 成功后才清零。启用确认不占用当前 TOTP 时间步，`LastUsedStep=-1`、`LastUsedAt=""`，启用后可直接用当前动态码登录，同一时间步仍防重放。
 - `/jiying/api/security/2fa*` 管理接口要求登录且仅接受浏览器会话：API Key 调用返回 403；`/setup`、`/disable` 与 `/recovery-codes` 需校验当前密码，`/enable` 需提交当前动态码；setup 待确认记录 15 分钟过期，启用或重新生成时恢复码明文仅在响应中出现一次。
 - 审计仅记录 `2fa.setup`、`2fa.enable`、`2fa.disable`、`2fa.recovery.regenerate`、`login.2fa.*` 等动作与结果，不包含密码、密钥、验证码或恢复码。
+
+### 两步验证重置与离线恢复（Wave 19）
+
+- 核心新增 `ResetUserTOTP`（删除已启用或待确认记录并返回 `wasEnabled`/`existed`）与 `ResetUserTOTPOffline`（停服后直接打开本地 `jiyingUser2FA` 桶删除记录）；`core.FlushBucketWritesErr` 与 `a_boltdb.FlushErr` 把 dirty 落盘失败反馈给 CLI，避免未持久化即报成功。
+- `POST /jiying/api/security/2fa/reset` 位于 `/jiying/api/security/2fa` 组，需 master 角色与浏览器会话，API Key 与跨站请求均拒绝。校验目标名、当前管理员密码和 `confirm=username`；禁止重置当前登录账号；对当前管理员限流；目标不存在或未启用返回失败；成功后递增目标会话代次并清除记录。失败/成功审计 `2fa.admin.reset.fail` / `2fa.admin.reset`，不记录密码、密钥、恢复码或验证码。
+- 主控控制台 `/users/save` 只在提交非空新密码时清理目标 2FA 并写 `2fa.reset` 审计；仅改非密码字段保留 2FA。`/users/delete` 同步清理 2FA（含同名重建前的残留记录），重复删除仍幂等。仅邮箱验证码的 `ForgetPassword` 改密不清理 2FA；禁用账号保留记录。
+- `main.go` 新增 `-reset-2fa <username>`，在 `InitCore()` 前执行，要求已停服并使用与服务相同的 `-c` / `JIYING_DATA`；失败退出 1，空用户名退出 2，无记录退出 0 并提示未修改，成功 Flush 后退出 0 并提示重启服务。离线命令不启动 HTTP、不写审计。
+- 登录页改用 `<form id="loginForm">` 提交，2FA 输入自动聚焦、失败标记 `aria-invalid` 并选中重填，恢复码输入自动转大写；提示和按钮文案均有中英文。
+- 主控「账号安全」页在个人安全面板后新增“管理员重置两步验证”面板：要求目标账号、当前管理员密码与确认勾选，经二次确认后提交重置；失败清空密码、成功清空账号密码与勾选；离开视图、重渲染或切换语言时清空敏感 DOM，避免密码残留。
+- `deploy/nginx.conf` 为 `/assets/login.js` 与 `/assets/login.html` 增加与 `relay.js`/`relay.css`/`theme.js` 相同的 `Cache-Control: no-cache` 精确 location；`docs/production.md` 同步缓存清单。
+- 测试约束：`core/twofa_test.go` 使用由 RFC 测试向量派生的 `rfcTOTPSecret()`，仓库不出现硬编码测试密钥；覆盖重置生命周期、离线删除、管理员接口权限/同源/限流/目标校验/审计、启用后当前步首次验证与重放拒绝、Gin 改密/删号/仅改昵称/邮箱找回的 2FA 保留或清理语义。

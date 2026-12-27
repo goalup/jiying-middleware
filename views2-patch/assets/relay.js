@@ -92,7 +92,7 @@
     "login.parse": { zh: "服务返回了无法解析的响应", en: "Unreadable response from server" },
     "login.2fa.label": { zh: "两步验证码", en: "Two-factor code" },
     "login.2fa.placeholder": { zh: "6 位动态码或恢复码", en: "6-digit code or recovery code" },
-    "login.2fa.hint": { zh: "输入身份验证器中的 6 位动态码，或使用一次性恢复码", en: "Enter the 6-digit code from your authenticator or a one-time recovery code." },
+    "login.2fa.hint": { zh: "6 位动态码，或 XXXX-XXXX 恢复码", en: "6-digit code, or XXXX-XXXX recovery code" },
     "login.2fa.submit": { zh: "验证并登录", en: "Verify and sign in" },
     "login.2fa.back": { zh: "返回重新登录", en: "Back to sign in" },
     "login.2fa.required": { zh: "请输入两步验证码", en: "Enter your two-factor code" },
@@ -151,6 +151,21 @@
     "security.recoveryCopied": { zh: "已复制全部恢复码", en: "All recovery codes copied" },
     "security.secretCopied": { zh: "已复制绑定密钥", en: "Setup secret copied" },
     "security.uriCopied": { zh: "已复制 otpauth URI", en: "otpauth URI copied" },
+    "security.adminResetTitle": { zh: "管理员重置两步验证", en: "Admin two-factor reset" },
+    "security.adminResetBadge": { zh: "仅主控", en: "Master only" },
+    "security.adminResetHint": { zh: "清除目标账号已启用或待确认的两步验证记录，并使其全部登录会话失效；不能重置当前登录账号；需要当前管理员密码并勾选确认。", en: "Clear the target account's enabled or pending two-factor record and invalidate all its sign-in sessions. The current account cannot be reset. Enter the current admin password and confirm." },
+    "security.adminResetUser": { zh: "目标账号", en: "Target account" },
+    "security.adminResetUserPh": { zh: "输入要重置两步验证的用户名", en: "Enter the username to reset" },
+    "security.adminResetPassword": { zh: "当前管理员密码", en: "Current admin password" },
+    "security.adminResetConfirm": { zh: "我确认清除该账号的两步验证并使其全部会话失效", en: "I confirm clearing this account's two-factor authentication and invalidating all its sessions" },
+    "security.adminResetBtn": { zh: "重置两步验证", en: "Reset two-factor authentication" },
+    "security.adminResetNeedUser": { zh: "请输入要重置两步验证的目标账号", en: "Enter the target account to reset" },
+    "security.adminResetNeedPassword": { zh: "请输入当前管理员密码", en: "Enter the current admin password" },
+    "security.adminResetNeedConfirm": { zh: "请勾选确认项后再重置", en: "Select the confirmation checkbox before resetting" },
+    "security.adminResetConfirmTitle": { zh: "确认管理员重置两步验证", en: "Confirm admin two-factor reset" },
+    "security.adminResetConfirmBody": { zh: "确认清除账号 {user} 的两步验证并使其全部登录会话失效？", en: "Clear two-factor authentication for {user} and invalidate all its sign-in sessions?" },
+    "security.adminResetDone": { zh: "已重置账号 {user} 的两步验证并使其会话失效", en: "Two-factor authentication reset for {user}; its sessions were invalidated" },
+    "security.adminResetFail": { zh: "重置两步验证失败", en: "Failed to reset two-factor authentication" },
     "login.title": { zh: "登录 · Relay 控制台", en: "Sign in · Relay Console" }
   };
 
@@ -1820,7 +1835,7 @@
       toast("当前角色无权查看该页面", "err");
       id = "home";
     }
-    if (state.view === "roles" && id !== "roles") clearSecurityWork();
+    if (state.view === "roles" && id !== "roles") clearSecurityView();
     if (renderers[id]) renderers[id]();
     decoratePage(id);
     if (LANG === "en") i18nLocalize(document.getElementById("view-" + id) || document.body);
@@ -5792,17 +5807,88 @@
 
   function renderRoles() {
     var cont = $("#view-roles");
+    clearAdminResetPanel(true);
     cont.innerHTML = '<div class="page-head"><div><h2>' + esc(t("security.heading")) + '</h2><p>' + esc(t("security.intro")) + '</p></div></div>'
       + '<div class="panel" id="securityPanel"><div class="panel-head"><h3>' + esc(t("security.title")) + '</h3><span class="hint" id="securityState"></span></div><div class="panel-body" id="securityBody">' + loadingState() + '</div></div>'
+      + (state.role === "master" ? adminResetPanelHTML() : "")
       + (state.role === "master" ? '<div class="panel mt-16" id="roleGrantPanel"><div class="panel-head"><h3>授权成员</h3><span class="hint" id="myAccount"></span></div><div class="panel-body"><div class="input-row"><input class="input" id="roleUser" placeholder="输入用户 ID"><select class="select" id="roleValue" style="max-width:150px"><option value="ops">运营</option><option value="readonly">只读</option><option value="master">主人</option></select><button class="btn btn-primary" id="grantRole">授予权限</button></div></div></div>'
         + '<div class="panel mt-16" id="roleListPanel"><div class="panel-head"><h3>成员角色</h3></div><div class="panel-body" id="roleList">' + loadingState() + '</div></div>'
         + '<div class="panel mt-16" id="masterListPanel"><div class="panel-head"><h3>主人列表</h3></div><div class="panel-body" id="masterList">' + loadingState() + '</div></div>' : "");
     var grant = $("#grantRole");
     if (grant) grant.addEventListener("click", grantRole);
+    if (state.role === "master") bindAdminResetPanel();
     loadSecurity();
     loadRoles();
   }
   function securityText(key, fallback) { return t("security." + key, fallback); }
+  function adminResetPanelHTML() {
+    if (state.role !== "master") return "";
+    return '<div class="panel mt-16 rl-admin-reset" id="twoFAAdminPanel"><div class="panel-head"><h3>' + esc(securityText("adminResetTitle", "管理员重置两步验证")) + '</h3><span class="hint">' + esc(securityText("adminResetBadge", "仅主控")) + '</span></div><div class="panel-body">'
+      + '<p class="sub muted">' + esc(securityText("adminResetHint", "清除目标账号已启用或待确认的两步验证记录，并使其全部登录会话失效；不能重置当前登录账号；需要当前管理员密码并勾选确认。")) + '</p>'
+      + '<div class="field"><label for="twoFAAdminUser">' + esc(securityText("adminResetUser", "目标账号")) + '</label><input class="input" id="twoFAAdminUser" autocomplete="off" placeholder="' + esc(securityText("adminResetUserPh", "输入要重置两步验证的用户名")) + '"></div>'
+      + '<div class="field"><label for="twoFAAdminPassword">' + esc(securityText("adminResetPassword", "当前管理员密码")) + '</label><input class="input" id="twoFAAdminPassword" type="password" autocomplete="current-password"></div>'
+      + '<div class="field"><label class="rl-admin-reset-check" for="twoFAAdminConfirm"><input type="checkbox" id="twoFAAdminConfirm"><span>' + esc(securityText("adminResetConfirm", "我确认清除该账号的两步验证并使其全部会话失效")) + '</span></label></div>'
+      + '<div class="input-row rl-admin-reset-actions"><button type="button" class="btn btn-outline-danger" id="twoFAAdminReset">' + esc(securityText("adminResetBtn", "重置两步验证")) + '</button></div>'
+      + '</div></div>';
+  }
+  function clearAdminResetPanel(clearUser) {
+    var user = $("#twoFAAdminUser");
+    var pass = $("#twoFAAdminPassword");
+    var confirm = $("#twoFAAdminConfirm");
+    if (clearUser && user) user.value = "";
+    if (pass) pass.value = "";
+    if (confirm) confirm.checked = false;
+  }
+  function bindAdminResetPanel() {
+    var btn = $("#twoFAAdminReset");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var userInput = $("#twoFAAdminUser");
+      var passInput = $("#twoFAAdminPassword");
+      var confirmInput = $("#twoFAAdminConfirm");
+      if (!userInput || !passInput || !confirmInput) return;
+      var username = userInput.value.trim();
+      var password = passInput.value;
+      if (!username) { toast(securityText("adminResetNeedUser", "请输入要重置两步验证的目标账号"), "err"); userInput.focus(); return; }
+      if (!password) { toast(securityText("adminResetNeedPassword", "请输入当前管理员密码"), "err"); passInput.focus(); return; }
+      if (!confirmInput.checked) { toast(securityText("adminResetNeedConfirm", "请勾选确认项后再重置"), "err"); confirmInput.focus(); return; }
+      var message = securityText("adminResetConfirmBody", "确认清除账号 {user} 的两步验证并使其全部登录会话失效？").replace("{user}", username);
+      if (typeof confirmDialog === "function") {
+        confirmDialog(securityText("adminResetConfirmTitle", "确认管理员重置两步验证"), message, securityText("adminResetBtn", "重置两步验证"), function () {
+          submitAdminReset(username, password, confirmInput.checked);
+        });
+      } else {
+        submitAdminReset(username, password, confirmInput.checked);
+      }
+    });
+  }
+  function submitAdminReset(username, password, checked) {
+    var btn = $("#twoFAAdminReset");
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    api("/jiying/api/security/2fa/reset", {
+      method: "POST",
+      form: { username: username, password: password, confirm: checked ? username : "" }
+    }).then(function (r) {
+      if (!btn.isConnected) return;
+      btn.disabled = false;
+      if (r.code !== 200) {
+        var pass = $("#twoFAAdminPassword");
+        if (pass) pass.value = "";
+        toast(r.msg || r.message || securityText("adminResetFail", "重置两步验证失败"), "err");
+        return;
+      }
+      clearAdminResetPanel(true);
+      toast(securityText("adminResetDone", "已重置账号 {user} 的两步验证并使其会话失效").replace("{user}", username), "ok");
+      loadSecurityStatusOnly();
+    }).catch(function () {
+      if (!btn.isConnected) return;
+      btn.disabled = false;
+      var pass = $("#twoFAAdminPassword");
+      if (pass) pass.value = "";
+      toast(securityText("adminResetFail", "重置两步验证失败"), "err");
+    });
+  }
   function securityError(message) {
     var box = $("#securityBody");
     if (!box) return;
@@ -5859,6 +5945,10 @@
     if (!work) return;
     clearSensitiveSecurityDOM();
     work.innerHTML = "";
+  }
+  function clearSecurityView() {
+    clearSecurityWork();
+    clearAdminResetPanel(true);
   }
   function securityFormHTML(title, hint, needsPassword, needsCode) {
     return '<div class="panel mt-16 rl-security-form"><div class="panel-head"><h3>' + esc(title) + '</h3></div><div class="panel-body">'
@@ -6799,7 +6889,7 @@
     modal.addEventListener("click", function (e) { if (e.target === this) closeModal(); });
     modal.addEventListener("hide.bs.modal", function (e) {
       var rolesView = $("#view-roles");
-      if (rolesView && !rolesView.hidden) clearSecurityWork();
+      if (rolesView && !rolesView.hidden) clearSecurityView();
       if (keyRevealOpen) {
         e.preventDefault();
         toast("请先复制密钥，再点击「我已保存」", "info");

@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -47,6 +48,7 @@ func main() {
 	disableTerminal := flag.Bool("d", false, "disable terminal")
 	enableTerminal := flag.Bool("t", false, "enable terminal")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	reset2FA := flag.String("reset-2fa", "", "reset two-factor authentication for username (stop service first)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("jymw %s commit %s built %s\n", version, commit, buildTime)
@@ -54,6 +56,28 @@ func main() {
 	}
 	if *resPath != "" {
 		utils.ResPath = *resPath
+	}
+	if *reset2FA != "" || flagPassed("reset-2fa") {
+		username := strings.TrimSpace(*reset2FA)
+		if username == "" {
+			fmt.Fprintln(os.Stderr, "用法：jymw -reset-2fa <username>")
+			os.Exit(2)
+		}
+		existed, err := core.ResetUserTOTPOffline(username)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "重置两步验证失败：%v\n请确认已停止 jymw 服务，并使用与服务相同的 -c / JIYING_DATA 数据目录后重试。\n", err)
+			os.Exit(1)
+		}
+		if !existed {
+			fmt.Printf("账号 %s 未找到两步验证记录（未修改）\n", username)
+			os.Exit(0)
+		}
+		if err := core.FlushBucketWritesErr(); err != nil {
+			fmt.Fprintf(os.Stderr, "重置两步验证失败：%v\n请确认已停止 jymw 服务，并使用与服务相同的 -c / JIYING_DATA 数据目录后重试。\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("已清除账号 %s 的两步验证记录，请重新启动 jymw 服务。\n", username)
+		os.Exit(0)
 	}
 
 	if err := core.InitCore(); err != nil {
@@ -144,6 +168,16 @@ func main() {
 	}
 
 	select {}
+}
+
+func flagPassed(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {

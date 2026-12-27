@@ -169,6 +169,27 @@ func TestBboltFlushFailureRetry(t *testing.T) {
 	}
 }
 
+func TestBboltFlushErrReportsPersistentFailure(t *testing.T) {
+	s := openBucket(t, "w14-flush-err")
+	setPersistFailHook(func() error { return errors.New("injected") })
+	t.Cleanup(func() { setPersistFailHook(nil) })
+	s.Set("k", "retry")
+	if err := FlushErr(); err == nil {
+		t.Fatal("persistent flush failure must be reported")
+	}
+	if got := s.GetString("k"); got != "retry" {
+		t.Fatalf("failed flush lost cached value: %q", got)
+	}
+	setPersistFailHook(nil)
+	if err := FlushErr(); err != nil {
+		t.Fatal("before retry failed: " + err.Error())
+	}
+	got, ok := diskString(s, "k")
+	if !ok || got != "retry" {
+		t.Fatalf("retry did not persist: %q ok=%v", got, ok)
+	}
+}
+
 func TestBboltConcurrentSetGet(t *testing.T) {
 	s := openBucket(t, "w14-conc")
 	var wg sync.WaitGroup

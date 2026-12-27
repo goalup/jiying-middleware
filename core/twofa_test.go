@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -45,6 +46,7 @@ func setupTwoFATest(t *testing.T, name string) {
 		BucketApp, SessionStore = oldBucket, oldStore
 		totpNow = oldNow
 		SetConsolePasswordVerifier(oldVerifier)
+		SetConsoleUserExists(nil)
 		ResetLoginFailures("2fa-mgmt|twofa-user")
 		ResetLoginFailures("2fa-mgmt|twofa-master")
 	})
@@ -77,9 +79,13 @@ func mustTOTP(t *testing.T, secret string, at time.Time) string {
 	return code
 }
 
+func rfcTOTPSecret() string {
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString([]byte("12345678901234567890"))
+}
+
 func seedEnabledTwoFA(t *testing.T, userID string) (string, []string) {
 	t.Helper()
-	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	secret := rfcTOTPSecret()
 	now := fixedTwoFATime(t)
 	rec := &twoFARecord{
 		UserID:           userID,
@@ -111,7 +117,7 @@ func mustSealTwoFA(t *testing.T, secret string) string {
 }
 
 func TestTOTPAlgorithmAndWindow(t *testing.T) {
-	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	secret := rfcTOTPSecret()
 	at := time.Unix(59, 0).UTC()
 	code, step, err := totpAt(secret, at)
 	if err != nil || code != "287082" || step != 1 {
@@ -228,6 +234,17 @@ func TestTwoFASetupPendingExpiryAndEnable(t *testing.T) {
 	codes, err := EnableUserTOTP("u-setup", mustTOTP(t, secret, now))
 	if err != nil || len(codes) != recoveryCodeCount {
 		t.Fatalf("启用失败: codes=%d err=%v", len(codes), err)
+	}
+	rec, err = loadTwoFALocked("u-setup")
+	if err != nil || rec == nil || rec.LastUsedStep != -1 || rec.LastUsedAt != "" {
+		t.Fatalf("启用不应消耗登录步长: rec=%+v err=%v", rec, err)
+	}
+	ok, method, err := VerifyUserTOTP("u-setup", mustTOTP(t, secret, now))
+	if err != nil || !ok || method != "totp" {
+		t.Fatalf("启用后同一步首次验证应通过: ok=%v method=%q err=%v", ok, method, err)
+	}
+	if ok, _, err := VerifyUserTOTP("u-setup", mustTOTP(t, secret, now)); err != nil || ok {
+		t.Fatalf("启用后同一步重放仍应拒绝: ok=%v err=%v", ok, err)
 	}
 	if _, err := EnableUserTOTP("u-setup", mustTOTP(t, secret, now.Add(30*time.Second))); err == nil {
 		t.Fatal("已启用后不应重复启用")
@@ -386,4 +403,185 @@ func TestTwoFAStatusDoesNotExposeSecrets(t *testing.T) {
 	if strings.Contains(string(data), secret) || strings.Contains(string(data), "recovery_hashes") {
 		t.Fatalf("状态泄露敏感字段: %s", data)
 	}
+}
+
+func TestResetUserTOTPLifecycle(t *testing.T) {
+	setupTwoFATest(t, "twofa-reset-lifecycle")
+	seedEnabledTwoFA(t, "u-reset-enabled")
+	wasEnabled, existed, err := ResetUserTOTP("u-reset-enabled")
+	if err != nil || !wasEnabled || !existed {
+		t.Fatalf("已启用记录重置结果异常: wasEnabled=%v existed=%v err=%v", wasEnabled, existed, err)
+	}
+	if UserHasTOTP("u-reset-enabled") {
+		t.Fatal("重置后不应再有已启用 2FA")
+	}
+
+	twoFAMu.Lock()
+	rec := &twoFARecord{UserID: "u-reset-pending"}
+	if _, err := beginTOTPSetupLocked(rec); err != nil {
+		twoFAMu.Unlock()
+		t.Fatal(err)
+	}
+	twoFAMu.Unlock()
+	wasEnabled, existed, err = ResetUserTOTP("u-reset-pending")
+	if err != nil || wasEnabled || !existed {
+		t.Fatalf("pending 记录重置结果异常: wasEnabled=%v existed=%v err=%v", wasEnabled, existed, err)
+	}
+	if status, err := TwoFAStatus("u-reset-pending"); err != nil || status["pending"] == true || status["enabled"] == true {
+		t.Fatalf("pending 记录未清除: %+v err=%v", status, err)
+	}
+
+	wasEnabled, existed, err = ResetUserTOTP("u-reset-missing")
+	if err != nil || wasEnabled || existed {
+		t.Fatalf("不存在记录应返回 false,false,nil: %v %v %v", wasEnabled, existed, err)
+	}
+}
+
+func TestResetUserTOTPOffline(t *testing.T) {
+	setupTwoFATest(t, "twofa-offline")
+	seedEnabledTwoFA(t, "u-offline")
+	existed, err := ResetUserTOTPOffline("u-offline")
+	if err != nil || !existed {
+		t.Fatalf("离线重置应删除记录: existed=%v err=%v", existed, err)
+	}
+	if existed, err := ResetUserTOTPOffline("u-offline"); err != nil || existed {
+		t.Fatalf("重复离线重置应返回不存在: existed=%v err=%v", existed, err)
+	}
+	if existed, err := ResetUserTOTPOffline("  "); err != nil || existed {
+		t.Fatalf("空用户名应忽略: existed=%v err=%v", existed, err)
+	}
+}
+
+func TestTwoFAAdminResetEndpoint(t *testing.T) {
+	setupTwoFATest(t, "twofa-admin-reset")
+	SetConsoleUserExists(func(userID string) bool {
+		return userID == "target" || userID == "pending" || userID == "no-twofa"
+	})
+	SetConsolePasswordVerifier(func(userID, password string) bool {
+		return userID == consoleAdminID && password == "Admin-Pass-19"
+	})
+	before := SessionEpoch("target")
+	targetSecret, targetCodes := seedEnabledTwoFA(t, "target")
+	twoFAMu.Lock()
+	pending := &twoFARecord{UserID: "pending"}
+	if _, err := beginTOTPSetupLocked(pending); err != nil {
+		twoFAMu.Unlock()
+		t.Fatal(err)
+	}
+	twoFAMu.Unlock()
+	masterCookies := consoleSessionCookies(t, consoleAdminID)
+	if err := SetUserRole("ops-user", RoleOps); err != nil {
+		t.Fatal(err)
+	}
+	opsCookies := consoleSessionCookies(t, "ops-user")
+	masterKey, _, err := CreateAPIKey("w19-master-key", RoleMaster, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "username=target&password=Admin-Pass-19&confirm=target"
+
+	anonymous := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset", body, "", nil)
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("匿名应 401: %d %s", anonymous.Code, anonymous.Body.String())
+	}
+	apiKey := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset", body, masterKey, nil)
+	if apiKey.Code != http.StatusForbidden {
+		t.Fatalf("API Key 应 403: %d %s", apiKey.Code, apiKey.Body.String())
+	}
+	nonMaster := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset", body, "", opsCookies)
+	if nonMaster.Code != http.StatusForbidden {
+		t.Fatalf("非 master 会话应 403: %d %s", nonMaster.Code, nonMaster.Body.String())
+	}
+
+	self := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+		"username=admin&password=Admin-Pass-19&confirm=admin", "", masterCookies)
+	if self.Code != http.StatusOK || !strings.Contains(self.Body.String(), "不能通过管理员接口重置当前登录账号") {
+		t.Fatalf("不得重置当前账号: %d %s", self.Code, self.Body.String())
+	}
+	badConfirm := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+		"username=target&password=Admin-Pass-19&confirm=other", "", masterCookies)
+	if !strings.Contains(badConfirm.Body.String(), "请输入要重置的用户名以确认") {
+		t.Fatalf("确认不匹配应失败: %s", badConfirm.Body.String())
+	}
+	badPassword := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+		"username=target&password=wrong&confirm=target", "", masterCookies)
+	if !strings.Contains(badPassword.Body.String(), "当前管理员密码不正确") {
+		t.Fatalf("密码错误应失败: %s", badPassword.Body.String())
+	}
+	missing := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+		"username=missing&password=Admin-Pass-19&confirm=missing", "", masterCookies)
+	if !strings.Contains(missing.Body.String(), "目标用户不存在") {
+		t.Fatalf("不存在目标应失败: %s", missing.Body.String())
+	}
+	noTwoFA := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+		"username=no-twofa&password=Admin-Pass-19&confirm=no-twofa", "", masterCookies)
+	if !strings.Contains(noTwoFA.Body.String(), "该账号未启用两步验证") {
+		t.Fatalf("未启用目标应失败: %s", noTwoFA.Body.String())
+	}
+
+	crossSite := httptest.NewRequest(http.MethodPost, "/jiying/api/security/2fa/reset", strings.NewReader(body))
+	crossSite.Host = "console.example"
+	crossSite.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	crossSite.Header.Set("Origin", "https://attacker.example")
+	for _, c := range masterCookies {
+		crossSite.AddCookie(c)
+	}
+	crossSiteRec := httptest.NewRecorder()
+	Server.ServeHTTP(crossSiteRec, crossSite)
+	if crossSiteRec.Code != http.StatusForbidden || !strings.Contains(crossSiteRec.Body.String(), "跨站请求被拒绝") {
+		t.Fatalf("应拒绝跨站请求: %d %s", crossSiteRec.Code, crossSiteRec.Body.String())
+	}
+
+	ok := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset", body, "", masterCookies)
+	if ok.Code != http.StatusOK || !strings.Contains(ok.Body.String(), `"reset":true`) || !strings.Contains(ok.Body.String(), `"was_enabled":true`) {
+		t.Fatalf("管理员重置失败: %d %s", ok.Code, ok.Body.String())
+	}
+	if UserHasTOTP("target") {
+		t.Fatal("管理员重置后目标 2FA 仍启用")
+	}
+	if SessionEpoch("target") <= before {
+		t.Fatal("管理员重置后目标会话代次未失效")
+	}
+
+	pendingBody := "username=pending&password=Admin-Pass-19&confirm=pending"
+	pendingRec := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset", pendingBody, "", masterCookies)
+	if pendingRec.Code != http.StatusOK || !strings.Contains(pendingRec.Body.String(), `"was_enabled":false`) {
+		t.Fatalf("pending 目标重置失败: %d %s", pendingRec.Code, pendingRec.Body.String())
+	}
+	again := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset", body, "", masterCookies)
+	if !strings.Contains(again.Body.String(), "该账号未启用两步验证") {
+		t.Fatalf("重复重置应提示未启用: %s", again.Body.String())
+	}
+	for i := 0; i < loginMaxFailures; i++ {
+		rec := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+			"username=target&password=wrong&confirm=target", "", masterCookies)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("限流前请求应保持 HTTP 200: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	limited := consoleBoundaryRequest(t, http.MethodPost, "/jiying/api/security/2fa/reset",
+		"username=target&password=Admin-Pass-19&confirm=target", "", masterCookies)
+	if !strings.Contains(limited.Body.String(), "尝试次数过多") {
+		t.Fatalf("达到阈值后应限流: %s", limited.Body.String())
+	}
+
+	sensitive := append([]string{"Admin-Pass-19", targetSecret}, targetCodes...)
+	seenSuccess, seenFailure := false, false
+	for _, entry := range ListAudit(500) {
+		switch entry.Action {
+		case "2fa.admin.reset":
+			seenSuccess = true
+		case "2fa.admin.reset.fail":
+			seenFailure = true
+		}
+		for _, value := range sensitive {
+			if strings.Contains(entry.Detail, value) || strings.Contains(entry.Result, value) {
+				t.Fatalf("审计泄露敏感信息: %+v", entry)
+			}
+		}
+	}
+	if !seenSuccess || !seenFailure {
+		t.Fatalf("审计缺少成功/失败记录: success=%v failure=%v", seenSuccess, seenFailure)
+	}
+	ResetLoginFailures("2fa-admin-reset|" + consoleAdminID)
 }

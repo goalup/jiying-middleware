@@ -65,12 +65,16 @@ const (
 var errTwoFANotEnabled = errors.New("尚未启用两步验证")
 
 var (
-	twoFAMu          sync.Mutex
-	twoFABucket      Bucket
-	twoFABucketKey   string
-	twoFAChallengeBk Bucket
-	twoFAChallengeID string
-	twoFAVerifier    struct {
+	twoFAMu           sync.Mutex
+	twoFABucket       Bucket
+	twoFABucketKey    string
+	twoFAChallengeBk  Bucket
+	twoFAChallengeID  string
+	consoleUserExists struct {
+		sync.RWMutex
+		fn func(userID string) bool
+	}
+	twoFAVerifier struct {
 		sync.RWMutex
 		fn func(userID, password string) bool
 	}
@@ -88,6 +92,30 @@ func verifyConsolePassword(userID, password string) bool {
 	fn := twoFAVerifier.fn
 	twoFAVerifier.RUnlock()
 	return fn != nil && fn(userID, password)
+}
+
+// SetConsoleUserExists 注册用户存在性检查；传入 nil 可清除。
+func SetConsoleUserExists(fn func(userID string) bool) {
+	consoleUserExists.Lock()
+	consoleUserExists.fn = fn
+	consoleUserExists.Unlock()
+}
+
+func hasConsoleUser(userID string) (bool, bool) {
+	consoleUserExists.RLock()
+	fn := consoleUserExists.fn
+	consoleUserExists.RUnlock()
+	if fn == nil {
+		return false, false
+	}
+	return fn(userID), true
+}
+
+// CurrentConsoleUserExists 返回当前注册的用户存在性检查，供测试保存和恢复全局注入。
+func CurrentConsoleUserExists() func(userID string) bool {
+	consoleUserExists.RLock()
+	defer consoleUserExists.RUnlock()
+	return consoleUserExists.fn
 }
 
 func twoFABucketHandle() Bucket {
@@ -530,8 +558,9 @@ func enableUserTOTPLocked(rec *twoFARecord, code string) ([]string, error) {
 	rec.Secret = plainSecret
 	rec.Enabled = true
 	rec.EnabledAt = now.Format(time.RFC3339)
-	rec.LastUsedStep = matchedStep
-	rec.LastUsedAt = now.Format(time.RFC3339)
+	// 启用确认不代表完成一次登录/敏感操作，不占用当前时间步。
+	rec.LastUsedStep = -1
+	rec.LastUsedAt = ""
 	rec.RecoveryHashes = hashes
 	rec.PendingSecret = ""
 	rec.PendingExpiresAt = 0
@@ -854,6 +883,50 @@ func twoFAFail(c *gin.Context, msg, action, detail string) {
 	jiyingErr(c, msg)
 }
 
+// ResetUserTOTP 删除指定账号的 2FA 记录（含已启用记录或待确认绑定）。
+// wasEnabled 表示删除前是否处于已启用状态；existed 表示删除前是否存在任意 2FA 记录。
+func ResetUserTOTP(userID string) (wasEnabled bool, existed bool, err error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return false, false, nil
+	}
+	twoFAMu.Lock()
+	defer twoFAMu.Unlock()
+	rec, err := loadTwoFALocked(userID)
+	if err != nil {
+		return false, false, err
+	}
+	if rec == nil {
+		return false, false, nil
+	}
+	if err := deleteTwoFALocked(userID); err != nil {
+		return false, false, err
+	}
+	return rec.Enabled, true, nil
+}
+
+// ResetUserTOTPOffline 直接通过本地桶删除指定账号的 2FA 记录，供停服后的 CLI 使用；
+// 不初始化 HTTP、插件、定时任务或其他子系统。调用方需 FlushBucketWritesErr()。
+func ResetUserTOTPOffline(userID string) (existed bool, err error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return false, nil
+	}
+	b, err := MakeBucket(twoFABucketName, 6)
+	if err != nil {
+		return false, fmt.Errorf("打开两步验证存储失败（请先停止正在运行的 jymw 服务并确认数据目录正确）: %w", err)
+	}
+	if b == nil {
+		return false, fmt.Errorf("打开两步验证存储失败（请先停止正在运行的 jymw 服务并确认数据目录正确）")
+	}
+	key := "user:" + userID
+	if b.GetString(key) == "" {
+		return false, nil
+	}
+	b.Delete(key)
+	return true, nil
+}
+
 func registerTwoFAApi() {
 	g := Server.Group("/jiying/api/security/2fa", requireLogin)
 	g.GET("", requireConsoleSession, func(c *gin.Context) {
@@ -987,6 +1060,62 @@ func registerTwoFAApi() {
 		ResetLoginFailures(key)
 		RecordAudit(userID, "2fa.recovery.regenerate", userID, "恢复码已重新生成", "成功")
 		jiyingJSON(c, gin.H{"recovery_codes": codes})
+	})
+	g.POST("/reset", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
+		username := strings.TrimSpace(c.PostForm("username"))
+		password := c.PostForm("password")
+		confirm := strings.TrimSpace(c.PostForm("confirm"))
+		actor := consoleUser(c)
+		if username == "" {
+			jiyingErr(c, "用户名不能为空")
+			return
+		}
+		if username == actor {
+			jiyingErr(c, "不能通过管理员接口重置当前登录账号；请使用账号安全面板或离线重置")
+			return
+		}
+		if confirm != username {
+			jiyingErr(c, "请输入要重置的用户名以确认")
+			return
+		}
+		guardKey := "2fa-admin-reset|" + actor
+		if !ReserveLoginAttempt(guardKey) {
+			RecordAudit(actor, "2fa.admin.reset.fail", username, "触发限流", "失败")
+			jiyingErr(c, "尝试次数过多，请稍后重试")
+			return
+		}
+		if !verifyConsolePassword(actor, password) {
+			RecordAudit(actor, "2fa.admin.reset.fail", username, "密码错误", "失败")
+			jiyingErr(c, "当前管理员密码不正确")
+			return
+		}
+		matches, available := hasConsoleUser(username)
+		if !available {
+			RecordAudit(actor, "2fa.admin.reset.fail", username, "用户校验不可用", "失败")
+			jiyingErr(c, "用户校验暂不可用，请稍后重试")
+			return
+		}
+		if !matches {
+			RecordAudit(actor, "2fa.admin.reset.fail", username, "目标用户不存在", "失败")
+			jiyingErr(c, "目标用户不存在")
+			return
+		}
+		wasEnabled, existed, err := ResetUserTOTP(username)
+		if err != nil {
+			logTwoFAInternalError("admin-reset", err)
+			RecordAudit(actor, "2fa.admin.reset.fail", username, "状态异常", "失败")
+			jiyingErr(c, "重置失败，请稍后重试")
+			return
+		}
+		if !existed {
+			RecordAudit(actor, "2fa.admin.reset.fail", username, "未启用两步验证", "失败")
+			jiyingErr(c, "该账号未启用两步验证")
+			return
+		}
+		BumpSessionEpoch(username)
+		ResetLoginFailures(guardKey)
+		RecordAudit(actor, "2fa.admin.reset", username, "已清除两步验证并失效会话", "成功")
+		jiyingJSON(c, gin.H{"username": username, "reset": true, "was_enabled": wasEnabled})
 	})
 }
 

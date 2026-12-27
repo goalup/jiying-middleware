@@ -30,17 +30,39 @@ func setupSysBucket(t *testing.T, name string) core.Bucket {
 
 func setupLoginTest(t *testing.T, name string) {
 	t.Helper()
+	setupRouteTest(t, name, false)
+}
+
+func setupUserLoginTest(t *testing.T, name string) {
+	t.Helper()
+	setupRouteTest(t, name, true)
+}
+
+func setupRouteTest(t *testing.T, name string, withUsers bool) {
+	t.Helper()
 	setupSysBucket(t, name)
 	oldStore, oldServer := core.SessionStore, core.Server
 	oldUsers := append([]*users.User(nil), users.GetAll()...)
+	oldExists := core.CurrentConsoleUserExists()
 	users.SetUsers(nil)
+	u := users.NewUser()
+	u.ID = "admin"
+	u.Disable = false
+	u.NickName = "管理员"
+	users.SetUsers([]*users.User{u})
 	core.SetConsolePasswordVerifier(func(userID, password string) bool {
 		u := users.VerifyPassword(userID, password)
 		return u != nil && u.ID == userID && !u.Disable
 	})
+	core.SetConsoleUserExists(func(userID string) bool {
+		return users.GetUser(userID) != nil
+	})
 	core.SessionStore = sessions.NewCookieStore(securecookie.GenerateRandomKey(32))
 	core.Server = gin.New()
 	initLogin()
+	if withUsers {
+		initUsers()
+	}
 	t.Cleanup(func() {
 		core.SessionStore, core.Server = oldStore, oldServer
 		for _, key := range []string{
@@ -60,6 +82,7 @@ func setupLoginTest(t *testing.T, name string) {
 			core.ResetLoginFailures("2fa-mgmt|" + key)
 		}
 		core.SetConsolePasswordVerifier(nil)
+		core.SetConsoleUserExists(oldExists)
 		users.SetUsers(oldUsers)
 	})
 }
@@ -74,6 +97,27 @@ func createLoginUser(t *testing.T, username, password string) {
 	t.Cleanup(func() {
 		users.SetUsers(oldUsers)
 	})
+}
+
+func directSessionCookies(t *testing.T, userID string) []*http.Cookie {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "console.example"
+	sess, err := core.SessionStore.Get(req, "jiying_session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Values["user"] = userID
+	sess.Values["epoch"] = core.SessionEpoch(userID)
+	if err := sess.Save(req, rec); err != nil {
+		t.Fatal(err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("未签发测试会话 Cookie")
+	}
+	return cookies
 }
 
 func loginRequest(t *testing.T, method, path, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {

@@ -50,14 +50,16 @@ var (
 	cachesMu sync.Mutex
 	caches   = map[string]*bucketCache{}
 
-	flushMu     sync.Mutex
-	flushCond   = sync.NewCond(&flushMu)
-	flushDirty  bool
-	flushNow    bool
-	writeSeq    uint64
-	flushedSeq  uint64
-	flusherOnce sync.Once
-	flushKick   = make(chan struct{}, 1)
+	flushMu        sync.Mutex
+	flushCond      = sync.NewCond(&flushMu)
+	flushDirty     bool
+	flushNow       bool
+	writeSeq       uint64
+	flushedSeq     uint64
+	flushFailedSeq uint64
+	flushErr       error
+	flusherOnce    sync.Once
+	flushKick      = make(chan struct{}, 1)
 
 	// persistFailHook 仅测试注入：返回非 nil 时跳过落盘并视为失败。
 	persistFailHook func() error
@@ -184,6 +186,10 @@ func Flush() {
 	flushMu.Unlock()
 	kickFlusher()
 	flushMu.Lock()
+	if flushFailedSeq >= target {
+		flushFailedSeq = 0
+		flushErr = nil
+	}
 	for flushedSeq < target {
 		flushNow = true
 		flushCond.Broadcast()
@@ -196,6 +202,47 @@ func Flush() {
 		flushCond.Wait()
 	}
 	flushMu.Unlock()
+}
+
+// FlushErr 阻塞到调用时写入落盘，并报告仍无法持久化的错误。
+func FlushErr() error {
+	if db == nil {
+		return nil
+	}
+	flushMu.Lock()
+	target := writeSeq
+	if flushFailedSeq >= target {
+		flushFailedSeq = 0
+		flushErr = nil
+	}
+	flushNow = true
+	flushCond.Broadcast()
+	flushMu.Unlock()
+	kickFlusher()
+	flushMu.Lock()
+	for flushedSeq < target {
+		if flushFailedSeq >= target {
+			err := flushErr
+			flushMu.Unlock()
+			return err
+		}
+		flushNow = true
+		flushCond.Broadcast()
+		flushMu.Unlock()
+		kickFlusher()
+		flushMu.Lock()
+		if flushedSeq >= target || flushFailedSeq >= target {
+			break
+		}
+		flushCond.Wait()
+	}
+	if flushedSeq >= target {
+		flushMu.Unlock()
+		return nil
+	}
+	err := flushErr
+	flushMu.Unlock()
+	return err
 }
 
 func kickFlusher() {
@@ -322,6 +369,10 @@ func flushAll() {
 	items, snapshotSeq := snapshotDirty()
 	if len(items) == 0 {
 		flushMu.Lock()
+		if snapshotSeq >= flushFailedSeq {
+			flushFailedSeq = 0
+			flushErr = nil
+		}
 		if writeSeq == snapshotSeq {
 			flushDirty = false
 		}
@@ -336,13 +387,20 @@ func flushAll() {
 		fmt.Fprintf(os.Stderr, "boltdb flush failed: %v\n", err)
 		restoreDirty(items)
 		flushMu.Lock()
+		flushFailedSeq = snapshotSeq
+		flushErr = err
 		flushDirty = true
 		flushCond.Broadcast()
 		flushMu.Unlock()
 		time.Sleep(flushInterval)
+		kickFlusher()
 		return
 	}
 	flushMu.Lock()
+	if snapshotSeq >= flushFailedSeq {
+		flushFailedSeq = 0
+		flushErr = nil
+	}
 	if flushedSeq < snapshotSeq {
 		flushedSeq = snapshotSeq
 	}

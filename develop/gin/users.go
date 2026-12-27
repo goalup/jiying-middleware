@@ -1,6 +1,7 @@
 package gin
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,6 +37,13 @@ func ListUsers(c *gin.Context) {
 		})
 	}
 	jsonOK(c, data)
+}
+
+func usersAuditActor(c *gin.Context) string {
+	if u := CurrentUser(c); u != nil {
+		return u.ID
+	}
+	return "unknown"
 }
 
 func SaveUser(c *gin.Context) {
@@ -91,6 +99,21 @@ func SaveUser(c *gin.Context) {
 	if !created && (password != "" || u.Disable) {
 		core.BumpSessionEpoch(username)
 	}
+	if !created && password != "" {
+		wasEnabled, existed, err := core.ResetUserTOTP(username)
+		if err != nil {
+			log.Printf("管理员重置用户 %s 密码后清理两步验证失败: %v", username, err)
+			core.RecordAudit(usersAuditActor(c), "2fa.reset.fail", username, "管理员重置密码后清理失败", "失败")
+			jsonErr(c, "密码已更新，但清理两步验证记录失败，请重试或使用离线重置")
+			return
+		}
+		result := "无记录"
+		if existed {
+			result = "已清除"
+		}
+		core.RecordAudit(usersAuditActor(c), "2fa.reset", username, "管理员重置密码清理", result)
+		_ = wasEnabled
+	}
 	core.GetMyLog().Info("用户 %s 已保存", username)
 	jsonOK(c, nil)
 }
@@ -103,6 +126,19 @@ func DeleteUser(c *gin.Context) {
 	}
 	u := users.GetUser(username)
 	if u == nil {
+		wasEnabled, existed, err := core.ResetUserTOTP(username)
+		if err != nil {
+			log.Printf("删除用户 %s 的孤儿两步验证记录失败: %v", username, err)
+			core.RecordAudit(usersAuditActor(c), "2fa.reset.fail", username, "删除用户后清理失败", "失败")
+			jsonErr(c, "用户已删除，但清理两步验证记录失败，请重试删除或使用离线重置")
+			return
+		}
+		result := "无记录"
+		if existed {
+			result = "已清除"
+		}
+		_ = wasEnabled
+		core.RecordAudit(usersAuditActor(c), "2fa.reset", username, "删除用户清理", result)
 		jsonOK(c, nil)
 		return
 	}
@@ -112,6 +148,19 @@ func DeleteUser(c *gin.Context) {
 	}
 	dropUserFromMemory(username)
 	core.BumpSessionEpoch(username)
+	wasEnabled, existed, err := core.ResetUserTOTP(username)
+	if err != nil {
+		log.Printf("删除用户 %s 后清理两步验证失败: %v", username, err)
+		core.RecordAudit(usersAuditActor(c), "2fa.reset.fail", username, "删除用户后清理失败", "失败")
+		jsonErr(c, "用户已删除，但清理两步验证记录失败，请重试删除或使用离线重置")
+		return
+	}
+	result := "无记录"
+	if existed {
+		result = "已清除"
+	}
+	_ = wasEnabled
+	core.RecordAudit(usersAuditActor(c), "2fa.reset", username, "删除用户清理", result)
 	core.GetMyLog().Info("用户 %s 已删除", username)
 	jsonOK(c, nil)
 }

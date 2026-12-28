@@ -1,0 +1,22 @@
+name: w22-apply-bundle
+on:
+  push:
+    branches: [w22-apply-bundle]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 260924-fix-audit-hardening
+          fetch-depth: 0
+      - name: Apply bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://aka.doubaocdn.com/s/Sur96UpbJy" -o /tmp/w22.bundle
+          echo "1f290ca566bf619a7fc86f13077fad26a6f99d9a5c241c9cb1eae2ba63d3d4a0  /tmp/w22.bundle" | sha256sum -c -
+          git bundle verify /tmp/w22.bundle
+          git fetch /tmp/w22.bundle 260924-fix-audit-hardening:refs/heads/w22-target
+          git push origin refs/heads/w22-target:refs/heads/260924-fix-audit-hardening

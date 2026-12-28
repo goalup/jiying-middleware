@@ -1,0 +1,25 @@
+name: apply-wave21-bundle
+
+on:
+  push:
+    branches: [w21-apply-bundle]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 260924-fix-audit-hardening
+          fetch-depth: 0
+      - name: Apply verified Wave 21 bundle
+        run: |
+          curl -fsSL -m 60 -o /tmp/w21.bundle https://aka.doubaocdn.com/s/HFDlPt9fUE
+          echo "60693e6c3d44337b9e6edb4b18d8306fe5795c0d30dc61e91f7310bc4a399c3d  /tmp/w21.bundle" | sha256sum -c -
+          git fetch /tmp/w21.bundle 260924-fix-audit-hardening
+          git checkout -B 260924-fix-audit-hardening FETCH_HEAD
+          git push origin 260924-fix-audit-hardening

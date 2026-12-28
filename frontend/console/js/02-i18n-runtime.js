@@ -503,7 +503,9 @@
     bootstrap.Toast.getOrCreateInstance(el, { delay: trace ? 8000 : 3200 }).show();
   }
   // 弹窗基于 Bootstrap Modal：自带遮罩、焦点圈定、Esc 关闭与滚动锁定。
-  function showModal(title, bodyHTML, actionsHTML) {
+  function showModal(title, bodyHTML, actionsHTML, dialogClass) {
+    var dlg = document.querySelector("#modal .modal-dialog");
+    if (dlg) dlg.className = "modal-dialog modal-dialog-centered" + (dialogClass ? " " + dialogClass : "");
     $("#modalTitle").textContent = title;
     $("#modalBody").innerHTML = bodyHTML;
     $("#modalFoot").innerHTML = actionsHTML || '<button class="btn btn-ghost" data-bs-dismiss="modal">关闭</button>';

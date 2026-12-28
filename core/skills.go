@@ -98,6 +98,9 @@ func InstallSkill(name, content string) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
+	if prev, err := os.ReadFile(full); err == nil && len(prev) > 0 {
+		saveRevisionQuiet("skill", filepath.Base(name), string(prev))
+	}
 	if err := os.Rename(tmpName, full); err != nil {
 		_ = os.Remove(tmpName)
 		return err
@@ -216,6 +219,9 @@ func registerSkillsAPI() {
 	})
 	g.POST("/skill/delete", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		name := strings.TrimSpace(c.PostForm("name"))
+		if detail, err := ReadSkill(name); err == nil && detail.Content != "" {
+			saveRevisionQuiet("skill", detail.Name, detail.Content)
+		}
 		if err := DeleteSkill(name); err != nil {
 			RecordAudit(consoleUser(c), "skill.delete", name, "", "失败: "+err.Error())
 			jiyingErr(c, err.Error())

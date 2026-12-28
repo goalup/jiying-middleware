@@ -2,7 +2,10 @@
   /* ---------- Agent 工作台 ---------- */
   function renderAgent() {
     var cont = $("#view-agent");
-    cont.innerHTML = '<div class="page-head"><div><h2>Agent 工作台</h2><p>薄 Agent 配置与在线试跑，模型只负责选功能与填参数</p></div></div>'
+    cont.innerHTML = '<div class="page-head"><div><h2>Agent 工作台</h2><p>薄 Agent 配置与在线试跑，模型只负责选功能与填参数；工具可在面板内直接编写、试跑与维护</p></div><div class="spacer"></div>'
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("go", ["scripts"]) + '>插件管理 →</button>'
+      + (canManageCode() ? '<button class="btn btn-primary btn-sm" id="ag_new_tool">新建 Agent 工具</button>' : '<button class="btn btn-primary btn-sm" id="ag_new_tool" disabled' + codeManageTitle() + '>新建 Agent 工具</button>')
+      + '</div>'
       + '<div class="grid grid-2">'
       + '<div class="panel"><div class="panel-head"><h3>模型配置</h3><span class="hint">仅主控可改</span></div><div class="panel-body" id="agentCfg">' + loadingState() + '</div></div>'
       + '<div class="panel"><div class="panel-head"><h3>试跑</h3><span class="hint">不经过即应会话</span></div><div class="panel-body">'
@@ -12,9 +15,14 @@
       + '<button class="btn btn-primary btn-sm" id="ag_run">运行</button></div>'
       + '<pre class="mono rl-out" id="ag_out">等待运行…</pre>'
       + "</div></div>"
-      + '<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>工具契约</h3><span class="hint">由功能与插件清单生成的 JSON Schema</span></div><div class="panel-body" id="agentTools">' + loadingState() + '</div></div>'
+      + '<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>工具契约</h3><span class="hint">由已启用功能与插件清单生成；工具参数在插件的「工具参数」中声明</span><div class="spacer"></div>'
+      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" id="ag_new_tool2">新建 Agent 工具</button>' : '')
+      + '</div><div class="panel-body" id="agentTools">' + loadingState() + '</div></div>'
       + "</div>";
     $("#ag_run").addEventListener("click", runAgent);
+    var nt = $("#ag_new_tool"), nt2 = $("#ag_new_tool2");
+    if (nt) nt.addEventListener("click", openNewAgentTool);
+    if (nt2) nt2.addEventListener("click", openNewAgentTool);
     loadAgentConfig();
     loadAgentTools();
   }
@@ -61,20 +69,47 @@
     }).catch(function () { errorState($("#agentCfg"), "robot", "Agent 配置加载失败", "网络异常，请检查服务状态。", loadAgentConfig); });
   }
   function loadAgentTools() {
-    api("/jiying/api/agent/tools").then(function (r) {
-      var box = $("#agentTools");
+    var box = $("#agentTools");
+    Promise.all([
+      api("/jiying/api/agent/tools"),
+      api("/jiying/api/features", { silent: true }).catch(function () { return { code: 200, data: [] }; })
+    ]).then(function (res) {
+      box = $("#agentTools");
       if (!box) return;
+      var r = res[0], fr = res[1];
       if (r.code !== 200) { errorState(box, "toggles", r.code === 403 ? "权限不足" : "工具列表加载失败", r.msg || r.message, loadAgentTools); return; }
       var list = r.data ? r.data : [];
-      if (!list.length) { box.innerHTML = emptyState("toggles", "暂无可调用功能", "启用功能或安装插件后，Agent 会自动获得对应工具。", '<button class="btn btn-primary btn-sm" id="agentToolsEmptyGo">去功能管理</button>'); var b = $("#agentToolsEmptyGo"); if (b) b.addEventListener("click", function () { switchView("features"); }); return; }
+      var fmap = {};
+      ((fr && fr.code === 200 && fr.data) || []).forEach(function (f) { fmap[f.name] = f; });
+      if (!list.length) {
+        var acts = (canManageCode() ? '<button class="btn btn-primary btn-sm" id="agentToolsEmptyNew">新建 Agent 工具</button>' : '')
+          + '<button class="btn btn-ghost btn-sm" id="agentToolsEmptyGo">去功能管理</button>';
+        box.innerHTML = emptyState("toggles", "暂无可调用功能", "点击「新建 Agent 工具」在面板内编写并发布插件，或去功能管理启用已有功能。", acts);
+        var bn = $("#agentToolsEmptyNew"), bg = $("#agentToolsEmptyGo");
+        if (bn) bn.addEventListener("click", openNewAgentTool);
+        if (bg) bg.addEventListener("click", function () { switchView("features"); });
+        return;
+      }
       box.innerHTML = '<div class="list">' + list.map(function (t) {
         var params = (t.params && t.params.length) ? t.params.join(" / ") : "args";
-        var badges = t.scope === "master" ? ' <span class="badge badge-warn">主控</span>' : "";
+        var f = fmap[t.feature] || null;
+        var badges = "";
+        if (f) badges += ' <span class="badge ' + (f.kind === "script" ? "badge-info" : "badge-off") + '">' + esc(FEATURE_KIND[f.kind] || f.kind || "-") + "</span>";
+        if (t.scope === "master") badges += ' <span class="badge badge-warn">主控</span>';
         if (t.identity === "user") badges += ' <span class="badge badge-info">用户身份</span>';
-        return '<div class="list-item"><div class="grow"><div class="name">' + esc(t.feature) + ' <span class="badge badge-off">' + esc(t.tool) + '</span>' + badges + '</div>'
-          + '<div class="desc">' + esc(t.description || "") + ' · 参数 ' + esc(params) + '</div></div></div>';
+        var ops = '<button class="btn btn-ghost btn-sm" ' + rlActAttr("runFeature", [t.feature]) + '>试跑</button>';
+        if (f && f.kind === "script" && canManageCode()) {
+          ops += '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editPluginOf", [encodeURIComponent(f.target || "")]) + '>编辑插件</button>';
+        } else if (f && f.kind === "http") {
+          ops += '<button class="btn btn-ghost btn-sm" ' + rlActAttr("featureDetail", [t.feature]) + '>编辑配置</button>';
+        } else if (!f) {
+          ops += '<span class="badge badge-warn">来源功能不存在</span>';
+        }
+        return '<div class="list-item"><div class="grow"><div class="name">' + esc(t.feature) + ' <span class="badge badge-off">' + esc(t.tool) + "</span>" + badges + "</div>"
+          + '<div class="desc">' + esc(t.description || "") + " · 参数 " + esc(params) + "</div></div>"
+          + '<div class="actions">' + ops + "</div></div>";
       }).join("") + "</div>";
-    }).catch(function () { errorState($("#agentTools"), "toggles", "工具列表加载失败", "网络异常，请检查服务状态。", loadAgentTools); });
+    }).catch(function () { box = $("#agentTools"); if (box) errorState(box, "toggles", "工具列表加载失败", "网络异常，请检查服务状态。", loadAgentTools); });
   }
   function saveAgentConfig() {
     var form = {

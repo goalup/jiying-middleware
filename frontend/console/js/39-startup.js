@@ -219,6 +219,8 @@
     refreshHome: refreshHome,
     pickConv: pickConv,
     editScript: editScript,
+    scriptHistory: scriptHistory,
+    openNewAgentTool: openNewAgentTool,
     scriptConfig: openScriptConfig,
     editPluginOf: editPluginOf,
     runScript: runScript,

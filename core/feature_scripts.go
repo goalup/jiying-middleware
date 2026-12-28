@@ -133,6 +133,9 @@ func InstallScript(name, content string) error {
 	}
 	// 第二步：原子改名落到 scripts 目录，避免中途崩溃留下半个脚本。
 	prev, hadPrev := readFileIfExists(full)
+	if hadPrev {
+		saveRevisionQuiet("script", filepath.Base(name), string(prev))
+	}
 	if err := os.Rename(tmpName, full); err != nil {
 		_ = os.Remove(tmpName)
 		return err

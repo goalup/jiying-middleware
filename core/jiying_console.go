@@ -23,6 +23,8 @@ func init() {
 	registerTwoFAApi()
 	registerAIDocs()
 	registerSkillsAPI()
+	registerRevisionAPI()
+	registerScriptAuthoringAPI()
 	registerAgentAPI()
 	registerMarketAPI()
 	registerDingTalkAPI()

@@ -1144,7 +1144,118 @@ code {
   .page, .panel, .tile .t-val.rl-flash { animation: none !important; transition: none !important; }
   .rl-skel span { animation: none !important; }
 }
-/* 50-responsive.css: 控制台样式源分片（构建时按顺序拼接）。 */
+/* 45-authoring.css: 控制台源分片（构建时按顺序拼接）。 */
+/* ---------- 插件 / Agent 工具创作工作台 ---------- */
+.modal-dialog.modal-wide {
+  max-width: 980px;
+  width: calc(100vw - 28px);
+}
+.modal-dialog.modal-wide .modal-body { max-height: 72vh; }
+.author-workbench .field { margin-bottom: 10px; }
+.author-workbench .field > label { display: block; margin-bottom: 4px; font-size: 11.5px; color: var(--muted); }
+.author-tabs { margin-bottom: 12px; }
+.author-count { color: var(--primary); font-weight: 600; }
+.author-pane[hidden] { display: none !important; }
+.author-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.author-row { display: grid; gap: 6px; align-items: center; }
+.author-row.param-row { grid-template-columns: 190px 1fr 64px; }
+.author-row.config-row { grid-template-columns: 140px 120px 190px 1fr 64px; }
+.author-row .input, .author-row .select { min-width: 0; width: 100%; }
+.author-del { color: var(--err, #e5534b); border-color: var(--line); white-space: nowrap; }
+.author-empty {
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.author-advanced, .author-docs {
+  margin: 10px 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+}
+.author-advanced summary, .author-docs summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.author-advanced[open] summary { margin-bottom: 10px; }
+.author-inline-checks { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin: 4px 0 4px; }
+.author-code-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.author-snippet { max-width: 230px; width: auto; }
+.code-shell {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.code-shell:focus-within { border-color: var(--primary); }
+.code-gutter {
+  margin: 0;
+  padding: 10px 6px 10px 0;
+  text-align: right;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  background: var(--panel-2);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  user-select: none;
+  white-space: pre;
+  min-height: 320px;
+  max-height: 420px;
+}
+.code-shell .code-editor,
+.code-shell .author-code {
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  padding: 10px 12px;
+  min-height: 320px;
+  max-height: 420px;
+  resize: vertical;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  width: 100%;
+  white-space: pre;
+  overflow: auto;
+}
+.author-doc-grid { gap: 12px; margin-top: 8px; }
+.author-docs h4 { font-size: 11.5px; margin: 0 0 4px; color: var(--text); }
+.author-docs pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+.author-foot-note { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+.rev-row { border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); }
+.rev-head { display: flex; gap: 8px; align-items: center; }
+.rev-head .grow { flex: 1; min-width: 0; }
+.rev-content { margin-top: 8px; max-height: 240px; }
+@media (max-width: 767px) {
+  .modal-dialog.modal-wide { max-width: calc(100vw - 12px); width: calc(100vw - 12px); }
+  .modal-dialog.modal-wide .modal-body { max-height: 68vh; }
+  .author-row.param-row, .author-row.config-row { grid-template-columns: 1fr 1fr; }
+  .author-row .author-del { grid-column: 1 / -1; justify-self: end; }
+  .code-gutter, .code-shell .code-editor, .code-shell .author-code { min-height: 240px; max-height: 320px; }
+  .author-doc-grid { grid-template-columns: 1fr; }
+  .rev-head { flex-wrap: wrap; }
+}/* 50-responsive.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 响应式 ---------- */
 @media (max-width: 1100px) { .content { padding: 18px; } }
 @media (max-width: 700px) {

@@ -382,7 +382,7 @@ func jiyingAPIScriptGet(c *gin.Context) {
 		jiyingErr(c, "读取失败: "+err.Error())
 		return
 	}
-	jiyingJSON(c, gin.H{"name": filepathBase(name), "lang": scriptLangOf(name), "content": string(data)})
+	jiyingJSON(c, gin.H{"name": filepathBase(name), "lang": scriptLangOf(name), "content": string(data), "manifest": ParsePluginManifest(string(data))})
 }
 
 func jiyingAPIScriptInstall(c *gin.Context) {
@@ -397,21 +397,12 @@ func jiyingAPIScriptInstall(c *gin.Context) {
 		jiyingErr(c, msg)
 		return
 	}
-	if err := InstallScript(name, code); err != nil {
+	base, err := installScriptAndSyncFeature(name, code)
+	if err != nil {
 		RecordAudit(consoleUser(c), "script.install", name, "", "失败: "+err.Error())
 		jiyingErr(c, "安装失败: "+err.Error())
 		return
 	}
-	base := filepathBase(name)
-	title, scope := scriptFeatureNameScope(base, code)
-	m := ParsePluginManifest(code)
-	feature := Feature{Name: title, Kind: "script", Target: base, Scope: scope, Identity: "app", Enabled: true, Class: m.Class, Apps: m.Apps}
-	// 控制台手动设置过的应用范围优先保留，避免更新插件代码后丢失按应用分发配置。
-	if prev, ok := getFeatureRaw(title); ok && prev.AppsLocked {
-		feature.Apps = prev.Apps
-		feature.AppsLocked = true
-	}
-	_ = UpsertFeature(feature)
 	RecordAudit(consoleUser(c), "script.install", base, fmt.Sprintf("%d 字节", len(code)), "成功")
 	jiyingJSON(c, "脚本已安装 "+base)
 }
@@ -424,6 +415,9 @@ func jiyingAPIScriptDelete(c *gin.Context) {
 		return
 	}
 	data, _ := os.ReadFile(full)
+	if len(data) > 0 {
+		saveRevisionQuiet("script", filepathBase(name), string(data))
+	}
 	title, _ := scriptFeatureNameScope(name, string(data))
 	if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
 		RecordAudit(consoleUser(c), "script.delete", name, "", "失败: "+err.Error())

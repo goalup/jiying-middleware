@@ -8,12 +8,15 @@
   }
   function renderFeatures() {
     var cont = $("#view-features");
-    cont.innerHTML = '<div class="page-head"><div><h2>功能管理</h2><p>面向即应会话的可调用功能：内置、HTTP 与插件功能的启停、试跑与配置</p></div><div class="spacer"></div>'
+    cont.innerHTML = '<div class="page-head"><div><h2>功能管理</h2><p>面向即应会话与 Agent 的可调用功能：内置、HTTP 与脚本插件的启停、试跑、配置与在线编写</p></div><div class="spacer"></div>'
       + '<button class="btn btn-ghost btn-sm" data-rl-act="loadFeatures">刷新</button>'
-      + (canManageCode() ? '<button class="btn btn-primary btn-sm" id="newFeature">安装功能</button>' : '<button class="btn btn-primary btn-sm" id="newFeature" disabled' + codeManageTitle() + '>安装功能</button>') + '</div>'
+      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" id="newScriptFeature">新建插件（脚本）</button>' : '<button class="btn btn-ghost btn-sm" id="newScriptFeature" disabled' + codeManageTitle() + '>新建插件（脚本）</button>')
+      + (canManageCode() ? '<button class="btn btn-primary btn-sm" id="newFeature">安装 HTTP 功能</button>' : '<button class="btn btn-primary btn-sm" id="newFeature" disabled' + codeManageTitle() + '>安装 HTTP 功能</button>') + '</div>'
       + '<div class="panel"><div class="panel-body" id="featureList">' + loadingState() + '</div></div>';
     var n = $("#newFeature");
     if (n) n.addEventListener("click", openFeatureModal);
+    var ns = $("#newScriptFeature");
+    if (ns) ns.addEventListener("click", function () { openScriptModal(null); });
     loadFeatures();
   }
   function featureSwitch(f) {
@@ -50,9 +53,12 @@
       if (r.code !== 200) { errorState(box, "toggles", "功能列表加载失败", r.msg || r.message, loadFeatures); return; }
       var list = r.code === 200 && r.data ? r.data : [];
       if (!list.length) {
-        box.innerHTML = emptyState("toggles", "暂无功能", "安装 HTTP 功能或添加插件后，会在这里统一管理。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="featureEmptyAdd">安装功能</button>' : '');
+        var emptyActs = canManageCode() ? '<button class="btn btn-primary btn-sm" id="featureEmptyAdd">新建插件（脚本）</button><button class="btn btn-ghost btn-sm" id="featureEmptyHTTP">安装 HTTP 功能</button>' : '';
+        box.innerHTML = emptyState("toggles", "暂无功能", "可以在面板内直接编写脚本插件，或安装 HTTP 功能；启用后 Agent 会自动获得对应工具。", emptyActs);
         var b = $("#featureEmptyAdd");
-        if (b) b.addEventListener("click", openFeatureModal);
+        if (b) b.addEventListener("click", function () { openScriptModal(null); });
+        var bh = $("#featureEmptyHTTP");
+        if (bh) bh.addEventListener("click", openFeatureModal);
         return;
       }
       state.featureRows = list;

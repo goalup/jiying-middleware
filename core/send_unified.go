@@ -234,25 +234,16 @@ func SendMessage(ctx context.Context, opts SendOptions) (SendResult, error) {
 	if text == "" {
 		return SendResult{}, fmt.Errorf("内容为空")
 	}
-	identity, err := resolveSendIdentity(convID, opts.Identity, opts.AppID)
+	target, err := resolveSendTarget(convID, opts.Identity, opts.AppID)
 	if err != nil {
 		return SendResult{}, err
 	}
-	route := ResolveConversationRoute(convID)
-	channel := route.Channel
-	appID := route.AppID
-	if identity == "user" {
-		channel = conversationChannelAccount
-		appID = ""
-	} else if strings.TrimSpace(opts.AppID) != "" {
-		channel = conversationChannelApp
-		appID = strings.TrimSpace(opts.AppID)
-	}
+	identity := target.Identity
 	out := SendResult{
 		ConversationID: convID,
 		Identity:       identity,
-		Channel:        channel,
-		AppID:          appID,
+		Channel:        target.Channel,
+		AppID:          target.AppID,
 		Text:           text,
 		ReplyTo:        strings.TrimSpace(opts.ReplyTo),
 		DryRun:         opts.DryRun,

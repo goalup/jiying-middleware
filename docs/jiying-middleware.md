@@ -579,3 +579,12 @@ Webhook 由主控控制台维护源配置，入站请求校验通过后创建 `s
 - 主控「账号安全」页在个人安全面板后新增“管理员重置两步验证”面板：要求目标账号、当前管理员密码与确认勾选，经二次确认后提交重置；失败清空密码、成功清空账号密码与勾选；离开视图、重渲染或切换语言时清空敏感 DOM，避免密码残留。
 - `deploy/nginx.conf` 为浏览器实际访问的根路径 `/`、`/login.html`、`/relay.js`、`/relay.css`、`/login.js`、`/theme.js` 配置 `Cache-Control: no-cache` 精确 location；兼容入口 `/assets/login.js` 与 `/assets/login.html` 及既有 `/assets/relay.js`、`/assets/relay.css`、`/assets/theme.js` 保持相同规则。根路径 `/vendor/` 与图片、字体静态资源使用 `public, max-age=86400`，`docs/production.md` 同步缓存清单。
 - 测试约束：`core/twofa_test.go` 使用由 RFC 测试向量派生的 `rfcTOTPSecret()`，仓库不出现硬编码测试密钥；覆盖重置生命周期、离线删除、管理员接口权限/同源/限流/目标校验/审计、启用后当前步首次验证与重放拒绝、Gin 改密/删号/仅改昵称/邮箱找回的 2FA 保留或清理语义。
+
+### 头像与消息身份隔离闭环（Wave 23）
+
+- 对照即应开源仓库（MagicChat）确认：账号会话列表的 `avatar`/`members[].avatar` 与 `apps.get`/`users.get`/`group_conversations.members.list` 返回的头像均为相对资源路径（如 `/assets/...`），直接放到控制台域下会 404；`conversation.messages.list` 的发送者只带 `id/type`，而应用历史消息额外带 `name/nickname/email`，群成员 RPC 还带 `avatar/email`。`core/avatar_url.go` 统一把相对路径按账号 HTTP 源或应用 WS 源解析为绝对地址，账号资料、账号池、会话成员、群成员、应用资料与用户资料均复用。
+- `GET /jiying/api/connections` 与 `/connect/status`、账号池项补齐账号 `id`；`storeAccountProfile` 按当前账号源解析头像并在上游临时失败时回落到本地资料缓存。控制台会话页新增对方资料条：单聊展示对端头像、昵称/姓名、完整用户 ID（一键复制）、邮箱、会话归属；群聊展示群资料与成员头像/昵称/ID/角色；消息气泡补充发送者角色标签（用户 / 账号本人 / 应用 / 本会话应用）与短 ID。
+- 新增 `GET /jiying/api/conversation/profile?conversation_id=`：应用归属群聊通过 `group_conversations.get` + `group_conversations.members.list` 补全群头像与成员；单聊/回退路径从 `conversation.messages.list` 发送者调用 `users.get`（10 分钟成功缓存、30 秒失败负缓存）补全昵称/邮箱/头像并写入 2 分钟资料缓存；`/jiying/api/messages` 应用回退会补全 `sender` 字段并附带 `members`/`peer`，会话合并列表复用资料缓存。控制台会话搜索可按成员昵称/邮箱/用户 ID 匹配。
+- 消息方向按归属判断：只有当前登录账号（`connect/status`/`connections` 的账号 `id`）的用户消息、或归属当前会话的应用消息才算发出；群聊中其他应用发言按入站展示。未知归属会话主控在下方选择应用后，文本与 URL 媒体都可临时以应用身份发送，不写入会话归属。
+- 媒体身份隔离：`/send/image|file|card|markdown|link|chart` 支持 `identity`/`app_id`/`dry_run` 并复用 `send/unified` 的身份规则；应用身份只能使用公网 URL，拒绝账号上传的临时 `file_id`（`resolveMediaSourceForTarget`）；`/upload` 在 `identity=app` 或应用归属会话下直接拒绝。控制台媒体弹窗展示本次发送身份，账号会话保留本地临时文件上传并携带 `identity=user`/`conversation_id`，应用会话与临时指定应用仅显示 URL 输入。
+- 现有 `buildImageMessage`/`resolveMediaContent` 等脚本与旧接口路径保持兼容；新增测试 `core/wave23_identity_profile_test.go` 覆盖相对头像解析、账号会话资源规范化、应用单聊 peer 补全、`users.get` 缓存、应用消息发送者补全与媒体身份/临时应用不落归属。

@@ -3,9 +3,17 @@
   function openChatMediaModal() {
     if (!state.conv) { toast("请先选择会话", "err"); return; }
     if (!roleAllowed("ops")) { toast("当前角色无权发送消息", "err"); return; }
-    var caps = state.chatCaps || {};
-    var sendable = (caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app);
-    if (!sendable) { toast("当前会话不支持媒体消息，请先确认会话归属与应用在线；未知归属会话请使用文本并指定应用发送", "err"); return; }
+    var resolved = chatResolvedIdentity();
+    if (!resolved.identity) {
+      toast("当前会话无法发送媒体，请先确认会话归属、应用在线，或在文本发送区下方选择临时发送应用", "err");
+      return;
+    }
+    var isApp = resolved.identity === "app";
+    var identityText = (isApp ? "应用" : "账号") + "「" + (resolved.appName || "当前身份") + "」" + (resolved.temporary ? "（临时指定，仅本次生效）" : "");
+    var identityNote = '<div class="cm-identity-note' + (isApp ? " cm-note-warn" : "") + '"><span>本次发送身份：<strong>' + esc(identityText) + "</strong></span>"
+      + '<span>' + (isApp
+        ? "应用身份不支持上传账号临时文件，图片与文件请填写公网可访问的 URL。"
+        : "可填写远程 URL，或选择本地文件先上传为账号临时文件（最大 20 MB）。") + "</span></div>";
     var replyToEl = $("#chatReplyTo");
     var replyTo = replyToEl ? replyToEl.value.trim() : "";
     var types = [
@@ -13,12 +21,13 @@
       ["link", "链接"], ["card", "卡片"], ["chart", "图表"]
     ];
     showModal("发送媒体与卡片 · " + (state.conv.name || state.conv.id),
-      '<div class="field"><label>消息类型</label><select class="select" id="cm_type">'
+      identityNote
+      + '<div class="field"><label>消息类型</label><select class="select" id="cm_type">'
       + types.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + "</option>"; }).join("")
       + '</select></div><div id="cm_fields"></div>'
       + '<p class="hint" style="margin-top:8px">发送到会话 <span class="mono">' + esc(state.conv.id) + "</span>"
       + (replyTo ? " · 回复消息 <span class=\"mono\">" + esc(replyTo) + "</span>" : "")
-      + "。图片与文件可填远程 URL，或选择本地文件先上传（最大 20 MB）。</p>",
+      + (resolved.temporary ? " · 临时指定应用不会写入或改变会话归属。" : "") + "</p>",
       '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cm_send">发送</button>');
 
     var typeEl = $("#cm_type"), fieldsEl = $("#cm_fields"), sendBtn = $("#cm_send");
@@ -31,12 +40,12 @@
       if (tp === "markdown") {
         fieldsEl.innerHTML = '<div class="field"><label>Markdown 内容</label><textarea class="input code-editor" id="cm_content" rows="10" placeholder="# 标题&#10;正文支持 Markdown"></textarea></div>';
       } else if (tp === "image") {
-        fieldsEl.innerHTML = field("cm_url", "图片 URL", "https://example.com/image.png")
-          + '<div class="field"><label>或上传本地图片</label><input class="input" type="file" id="cm_file" accept="image/*"></div>'
+        fieldsEl.innerHTML = field("cm_url", isApp ? "图片 URL（应用身份必填，公网可访问）" : "图片 URL", "https://example.com/image.png")
+          + (isApp ? "" : '<div class="field"><label>或上传本地图片（账号临时文件）</label><input class="input" type="file" id="cm_file" accept="image/*"></div>')
           + field("cm_caption", "图片说明（可选）", "图片说明文字");
       } else if (tp === "file") {
-        fieldsEl.innerHTML = field("cm_url", "文件 URL", "https://example.com/file.pdf")
-          + '<div class="field"><label>或上传本地文件</label><input class="input" type="file" id="cm_file"></div>'
+        fieldsEl.innerHTML = field("cm_url", isApp ? "文件 URL（应用身份必填，公网可访问）" : "文件 URL", "https://example.com/file.pdf")
+          + (isApp ? "" : '<div class="field"><label>或上传本地文件（账号临时文件）</label><input class="input" type="file" id="cm_file"></div>')
           + field("cm_name", "文件名（URL 发送时可选）", "report.pdf");
       } else if (tp === "link") {
         fieldsEl.innerHTML = field("cm_url", "链接 URL", "https://example.com/page") + field("cm_title", "标题（可选）", "页面标题");
@@ -54,8 +63,11 @@
     paintFields();
 
     function uploadFile(file) {
+      if (isApp) return Promise.reject(new Error("应用身份不支持上传账号临时文件，请填写公网 URL"));
       var fd = new FormData();
       fd.append("file", file);
+      fd.append("identity", "user");
+      fd.append("conversation_id", state.conv.id);
       return api("/jiying/api/upload", { method: "POST", body: fd, timeout: 120000 }).then(function (r) {
         if (r.code !== 200) throw new Error(r.msg || r.message || "上传失败");
         return r.data || {};
@@ -64,7 +76,8 @@
     sendBtn.addEventListener("click", function () {
       var tp = typeEl.value;
       var fileEl = $("#cm_file"), file = fileEl && fileEl.files && fileEl.files[0];
-      var base = { conversation_id: state.conv.id };
+      var base = { conversation_id: state.conv.id, identity: resolved.identity };
+      if (resolved.appID) base.app_id = resolved.appID;
       if (replyTo) base.reply_to = replyTo;
       function fail(msg) { toast(msg, "err"); }
       function sendForm(url, form) {
@@ -72,9 +85,16 @@
         api(url, { method: "POST", form: form, timeout: 60000 }).then(function (r) {
           sendBtn.disabled = false; sendBtn.textContent = "发送";
           if (r.code !== 200) { toast(r.msg || r.message || "发送失败", "err"); return; }
+          var res = r.data && typeof r.data === "object" ? r.data : {};
+          var appName = resolved.appName || "";
+          if (res.app_id) { var ra = appLookup(res.app_id); if (ra && ra.name) appName = ra.name; }
+          var who = res.identity === "user" ? "用户" : res.identity === "app" ? ("应用" + (appName ? "「" + appName + "」" : "")) : "自动";
           closeModal();
-          toast("消息已发送", "ok");
+          toast("已通过" + who + "身份发送" + (resolved.temporary ? "（临时指定，仅本次生效）" : ""), "ok");
           setTimeout(loadChat, 800);
+        }).catch(function () {
+          sendBtn.disabled = false; sendBtn.textContent = "发送";
+          toast("网络异常，发送失败", "err");
         });
       }
       function withUpload(cb) {
@@ -95,7 +115,7 @@
         sendForm("/jiying/api/send/markdown", f);
       } else if (tp === "image") {
         var imgUrl = $("#cm_url").value.trim(), caption = $("#cm_caption").value.trim();
-        if (!imgUrl && !file) { fail("请填写图片 URL 或选择本地图片"); return; }
+        if (!imgUrl && (!file || isApp)) { fail(isApp ? "应用身份请填写公网图片 URL" : "请填写图片 URL 或选择本地图片"); return; }
         withUpload(function (up) {
           var f = Object.assign({}, base, { caption: caption, caption_type: "text" });
           if (up) f.file_id = up.file_id; else f.url = imgUrl;
@@ -103,7 +123,7 @@
         });
       } else if (tp === "file") {
         var fileUrl = $("#cm_url").value.trim(), name = $("#cm_name").value.trim();
-        if (!fileUrl && !file) { fail("请填写文件 URL 或选择本地文件"); return; }
+        if (!fileUrl && (!file || isApp)) { fail(isApp ? "应用身份请填写公网文件 URL" : "请填写文件 URL 或选择本地文件"); return; }
         withUpload(function (up) {
           var f = Object.assign({}, base);
           if (up) {

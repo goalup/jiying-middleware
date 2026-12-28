@@ -116,6 +116,7 @@ func FindAccountConn(email string) (AccountConn, bool) {
 }
 
 type AccountPoolItem struct {
+	ID        string `json:"id,omitempty"`
 	BaseURL   string `json:"base_url"`
 	Email     string `json:"email"`
 	CodeLogin bool   `json:"code_login"`
@@ -226,9 +227,9 @@ func AccountPoolSnapshot() []AccountPoolItem {
 	for _, account := range list {
 		profile := SavedAccountProfile(account.Email)
 		out = append(out, AccountPoolItem{
-			BaseURL: stripURLCredentials(account.BaseURL), Email: account.Email, CodeLogin: account.CodeLogin,
+			ID: profile.ID, BaseURL: stripURLCredentials(account.BaseURL), Email: account.Email, CodeLogin: account.CodeLogin,
 			Active: accountEmailEqual(account.Email, active), LoggedIn: loggedEmail != "" && accountEmailEqual(account.Email, loggedEmail),
-			Nickname: profile.Nickname, AvatarURL: profile.AvatarURL,
+			Nickname: profile.Nickname, AvatarURL: resolveUpstreamAssetURL(account.BaseURL, profile.AvatarURL),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

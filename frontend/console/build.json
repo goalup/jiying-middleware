@@ -14,6 +14,7 @@
         "js/20-access.js",
         "js/20-access-panel.js",
         "js/21-messages.js",
+        "js/21-messages-profile.js",
         "js/21-messages-media.js",
         "js/22-plugins.js",
         "js/22-plugins-editor.js",

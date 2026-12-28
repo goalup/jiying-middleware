@@ -432,7 +432,8 @@ func (c *JiyingClient) pollConversation(ctx context.Context, conv JiyingConversa
 		s := &JiyingSender{
 			client: c, UserID: m.Sender.ID, ChatID: conv.ID,
 			MsgID: m.ID, Seq: m.Seq, ConvType: convType, Text: text,
-			SenderType: m.Sender.Type, ConvName: conv.Name,
+			SenderName: m.Sender.Name, SenderNickname: m.Sender.Nickname,
+			SenderEmail: m.Sender.Email, SenderType: m.Sender.Type, ConvName: conv.Name,
 		}
 		if err := enqueueSender(ctx, s); err != nil {
 			GetMyLog().Warn("轮询入队失败 conv=%s: %v", conv.ID, err)

@@ -55,18 +55,19 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/tasks/cancel", "取消任务", "ops", []string{"id"}, "可取消 queued/retrying/running 任务；running 取消会中断执行上下文且不再重试，仅本人任务或主控可操作并写入审计"},
 	{"POST", "/jiying/api/task/retry", "重试任务", "ops", []string{"id"}, "仅本人任务或主控可操作，并写入审计"},
 	{"POST", "/jiying/api/task/delete", "删除任务", "ops", []string{"id"}, "仅本人任务或主控可操作，并写入审计"},
-	{"GET", "/jiying/api/conversations", "会话列表（个人账号与在线应用合并，含 relay_app_* 归属字段）", "readonly", nil, "账号未登录或查询失败时仍返回应用会话；relay_app_known=false 且 relay_account=true 表示账号会话，relay_app_configured=false 表示创建应用尚未接入"},
-	{"GET", "/jiying/api/messages", "会话消息", "readonly", []string{"conversation_id"}, "账号通道不可用时按会话归属应用回退读取最近 50 条，data.source=app"},
+	{"GET", "/jiying/api/conversations", "会话列表（个人账号与在线应用合并，含 relay_app_* 归属字段）", "readonly", nil, "账号未登录或查询失败时仍返回应用会话；relay_app_known=false 且 relay_account=true 表示账号会话，relay_app_configured=false 表示创建应用尚未接入；头像/成员头像已解析为绝对 URL，应用会话带缓存到的 peer/members"},
+	{"GET", "/jiying/api/messages", "会话消息", "readonly", []string{"conversation_id"}, "账号通道不可用时按会话归属应用回退读取最近 50 条，data.source=app，并补全 sender 头像/昵称/邮箱及 data.members/data.peer"},
 	{"GET", "/jiying/api/conversation/capabilities", "会话能力（发送身份与应用归属）", "readonly", []string{"conversation_id"}, "返回 channel/app_id/app_name/app_online/app_known/account/account_email/can_send_as_app/can_send_as_user/reason；能力严格按权威会话归属计算"},
+	{"GET", "/jiying/api/conversation/profile", "会话对方资料（单聊对端/群成员头像、昵称、ID）", "readonly", []string{"conversation_id"}, "应用归属会话通过即应 users.get / group_conversations.members.list 补全并缓存；账号归属返回 channel=account，由会话列表 members 提供资料"},
 	{"POST", "/jiying/api/send", "发送纯文本（旧接口）", "ops", []string{"conversation_id", "text"}, "建议改用 /send/unified；实际通道由权威会话归属决定，未知归属失败关闭"},
 	{"POST", "/jiying/api/send/unified", "统一发送：显式解析身份与消息类型", "ops", []string{"conversation_id", "text", "identity", "reply_to", "dry_run", "app_id"}, "identity 支持 auto/app/user；应用归属仅允许应用身份，账号归属仅允许账号身份，未知归属仅可由主控显式传合法 app_id；dry_run=true 只预演"},
-	{"POST", "/jiying/api/send/image", "发送图片", "ops", []string{"conversation_id", "url", "file_id", "caption", "caption_type", "reply_to"}, "url 与 file_id 二选一；账号会话优先用账号身份，应用归属会话走应用通道"},
-	{"POST", "/jiying/api/send/file", "发送文件", "ops", []string{"conversation_id", "url", "file_id", "name", "size", "reply_to"}, "url 与 file_id 二选一；size 为字节数；账号会话优先用账号身份，应用归属会话走应用通道"},
-	{"POST", "/jiying/api/upload", "上传临时文件并获取 file_id", "ops", []string{"name", "content_type", "data_base64"}, "也支持 multipart 的 file 字段；最大 20 MB"},
-	{"POST", "/jiying/api/send/card", "发送卡片", "ops", []string{"conversation_id", "title", "description", "url", "reply_to"}, "通道按会话归属应用选择"},
-	{"POST", "/jiying/api/send/markdown", "发送 Markdown", "ops", []string{"conversation_id", "content", "text", "reply_to"}, "content 与 text 等价；通道按会话归属应用选择"},
-	{"POST", "/jiying/api/send/link", "发送链接卡片", "ops", []string{"conversation_id", "url", "title", "reply_to"}, "通道按会话归属应用选择"},
-	{"POST", "/jiying/api/send/chart", "发送图表", "ops", []string{"conversation_id", "chart_type", "title", "description", "data", "reply_to"}, "data 为 JSON 字符串；通道按会话归属应用选择"},
+	{"POST", "/jiying/api/send/image", "发送图片", "ops", []string{"conversation_id", "url", "file_id", "caption", "caption_type", "reply_to", "identity", "app_id", "dry_run"}, "url 与 file_id 二选一；身份规则与 send/unified 一致；应用身份不接受账号临时文件 file_id，只能使用公网 URL；未知归属仅主控可显式 app_id 临时发送"},
+	{"POST", "/jiying/api/send/file", "发送文件", "ops", []string{"conversation_id", "url", "file_id", "name", "size", "reply_to", "identity", "app_id", "dry_run"}, "url 与 file_id 二选一；size 为字节数；应用身份不接受账号临时文件 file_id，只能使用公网 URL；身份与 app_id 规则同 send/unified"},
+	{"POST", "/jiying/api/upload", "上传账号临时文件并获取 file_id", "ops", []string{"name", "content_type", "data_base64", "identity", "conversation_id"}, "也支持 multipart 的 file 字段；最大 20 MB；仅账号身份可用，应用归属会话或 identity=app 会被拒绝，请改用公网 URL"},
+	{"POST", "/jiying/api/send/card", "发送卡片", "ops", []string{"conversation_id", "title", "description", "url", "reply_to", "identity", "app_id", "dry_run"}, "身份/app_id/dry_run 规则同 send/unified"},
+	{"POST", "/jiying/api/send/markdown", "发送 Markdown", "ops", []string{"conversation_id", "content", "text", "reply_to", "identity", "app_id", "dry_run"}, "content 与 text 等价；身份/app_id/dry_run 规则同 send/unified"},
+	{"POST", "/jiying/api/send/link", "发送链接卡片", "ops", []string{"conversation_id", "url", "title", "reply_to", "identity", "app_id", "dry_run"}, "身份/app_id/dry_run 规则同 send/unified"},
+	{"POST", "/jiying/api/send/chart", "发送图表", "ops", []string{"conversation_id", "chart_type", "title", "description", "data", "reply_to", "identity", "app_id", "dry_run"}, "data 为 JSON 字符串；身份/app_id/dry_run 规则同 send/unified"},
 	{"GET", "/jiying/api/logs", "读取运行日志", "ops", []string{"tail", "day"}, "tail 最大 2000；day 形如 20261017"},
 	{"GET", "/jiying/api/connect/status", "接入状态：应用列表、账号列表与资料、运行时就绪度", "readonly", nil, ""},
 	{"GET", "/jiying/api/connect/readiness", "接入就绪度检查", "readonly", nil, ""},
@@ -613,15 +614,15 @@ func buildAIGuide(base, scope string, public bool) string {
 
 五、常用流程
 - 查看连接：GET /jiying/api/connect/status
-- 查看会话：GET /jiying/api/conversations，再用 /conversation/capabilities 判断发送身份
-- 读取消息：GET /jiying/api/messages?conversation_id=<id>
+- 查看会话：GET /jiying/api/conversations，再用 /conversation/capabilities 判断发送身份；对方资料用 /conversation/profile?conversation_id=<id>
+- 读取消息：GET /jiying/api/messages?conversation_id=<id>（应用回退会补全 sender 头像/昵称与 peer）
 - 查看任务：GET /jiying/api/tasks
 - 查看执行结果：GET /jiying/api/executions?limit=50
 `)
 	if ops {
 		b.WriteString(`- 执行功能：POST /jiying/api/feature/run  name,args
-- 上传文件：POST /jiying/api/upload  name,content_type,data_base64（或 multipart file），最大 20 MB
-- 发送文件：POST /jiying/api/send/file  conversation_id,file_id,name,size
+- 上传账号临时文件：POST /jiying/api/upload  name,content_type,data_base64（或 multipart file），最大 20 MB；仅账号归属会话可用，应用身份请使用公网 URL
+- 发送文件：POST /jiying/api/send/file  conversation_id,file_id,name,size（或 url；应用身份只能用 url）
 - 预演发送：POST /jiying/api/send/unified  conversation_id,text,dry_run=true
 - 正式发送：同上去掉 dry_run；身份不确定时先 dry_run
 - 排障：GET /jiying/api/logs?tail=200&day=YYYYMMDD

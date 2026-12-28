@@ -2954,11 +2954,12 @@
     var cont = $("#view-chat");
     cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">MESSAGES / 03</span><h2>消息收发</h2><p>选择会话查看消息并发送内容</p></div></div>'
       + '<div class="chat-grid">'
-      + '<div class="panel"><div class="panel-head"><h3>会话</h3><input class="input" id="convSearch" type="search" placeholder="' + esc(t("chat.search")) + '" aria-label="' + esc(t("chat.search")) + '" style="max-width:168px;margin-left:auto"><select class="select" id="convAppFilter" aria-label="' + esc(t("chat.filter.title")) + '" style="max-width:148px"></select></div><div class="panel-body" id="convList">' + loadingState() + '</div></div>'
-      + '<div class="panel" style="display:flex;flex-direction:column"><div class="panel-head"><h3>消息</h3><span class="hint" id="chatTitle"></span><select class="select" id="chatAccountSelect" style="max-width:220px;margin-left:auto"><option>加载账号中…</option></select></div>'
+      + '<div class="panel"><div class="panel-head"><h3>会话</h3><input class="input" id="convSearch" type="search" placeholder="' + esc(t("chat.search")) + '" aria-label="' + esc(t("chat.search")) + '" style="max-width:96px;margin-left:auto"><select class="select" id="convAppFilter" aria-label="' + esc(t("chat.filter.title")) + '" style="max-width:108px"></select></div><div class="panel-body" id="convList">' + loadingState() + '</div></div>'
+      + '<div class="panel" style="display:flex;flex-direction:column"><div class="panel-head"><h3>消息</h3><span class="hint" id="chatTitle"></span><select class="select" id="chatAccountSelect" style="max-width:250px;margin-left:auto"><option>加载账号中…</option></select></div>'
+      + '<div class="chat-peer" id="chatPeer" hidden></div>'
       + '<div class="panel-body" style="flex:1;display:flex;flex-direction:column"><div class="chat-stream" id="chatStream">' + emptyState("message", "选择一个会话", "从会话列表中选择，即可查看历史消息并发送内容。") + "</div>"
       + '<div class="muted" id="chatCap" style="font-size:12px;margin-top:8px">选择会话后显示可用发送身份</div>'
-      + '<div class="input-row mt-8"><select class="select" id="chatIdentity" style="width:126px" title="发送身份"><option value="auto">身份 · 自动</option><option value="app">身份 · 应用</option><option value="user">身份 · 用户</option></select><input class="input" id="chatInput" placeholder="输入消息，回车或点击发送"><button class="btn btn-ghost" id="chatMedia" disabled title="发送图片、文件、Markdown、卡片或图表">媒体 / 卡片</button><button class="btn btn-ghost" id="chatPreview">预演</button><button class="btn btn-primary" id="chatSend">发送</button></div>'
+      + '<div class="input-row mt-8 chat-compose"><select class="select" id="chatIdentity" style="width:126px" title="发送身份"><option value="auto">身份 · 自动</option><option value="app">身份 · 应用</option><option value="user">身份 · 用户</option></select><input class="input" id="chatInput" placeholder="输入消息，回车或点击发送"><button class="btn btn-ghost" id="chatMedia" disabled title="发送图片、文件、Markdown、卡片或图表">媒体 / 卡片</button><button class="btn btn-ghost" id="chatPreview">预演</button><button class="btn btn-primary" id="chatSend">发送</button></div>'
       + '<div class="input-row mt-8" style="align-items:center"><input class="input" id="chatReplyTo" placeholder="回复消息 ID（可选）" style="max-width:220px">'
       + '<select class="select" id="chatAppPick" style="max-width:300px;display:none" title="未知归属会话可指定接入应用发送"></select>'
       + '<span class="hint" id="chatUnknownHint" style="display:none">归属未知：主控指定已接入应用后，可以应用身份发送</span></div>'
@@ -2980,6 +2981,9 @@
       if (!select) return;
       if (r.code !== 200) { select.innerHTML = '<option value="">账号状态加载失败，点「刷新」重试</option>'; return; }
       var accounts = r.data && r.data.accounts ? r.data.accounts : [];
+      state.accounts = accounts;
+      if (r.data && r.data.account) state.account = r.data.account;
+      if (r.data && r.data.app) state.app = r.data.app;
       state.apps = r.data && r.data.apps ? r.data.apps : [];
       paintConvFilter();
       if (state.chatCaps) paintChatAppPicker(state.chatCaps);
@@ -2988,7 +2992,8 @@
         return;
       }
       select.innerHTML = accounts.map(function (a) {
-        return '<option value="' + esc(a.email) + '"' + (a.active ? " selected" : "") + '>' + esc(a.email) + (a.logged_in ? " · 已登录" : "") + "</option>";
+        var label = (a.nickname ? a.nickname + " · " : "") + a.email;
+        return '<option value="' + esc(a.email) + '"' + (a.active ? " selected" : "") + '>' + esc(label) + (a.logged_in ? " · 已登录" : "") + "</option>";
       }).join("");
       select.addEventListener("change", function () {
         if (!select.value) return;
@@ -3094,8 +3099,12 @@
     if (!q) return true;
     var meta = convAppMeta(c);
     var peer = c.peer || c.user || c.target || c.contact || {};
-    var hay = [c.name, c.title, c.id, pickDisplayName(peer, ""), meta && meta.name, meta && meta.id].join(" ").toLowerCase();
-    return hay.indexOf(q) >= 0;
+    var parts = [c.name, c.title, c.id, pickDisplayName(peer, ""), peer.id, peer.email, meta && meta.name, meta && meta.id];
+    (c.members || []).forEach(function (m) {
+      if (!m) return;
+      parts.push(m.id, m.nickname, m.name, m.email);
+    });
+    return parts.join(" ").toLowerCase().indexOf(q) >= 0;
   }
   function renderConvs() {
     var box = $("#convList");
@@ -3224,8 +3233,11 @@
     var titleName = c.name || "会话";
     var own = convOwnLabel(c);
     $("#chatTitle").textContent = own && own !== titleName ? titleName + " · " + own : titleName;
+    state.chatProfile = null;
+    renderChatPeer();
     loadChat();
     loadChatCapabilities();
+    loadConvProfile(c);
     startChatTimer();
   }
   // capsReasonText 在英文模式下翻译后端返回的中文原因片段，应用名等用户数据保持原样。
@@ -3315,6 +3327,17 @@
       if (r.code !== 200) { toast(r.msg || "消息加载失败", "err"); return; }
       var msgs = r.data && r.data.messages ? r.data.messages : [];
       state.msgs = msgs;
+      if (r.data && (r.data.members || r.data.peer) && state.conv && state.conv.id === convID) {
+        var profile = {
+          conversation_id: convID, channel: "app",
+          members: r.data.members || [], peer: r.data.peer || null,
+          avatar: r.data.peer && r.data.peer.avatar || ""
+        };
+        if (!state.chatProfile || !state.chatProfile.members || !state.chatProfile.members.length) state.chatProfile = profile;
+        var avChanged = mergeConvProfile(state.conv, profile);
+        renderChatPeer();
+        if (avChanged) renderConvs();
+      }
       renderMsgs();
     });
   }
@@ -3326,10 +3349,12 @@
     var pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     var prevTop = box.scrollTop;
     if (!state.msgs.length) { box.innerHTML = emptyState("message", "暂无消息", "在下方输入框发送内容，中间件会按功能或 Agent 自动回复。"); return; }
-    var app = state.app || {};
     var acct = state.account || {};
-    var members = memberIndex(state.conv);
-    var convAv = pickConversationAvatar(state.conv);
+    var conv = state.conv || {};
+    var convMeta = convAppMeta(conv);
+    var members = memberIndex(conv);
+    var convAv = pickConversationAvatar(conv);
+    if (!convAv && state.chatProfile && state.chatProfile.avatar) convAv = state.chatProfile.avatar;
     box.innerHTML = state.msgs.map(function (m) {
       var body = m.body || {};
       var isMarkdown = body.type === "markdown";
@@ -3340,22 +3365,45 @@
       else if (body.type === "file") content = "[文件] " + (body.name || body.filename || "");
       else content = m.summary || body.content || body.text || (body.type ? "[" + body.type + "]" : "");
       var sender = (m.sender && typeof m.sender === "object") ? m.sender : {};
-      var member = members[String(sender.id)] || null;
-      var appSender = sender.type === "app" ? appLookup(sender.id) : null;
-      // 账号本人以服务端返回的用户 id 判定；sender.type=app 表示中间件/应用发出。
-      var mine = !!(acct.id && sender.id && String(sender.id) === String(acct.id));
-      var out = mine || sender.type === "app" || sender.type === "assistant" || m.direction === "out" || m.is_out === true;
+      var senderType = String(sender.type || "");
+      var senderID = String(sender.id || "");
+      var member = members[senderID] || null;
+      var appSender = senderType === "app" ? appLookup(senderID) : null;
+      // 身份隔离：账号本人的消息按用户 ID 判定；应用消息只有归属当前会话的应用才算发出，
+      // 群聊里其他应用的发言仍按入站展示，避免把第三方应用消息误画成自己发送。
+      var selfAcctID = chatSelfAccountID();
+      var selfAcct = senderType !== "app" && !!(selfAcctID && senderID && senderID === selfAcctID);
+      var selfApp = senderType === "app" && !!(convMeta && senderID && senderID === String(convMeta.id));
+      var out = selfAcct || selfApp || senderType === "assistant" || (!senderType && (m.direction === "out" || m.is_out === true));
       var t = fmtTime(m.created_at || m.createdAt || m.time);
       var who = pickDisplayName(member, "") || pickDisplayName(appSender, "") || pickDisplayName(sender, "") || m.sender_name;
-      if (!who && sender.type === "assistant") who = LANG === "en" ? "Jiying Assistant" : "即应助手";
-      if (!who && out) who = app.name || acct.nickname || acct.email || "Relay";
-      if (!who) who = SENDER_LABEL[sender.type || ""] || sender.type || "对方";
-      // 入站优先用成员/发送者头像，其次用会话头像；出站回退到应用/当前账号头像。
-      var av = pickAvatarURL(member) || pickAvatarURL(appSender) || pickAvatarURL(sender) || (out ? (app.avatar_url || acct.avatar_url || "") : convAv);
-      if (!av && sender.type === "assistant") av = "/assets/apps/assistant.webp";
+      if (!who && senderType === "assistant") who = LANG === "en" ? "Jiying Assistant" : "即应助手";
+      if (!who && selfApp && convMeta) who = convMeta.name || "";
+      if (!who && selfAcct) who = acct.nickname || acct.email || "";
+      if (!who && out) who = "Relay";
+      if (!who) who = SENDER_LABEL[senderType] || senderType || (LANG === "en" ? "Peer" : "对方");
+      // 头像优先级：成员/发送者资料 → 应用资料 → 会话归属应用/当前账号 → 会话头像（入站）。
+      var av = pickAvatarURL(member) || pickAvatarURL(appSender) || pickAvatarURL(sender);
+      if (!av && selfApp && convMeta) av = convMeta.avatar || "";
+      if (!av && selfAcct) av = acct.avatar_url || "";
+      if (!av && out) av = (convMeta && convMeta.avatar) || "";
+      if (!av && !out) av = convAv;
+      if (!av && senderType === "assistant") av = "/assets/apps/assistant.webp";
+      var role = senderType === "app"
+        ? (selfApp ? (LANG === "en" ? "This app" : "本会话应用") : (LANG === "en" ? "App" : "应用"))
+        : senderType === "user"
+          ? (selfAcct ? (LANG === "en" ? "This account" : "账号本人") : (LANG === "en" ? "User" : "用户"))
+          : senderType === "assistant" ? (LANG === "en" ? "Assistant" : "助手") : "";
+      var idText = senderID ? (LANG === "en" ? "ID " : "ID ") + shortID(senderID) : "";
+      var shownID = senderID || (member && member.id) || "";
+      var metaTip = who + (shownID ? " · ID " + shownID : "") + " · " + t;
+      var meta = '<span class="msg-meta" title="' + esc(metaTip) + '"><span class="msg-who">' + esc(who) + "</span>"
+        + (role ? '<span class="msg-role">' + esc(role) + "</span>" : "")
+        + (idText ? '<span class="msg-id mono" title="' + esc(shownID) + '">' + esc(idText) + "</span>" : "")
+        + '<span class="msg-time">' + esc(t) + "</span></span>";
       var rendered = isMarkdown ? renderMarkdownSafe(content) : esc(content);
       return '<div class="msg-item ' + (out ? "msg-item-out" : "msg-item-in") + '">' + avatarHTML(av, who, "msg-avatar")
-        + '<div class="msg-main"><span class="msg-meta" title="' + esc(who) + '">' + esc(who) + " · " + esc(t) + '</span><div class="msg-bubble ' + (out ? "msg-out" : "msg-in") + '">' + rendered + "</div></div></div>";
+        + '<div class="msg-main">' + meta + '<div class="msg-bubble ' + (out ? "msg-out" : "msg-in") + '">' + rendered + "</div></div></div>";
     }).join("");
     if (pinned) box.scrollTop = box.scrollHeight;
     else box.scrollTop = prevTop;
@@ -3398,22 +3446,23 @@
     if (send) send.disabled = !canText;
     if (prev) prev.disabled = !canText;
     var media = $("#chatMedia");
-    if (media) media.disabled = !(isOps && caps && ((caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app)));
+    if (media) {
+      var canMedia = !!(caps && ((caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app) || (unknownMaster && pick && pick.value)));
+      media.disabled = !(isOps && canMedia);
+      media.title = (unknownMaster && pick && pick.value)
+        ? "以临时指定应用发送媒体（仅支持公网 URL）"
+        : "发送图片、文件、Markdown、卡片或图表";
+    }
   }
 
   function sendChat(dryRun) {
     var input = $("#chatInput");
     var text = input.value.trim();
     if (!state.conv || !text) { toast("请选择会话并输入内容", "err"); return; }
-    var identityEl = $("#chatIdentity");
-    var identity = identityEl ? identityEl.value : "auto";
-    var caps = state.chatCaps || {};
-    var appID = "";
-    if (caps.channel !== "account" && !caps.app_known) {
-      appID = chatSelectedAppID();
-      if (!appID) { toast("该会话归属未知，请先选择发送应用", "err"); return; }
-      identity = "app";
-    }
+    var resolved = chatResolvedIdentity();
+    if (!resolved.identity) { toast("该会话归属未知，请先在下方选择发送应用（仅本次生效）", "err"); return; }
+    var identity = resolved.identity;
+    var appID = resolved.appID;
     var replyToEl = $("#chatReplyTo");
     var replyTo = replyToEl ? replyToEl.value.trim() : "";
     var form = { conversation_id: state.conv.id, text: text, identity: identity, dry_run: dryRun ? "true" : "false" };
@@ -3423,16 +3472,23 @@
     api("/jiying/api/send/unified", { method: "POST", form: form }).then(function (r) {
       if (r.code === 200) {
         var res = r.data || {};
-        var who = res.identity === "user" ? "用户" : res.identity === "app" ? "应用" : "自动";
+        var appName = resolved.appName || "";
+        if (res.app_id) {
+          var ra = appLookup(res.app_id);
+          appName = (ra && ra.name) || appName || res.app_id;
+        }
+        var who = res.identity === "user" ? "用户" : res.identity === "app" ? ("应用" + (appName ? "「" + appName + "」" : "")) : "自动";
+        var tempNote = resolved.temporary ? "（临时指定，仅本次生效，不改变会话归属）" : "";
         if (dryRun) {
           showModal("发送预演", '<div class="kv"><span class="k">会话</span><span class="v mono">' + esc(state.conv.id) + '</span></div>'
-            + '<div class="kv"><span class="k">解析身份</span><span class="v">' + esc(who) + (res.app_id ? " · " + esc(res.app_id) : "") + '</span></div>'
+            + '<div class="kv"><span class="k">解析身份</span><span class="v">' + esc(who) + (res.app_id && appName !== res.app_id ? " · " + esc(res.app_id) : "") + '</span></div>'
             + '<div class="kv"><span class="k">内容</span><span class="v">' + esc(text) + '</span></div>'
+            + (tempNote ? '<div class="kv"><span class="k">归属</span><span class="v">' + esc(tempNote.replace(/[（）]/g, "")) + '</span></div>' : "")
             + '<div class="muted mt-8" style="font-size:12px">' + esc(res.reason || "未产生实际发送，也不会写入消息记录。") + '</div>',
             '<button class="btn btn-primary" data-bs-dismiss="modal">知道了</button>');
           return;
         }
-        toast("已通过" + who + "身份发送", "ok");
+        toast("已通过" + who + "身份发送" + tempNote, "ok");
         setTimeout(loadChat, 800);
       } else {
         // 发送失败时把内容还回输入框，避免用户手打的消息丢失（已在输入新内容则不覆盖）。
@@ -3444,14 +3500,180 @@
       }
     });
   }
-/* 21-messages-media.js: 控制台消息页的媒体、Markdown、卡片与图表发送弹窗。 */
+/* 21-messages-profile.js: 会话对方资料条、成员头像与发送身份解析。 */
+  function chatMembers(c) {
+    var profile = state.chatProfile && state.chatProfile.conversation_id === (c && c.id) ? state.chatProfile : null;
+    var list = (profile && profile.members && profile.members.length ? profile.members : null) || (c && c.members) || [];
+    return Object.prototype.toString.call(list) === "[object Array]" ? list : [];
+  }
+  // chatSelfAccountID 返回当前登录账号的用户 ID；优先状态接口，其次账号池里激活/同邮箱项。
+  function chatSelfAccountID() {
+    var acct = state.account || {};
+    if (acct.id) return String(acct.id);
+    var email = String(acct.email || "");
+    var list = state.accounts || [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i] || {};
+      if (a.id && ((email && a.email === email) || a.active)) return String(a.id);
+    }
+    return "";
+  }
+  function chatPeerInfo(c) {
+    if (!c) return null;
+    var profile = state.chatProfile && state.chatProfile.conversation_id === c.id ? state.chatProfile : null;
+    var meta = convAppMeta(c);
+    var kind = String(c.type || (profile && profile.type) || "").toLowerCase();
+    var members = chatMembers(c);
+    var selfID = chatSelfAccountID();
+    var peer = (profile && profile.peer) || c.peer || c.user || c.target || c.contact || null;
+    if (!peer && kind !== "group" && kind !== "topic") {
+      for (var i = 0; i < members.length; i++) {
+        var m = members[i] || {};
+        if (selfID && String(m.id) === selfID) continue;
+        if (meta && String(m.id) === String(meta.id)) continue;
+        if (String(m.type || "") === "app") continue;
+        peer = m;
+        break;
+      }
+    }
+    var avatar = (profile && profile.avatar) || pickConversationAvatar(c) || (peer && pickAvatarURL(peer)) || "";
+    var name = c.name || c.title || (peer && pickDisplayName(peer, "")) || c.id || "会话";
+    var isGroup = kind === "group" || kind === "topic" || (!peer && members.length > 1);
+    return {
+      kind: isGroup ? "group" : "peer", rawKind: kind, peer: peer, members: members,
+      avatar: avatar, name: name, meta: meta, memberCount: Number(c.member_count || members.length || 0)
+    };
+  }
+  function chatChannelLabel(meta, c) {
+    if (meta) return (LANG === "en" ? "App: " : "应用：") + meta.name;
+    if (convAccount(c)) return LANG === "en" ? "Account channel" : "账号归属";
+    return LANG === "en" ? "Unassigned" : "未归属";
+  }
+  function renderChatPeer() {
+    var box = $("#chatPeer");
+    if (!box) return;
+    var c = state.conv;
+    if (!c) { box.hidden = true; box.innerHTML = ""; return; }
+    var info = chatPeerInfo(c);
+    if (!info) { box.hidden = true; return; }
+    var channel = chatChannelLabel(info.meta, c);
+    var html = "";
+    if (info.kind === "peer") {
+      var p = info.peer || {};
+      var pid = String(p.id || "");
+      var pname = pid ? pickDisplayName(p, c.name || c.id) : info.name;
+      var email = String(p.email || "");
+      var role = String(p.type || "") === "app"
+        ? (LANG === "en" ? "App" : "应用")
+        : (LANG === "en" ? "Peer user" : "对方用户");
+      html += avatarHTML(info.avatar || pickAvatarURL(p), pname, "peer-avatar")
+        + '<div class="peer-main"><div class="peer-name-row"><span class="peer-name">' + esc(pname) + '</span>'
+        + '<span class="peer-tag">' + esc(role) + '</span><span class="peer-tag peer-tag-channel" title="' + esc(channel) + '">' + esc(channel) + "</span></div>"
+        + '<div class="peer-sub">'
+        + (pid
+          ? '<span class="peer-field">ID <span class="mono peer-id" title="' + esc(pid) + '">' + esc(pid) + '</span>'
+            + '<button type="button" class="peer-copy" data-peer-copy="' + esc(pid) + '" title="复制 ID">复制</button></span>'
+          : '<span class="peer-field">' + (LANG === "en" ? "Peer profile is not available yet; messages are still readable." : "暂未获取到对方用户资料，仍可查看消息") + "</span>")
+        + (email ? '<span class="peer-field">' + esc(email) + "</span>" : "")
+        + '<span class="peer-field">' + (LANG === "en" ? "Conversation " : "会话 ") + '<span class="mono">' + esc(shortID(c.id)) + "</span></span>"
+        + "</div></div>";
+    } else {
+      var count = info.memberCount || info.members.length;
+      var kindText = info.rawKind === "topic" ? (LANG === "en" ? "Topic" : "话题") : (LANG === "en" ? "Group" : "群聊");
+      html += avatarHTML(info.avatar, info.name, "peer-avatar")
+        + '<div class="peer-main"><div class="peer-name-row"><span class="peer-name">' + esc(info.name) + "</span>"
+        + '<span class="peer-tag">' + esc(kindText + (count ? " · " + count + (LANG === "en" ? "" : " 人") : "")) + "</span>"
+        + '<span class="peer-tag peer-tag-channel">' + esc(channel) + "</span></div>"
+        + '<div class="peer-sub"><span class="peer-field">' + (LANG === "en" ? "Conversation ID " : "会话 ID ")
+        + '<span class="mono peer-id" title="' + esc(c.id) + '">' + esc(c.id) + "</span>"
+        + '<button type="button" class="peer-copy" data-peer-copy="' + esc(c.id) + '" title="复制会话 ID">复制</button></span></div>'
+        + (info.members.length
+          ? '<div class="peer-members">' + info.members.slice(0, 8).map(function (m) {
+              var nm = pickDisplayName(m, m.id || "?");
+              var tip = nm + (m.id ? " · ID " + m.id : "") + (m.email ? " · " + m.email : "") + (m.role ? " · " + m.role : "");
+              return '<span class="peer-mini" title="' + esc(tip) + '">' + avatarHTML(pickAvatarURL(m), nm, "peer-mini-av")
+                + '<span class="peer-mini-name">' + esc(nm) + "</span></span>";
+            }).join("") + (info.members.length > 8 ? '<span class="peer-more">+' + (info.members.length - 8) + "</span>" : "") + "</div>"
+          : "")
+        + "</div>";
+    }
+    box.innerHTML = html;
+    box.hidden = false;
+    $$("[data-peer-copy]", box).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var val = btn.getAttribute("data-peer-copy") || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(function () { toast("已复制 ID", "ok"); }).catch(function () { toast("复制失败", "err"); });
+        } else {
+          toast(val, "info");
+        }
+      });
+    });
+  }
+  function mergeConvProfile(c, profile) {
+    if (!c || !profile) return false;
+    var before = pickConversationAvatar(c);
+    if (profile.members && profile.members.length) c.members = profile.members;
+    if (profile.peer) c.peer = profile.peer;
+    if (!c.avatar && profile.avatar) c.avatar = profile.avatar;
+    if (!c.avatar && c.peer && pickAvatarURL(c.peer)) c.avatar = pickAvatarURL(c.peer);
+    return before !== pickConversationAvatar(c);
+  }
+  function loadConvProfile(c) {
+    if (!c || !convAppMeta(c)) { renderChatPeer(); return; }
+    var convID = c.id;
+    api("/jiying/api/conversation/profile?conversation_id=" + encodeURIComponent(convID)).then(function (r) {
+      if (r.code !== 200 || !r.data || !state.conv || state.conv.id !== convID) return;
+      state.chatProfile = r.data;
+      var changed = mergeConvProfile(state.conv, r.data);
+      renderChatPeer();
+      if (changed) renderConvs();
+      renderMsgs();
+    }).catch(function () { /* 资料补全失败不影响消息读取与发送 */ });
+  }
+  // chatResolvedIdentity 根据会话能力与当前选择解析本次发送身份。
+  // 未知归属会话只有主控在下方临时指定应用时才返回 app_id，且仅本次生效。
+  function chatResolvedIdentity() {
+    var caps = state.chatCaps || {};
+    var sel = $("#chatIdentity");
+    var identity = sel ? sel.value : "auto";
+    if (caps.channel !== "account" && !caps.app_known) {
+      var pickID = chatSelectedAppID();
+      if (!pickID) return { identity: "", appID: "", appName: "", temporary: true };
+      var picked = appLookup(pickID);
+      return { identity: "app", appID: pickID, appName: (picked && picked.name) || pickID, temporary: true };
+    }
+    if (identity === "app" || (identity === "auto" && caps.can_send_as_app && !caps.can_send_as_user)) {
+      return {
+        identity: "app", appID: "",
+        appName: caps.app_name || (appLookup(caps.app_id) || {}).name || caps.app_id || "",
+        temporary: false
+      };
+    }
+    if (identity === "user" || (identity === "auto" && caps.can_send_as_user)) {
+      return {
+        identity: "user", appID: "",
+        appName: (state.account && (state.account.nickname || state.account.email)) || caps.account_email || "",
+        temporary: false
+      };
+    }
+    return { identity: "", appID: "", appName: "", temporary: false };
+  }/* 21-messages-media.js: 控制台消息页的媒体、Markdown、卡片与图表发送弹窗。 */
   /* ---------- 媒体 / 卡片发送 ---------- */
   function openChatMediaModal() {
     if (!state.conv) { toast("请先选择会话", "err"); return; }
     if (!roleAllowed("ops")) { toast("当前角色无权发送消息", "err"); return; }
-    var caps = state.chatCaps || {};
-    var sendable = (caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app);
-    if (!sendable) { toast("当前会话不支持媒体消息，请先确认会话归属与应用在线；未知归属会话请使用文本并指定应用发送", "err"); return; }
+    var resolved = chatResolvedIdentity();
+    if (!resolved.identity) {
+      toast("当前会话无法发送媒体，请先确认会话归属、应用在线，或在文本发送区下方选择临时发送应用", "err");
+      return;
+    }
+    var isApp = resolved.identity === "app";
+    var identityText = (isApp ? "应用" : "账号") + "「" + (resolved.appName || "当前身份") + "」" + (resolved.temporary ? "（临时指定，仅本次生效）" : "");
+    var identityNote = '<div class="cm-identity-note' + (isApp ? " cm-note-warn" : "") + '"><span>本次发送身份：<strong>' + esc(identityText) + "</strong></span>"
+      + '<span>' + (isApp
+        ? "应用身份不支持上传账号临时文件，图片与文件请填写公网可访问的 URL。"
+        : "可填写远程 URL，或选择本地文件先上传为账号临时文件（最大 20 MB）。") + "</span></div>";
     var replyToEl = $("#chatReplyTo");
     var replyTo = replyToEl ? replyToEl.value.trim() : "";
     var types = [
@@ -3459,12 +3681,13 @@
       ["link", "链接"], ["card", "卡片"], ["chart", "图表"]
     ];
     showModal("发送媒体与卡片 · " + (state.conv.name || state.conv.id),
-      '<div class="field"><label>消息类型</label><select class="select" id="cm_type">'
+      identityNote
+      + '<div class="field"><label>消息类型</label><select class="select" id="cm_type">'
       + types.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + "</option>"; }).join("")
       + '</select></div><div id="cm_fields"></div>'
       + '<p class="hint" style="margin-top:8px">发送到会话 <span class="mono">' + esc(state.conv.id) + "</span>"
       + (replyTo ? " · 回复消息 <span class=\"mono\">" + esc(replyTo) + "</span>" : "")
-      + "。图片与文件可填远程 URL，或选择本地文件先上传（最大 20 MB）。</p>",
+      + (resolved.temporary ? " · 临时指定应用不会写入或改变会话归属。" : "") + "</p>",
       '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cm_send">发送</button>');
 
     var typeEl = $("#cm_type"), fieldsEl = $("#cm_fields"), sendBtn = $("#cm_send");
@@ -3477,12 +3700,12 @@
       if (tp === "markdown") {
         fieldsEl.innerHTML = '<div class="field"><label>Markdown 内容</label><textarea class="input code-editor" id="cm_content" rows="10" placeholder="# 标题&#10;正文支持 Markdown"></textarea></div>';
       } else if (tp === "image") {
-        fieldsEl.innerHTML = field("cm_url", "图片 URL", "https://example.com/image.png")
-          + '<div class="field"><label>或上传本地图片</label><input class="input" type="file" id="cm_file" accept="image/*"></div>'
+        fieldsEl.innerHTML = field("cm_url", isApp ? "图片 URL（应用身份必填，公网可访问）" : "图片 URL", "https://example.com/image.png")
+          + (isApp ? "" : '<div class="field"><label>或上传本地图片（账号临时文件）</label><input class="input" type="file" id="cm_file" accept="image/*"></div>')
           + field("cm_caption", "图片说明（可选）", "图片说明文字");
       } else if (tp === "file") {
-        fieldsEl.innerHTML = field("cm_url", "文件 URL", "https://example.com/file.pdf")
-          + '<div class="field"><label>或上传本地文件</label><input class="input" type="file" id="cm_file"></div>'
+        fieldsEl.innerHTML = field("cm_url", isApp ? "文件 URL（应用身份必填，公网可访问）" : "文件 URL", "https://example.com/file.pdf")
+          + (isApp ? "" : '<div class="field"><label>或上传本地文件（账号临时文件）</label><input class="input" type="file" id="cm_file"></div>')
           + field("cm_name", "文件名（URL 发送时可选）", "report.pdf");
       } else if (tp === "link") {
         fieldsEl.innerHTML = field("cm_url", "链接 URL", "https://example.com/page") + field("cm_title", "标题（可选）", "页面标题");
@@ -3500,8 +3723,11 @@
     paintFields();
 
     function uploadFile(file) {
+      if (isApp) return Promise.reject(new Error("应用身份不支持上传账号临时文件，请填写公网 URL"));
       var fd = new FormData();
       fd.append("file", file);
+      fd.append("identity", "user");
+      fd.append("conversation_id", state.conv.id);
       return api("/jiying/api/upload", { method: "POST", body: fd, timeout: 120000 }).then(function (r) {
         if (r.code !== 200) throw new Error(r.msg || r.message || "上传失败");
         return r.data || {};
@@ -3510,7 +3736,8 @@
     sendBtn.addEventListener("click", function () {
       var tp = typeEl.value;
       var fileEl = $("#cm_file"), file = fileEl && fileEl.files && fileEl.files[0];
-      var base = { conversation_id: state.conv.id };
+      var base = { conversation_id: state.conv.id, identity: resolved.identity };
+      if (resolved.appID) base.app_id = resolved.appID;
       if (replyTo) base.reply_to = replyTo;
       function fail(msg) { toast(msg, "err"); }
       function sendForm(url, form) {
@@ -3518,9 +3745,16 @@
         api(url, { method: "POST", form: form, timeout: 60000 }).then(function (r) {
           sendBtn.disabled = false; sendBtn.textContent = "发送";
           if (r.code !== 200) { toast(r.msg || r.message || "发送失败", "err"); return; }
+          var res = r.data && typeof r.data === "object" ? r.data : {};
+          var appName = resolved.appName || "";
+          if (res.app_id) { var ra = appLookup(res.app_id); if (ra && ra.name) appName = ra.name; }
+          var who = res.identity === "user" ? "用户" : res.identity === "app" ? ("应用" + (appName ? "「" + appName + "」" : "")) : "自动";
           closeModal();
-          toast("消息已发送", "ok");
+          toast("已通过" + who + "身份发送" + (resolved.temporary ? "（临时指定，仅本次生效）" : ""), "ok");
           setTimeout(loadChat, 800);
+        }).catch(function () {
+          sendBtn.disabled = false; sendBtn.textContent = "发送";
+          toast("网络异常，发送失败", "err");
         });
       }
       function withUpload(cb) {
@@ -3541,7 +3775,7 @@
         sendForm("/jiying/api/send/markdown", f);
       } else if (tp === "image") {
         var imgUrl = $("#cm_url").value.trim(), caption = $("#cm_caption").value.trim();
-        if (!imgUrl && !file) { fail("请填写图片 URL 或选择本地图片"); return; }
+        if (!imgUrl && (!file || isApp)) { fail(isApp ? "应用身份请填写公网图片 URL" : "请填写图片 URL 或选择本地图片"); return; }
         withUpload(function (up) {
           var f = Object.assign({}, base, { caption: caption, caption_type: "text" });
           if (up) f.file_id = up.file_id; else f.url = imgUrl;
@@ -3549,7 +3783,7 @@
         });
       } else if (tp === "file") {
         var fileUrl = $("#cm_url").value.trim(), name = $("#cm_name").value.trim();
-        if (!fileUrl && !file) { fail("请填写文件 URL 或选择本地文件"); return; }
+        if (!fileUrl && (!file || isApp)) { fail(isApp ? "应用身份请填写公网文件 URL" : "请填写文件 URL 或选择本地文件"); return; }
         withUpload(function (up) {
           var f = Object.assign({}, base);
           if (up) {
@@ -7445,7 +7679,7 @@
         + "2. Ask for confirmation before deleting, disabling, signing out, changing roles or bulk sending.\n"
         + "3. Use application/x-www-form-urlencoded. A response of {\"code\":200,\"data\":...} means success.\n"
         + "4. Dry-run sends with dry_run=true; on failure read /jiying/api/logs.\n"
-        + "5. Upload local files with POST /jiying/api/upload (multipart field `file`, max 20 MB), then pass the returned file_id to /jiying/api/send/file.\n"
+        + "5. Upload account temporary files with POST /jiying/api/upload (multipart field `file`, max 20 MB) only for account-owned conversations, then pass file_id to /jiying/api/send/file. App-owned or temporarily app-sent conversations must use a public URL; app identity never reads account temporary files.\n"
         + "6. Never read or reveal keys, passwords or cookies.\n";
     }
     return "你是 Relay 即应控制台的 AI 操作助手。请通过 REST API 完成我的请求。\n\n"
@@ -7459,7 +7693,7 @@
       + "2. 删除、停用、退出、改角色、批量发送必须先征得我确认。\n"
       + "3. 参数用 application/x-www-form-urlencoded 传递；响应为 {\"code\":200,\"data\":...} 表示成功。\n"
       + "4. 发送消息前先用 dry_run=true 预演；失败时读取 /jiying/api/logs 定位原因。\n"
-      + "5. 本地文件用 POST /jiying/api/upload 上传（multipart 字段 file，最大 20 MB），再把 file_id 交给 /jiying/api/send/file。\n"
+      + "5. 本地文件用 POST /jiying/api/upload 上传（multipart 字段 file，最大 20 MB）只适用于账号归属会话，再把 file_id 交给 /jiying/api/send/file；应用归属或临时以应用身份发送时只能使用公网 URL，应用身份不会读取账号临时文件。\n"
       + "6. 不要读取或输出任何密钥、密码、Cookie。\n";
   }
   function copyPlain(text, okMsg) {

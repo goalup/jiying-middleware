@@ -125,6 +125,7 @@ func (c *JiyingClient) UsersGet(ctx context.Context, userID string) (JiyingUser,
 		return out.User, err
 	}
 	_ = json.Unmarshal(raw, &out)
+	out.User.Avatar = resolveUpstreamAssetURL(c.cfg.WSURL, out.User.Avatar)
 	return out.User, nil
 }
 
@@ -152,6 +153,7 @@ func (c *JiyingClient) AppsGet(ctx context.Context, appID string) (JiyingApp, er
 		return out.App, err
 	}
 	_ = json.Unmarshal(raw, &out)
+	out.App.Avatar = resolveUpstreamAssetURL(c.cfg.WSURL, out.App.Avatar)
 	return out.App, nil
 }
 
@@ -187,18 +189,26 @@ func (c *JiyingClient) ListConversations(ctx context.Context, keyword string, li
 	return out.Conversations, nil
 }
 
+// JiyingMessageSender 是消息发送者摘要；即应应用历史会附带姓名/昵称/邮箱，
+// 控制台优先使用这些资料，缺失头像时由 users.get 缓存补全。
+type JiyingMessageSender struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Name     string `json:"name,omitempty"`
+	Nickname string `json:"nickname,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
+}
+
 // JiyingMessage 是 conversation.messages.list 返回的消息摘要。
 type JiyingMessage struct {
-	ID               string          `json:"id"`
-	Seq              int64           `json:"seq"`
-	ReplyToMessageID string          `json:"reply_to_message_id"`
-	Summary          string          `json:"summary"`
-	CreatedAt        string          `json:"created_at"`
-	Body             json.RawMessage `json:"body"`
-	Sender           struct {
-		ID   string `json:"id"`
-		Type string `json:"type"`
-	} `json:"sender"`
+	ID               string              `json:"id"`
+	Seq              int64               `json:"seq"`
+	ReplyToMessageID string              `json:"reply_to_message_id"`
+	Summary          string              `json:"summary"`
+	CreatedAt        string              `json:"created_at"`
+	Body             json.RawMessage     `json:"body"`
+	Sender           JiyingMessageSender `json:"sender"`
 }
 
 // plainText 返回消息可用于上下文的纯文本：优先消息体，其次摘要。
@@ -447,6 +457,8 @@ type JiyingGroupMember struct {
 	Type     string `json:"type"`
 	Name     string `json:"name"`
 	Nickname string `json:"nickname"`
+	Email    string `json:"email,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
 	Role     string `json:"role"`
 	JoinedAt string `json:"joined_at"`
 }
@@ -478,6 +490,9 @@ func (c *JiyingClient) GroupMembers(ctx context.Context, conversationID string, 
 		Total   int                 `json:"total"`
 	}
 	_ = json.Unmarshal(raw, &out)
+	for i := range out.Members {
+		out.Members[i].Avatar = resolveUpstreamAssetURL(c.cfg.WSURL, out.Members[i].Avatar)
+	}
 	return out.Members, out.Total, nil
 }
 

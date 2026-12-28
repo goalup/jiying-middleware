@@ -15,59 +15,68 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func jiyingAPISendMedia(c *gin.Context, action string, message map[string]any) {
-	convID := strings.TrimSpace(c.PostForm("conversation_id"))
-	if convID == "" {
-		jiyingErr(c, "缺少会话")
-		return
-	}
-	if !requireConversationRole(c, convID, RoleOps) {
-		return
-	}
-	if !conversationSendable(convID) {
-		jiyingErr(c, "即应未连接")
-		return
-	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
-	defer cancel()
-	if _, err := SendMediaToConv(ctx, convID, strings.TrimSpace(c.PostForm("reply_to")), message); err != nil {
-		RouteAudit(c, action, convID, "", "失败: "+err.Error())
-		jiyingErr(c, err.Error())
-		return
-	}
-	RouteAudit(c, action, convID, "", "成功")
-	jiyingJSON(c, "ok")
-}
+type mediaMessageBuilder func(ctx context.Context, target sendTarget) (map[string]any, error)
 
-// jiyingAPISendResolvedMedia 用于 media 消息体需先解析可拉取 URL 的场景。
-func jiyingAPISendResolvedMedia(c *gin.Context, action string, build func(ctx context.Context) (map[string]any, error)) {
+// jiyingAPISendMedia 统一处理媒体发送：解析 identity/app_id、按身份构造消息并审计。
+// 未知归属会话只有主控显式传 app_id 时允许临时以应用身份发送，规则与文本发送一致。
+func jiyingAPISendMedia(c *gin.Context, action string, build mediaMessageBuilder) {
 	convID := strings.TrimSpace(c.PostForm("conversation_id"))
 	if convID == "" {
 		jiyingErr(c, "缺少会话")
 		return
 	}
-	if !requireConversationRole(c, convID, RoleOps) {
+	if !validConversationID(convID) {
+		jiyingErr(c, "会话 ID 不合法")
 		return
 	}
-	if !conversationSendable(convID) {
-		jiyingErr(c, "即应未连接")
+	identity := strings.TrimSpace(c.PostForm("identity"))
+	appID := strings.TrimSpace(c.PostForm("app_id"))
+	dryRun := c.PostForm("dry_run") == "true" || c.PostForm("dry_run") == "1"
+	if appID != "" && !requestHasRole(c, RoleMaster) {
+		jiyingErr(c, "指定应用发送需要主控权限")
+		return
+	}
+	if appID != "" {
+		if !requireAppRole(c, appID, RoleOps) {
+			return
+		}
+	} else if !requireConversationRole(c, convID, RoleOps) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
-	message, err := build(ctx)
+	target, err := resolveSendTarget(convID, identity, appID)
 	if err != nil {
-		RouteAudit(c, action, convID, "", "失败: "+err.Error())
+		RouteAudit(c, action, convID, identity, "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	if _, err := SendMediaToConv(ctx, convID, strings.TrimSpace(c.PostForm("reply_to")), message); err != nil {
-		RouteAudit(c, action, convID, "", "失败: "+err.Error())
+	message, err := build(ctx, target)
+	if err != nil {
+		RouteAudit(c, action, convID, target.Identity, "失败: "+err.Error())
 		jiyingErr(c, err.Error())
 		return
 	}
-	RouteAudit(c, action, convID, "", "成功")
-	jiyingJSON(c, "ok")
+	result, err := SendMediaMessage(ctx, SendMediaOptions{
+		ConversationID: convID,
+		Identity:       identity,
+		AppID:          appID,
+		ReplyTo:        strings.TrimSpace(c.PostForm("reply_to")),
+		DryRun:         dryRun,
+		Text:           mediaSummaryText(message),
+		Message:        message,
+	})
+	if err != nil {
+		RouteAudit(c, action, convID, target.Identity, "失败: "+err.Error())
+		jiyingErr(c, err.Error())
+		return
+	}
+	if dryRun {
+		RouteAudit(c, action+".dry_run", convID, result.Identity, "预演")
+	} else {
+		RouteAudit(c, action, convID, result.Identity, "成功")
+	}
+	jiyingJSON(c, result)
 }
 
 func jiyingAPISendImage(c *gin.Context) {
@@ -79,8 +88,8 @@ func jiyingAPISendImage(c *gin.Context) {
 		jiyingErr(c, "缺少 url 或 file_id")
 		return
 	}
-	jiyingAPISendResolvedMedia(c, "media.image", func(ctx context.Context) (map[string]any, error) {
-		return buildImageMessage(ctx, strings.TrimSpace(c.PostForm("conversation_id")), src, c.PostForm("caption"), c.PostForm("caption_type"))
+	jiyingAPISendMedia(c, "media.image", func(ctx context.Context, target sendTarget) (map[string]any, error) {
+		return buildImageMessageForTarget(ctx, strings.TrimSpace(c.PostForm("conversation_id")), src, c.PostForm("caption"), c.PostForm("caption_type"), target)
 	})
 }
 
@@ -122,6 +131,17 @@ func decodeUploadBase64(v string) ([]byte, error) {
 // jiyingAPIUpload 上传临时文件并返回 file_id，供 send/file 等接口引用。
 // 支持 multipart 的 file 字段，或表单字段 name/content_type/data_base64。
 func jiyingAPIUpload(c *gin.Context) {
+	identity := strings.ToLower(strings.TrimSpace(c.PostForm("identity")))
+	if identity == "app" {
+		jiyingErr(c, "应用身份不支持上传账号临时文件；请改用公网可访问的 URL")
+		return
+	}
+	if convID := strings.TrimSpace(c.PostForm("conversation_id")); convID != "" {
+		if route := ResolveConversationRoute(convID); route.Channel == conversationChannelApp {
+			jiyingErr(c, "应用归属会话不支持上传账号临时文件；请改用公网可访问的 URL")
+			return
+		}
+	}
 	select {
 	case uploadSlots <- struct{}{}:
 		defer func() { <-uploadSlots }()
@@ -219,8 +239,8 @@ func jiyingAPISendFile(c *gin.Context) {
 	}
 	var size int64
 	fmt.Sscan(c.PostForm("size"), &size)
-	jiyingAPISendResolvedMedia(c, "media.file", func(ctx context.Context) (map[string]any, error) {
-		return buildFileMessage(ctx, strings.TrimSpace(c.PostForm("conversation_id")), src, c.PostForm("name"), size)
+	jiyingAPISendMedia(c, "media.file", func(ctx context.Context, target sendTarget) (map[string]any, error) {
+		return buildFileMessageForTarget(ctx, strings.TrimSpace(c.PostForm("conversation_id")), src, c.PostForm("name"), size, target)
 	})
 }
 
@@ -230,7 +250,10 @@ func jiyingAPISendCard(c *gin.Context) {
 		jiyingErr(c, "缺少标题")
 		return
 	}
-	jiyingAPISendMedia(c, "media.card", CardMessage(title, c.PostForm("description"), c.PostForm("url")))
+	message := CardMessage(title, c.PostForm("description"), c.PostForm("url"))
+	jiyingAPISendMedia(c, "media.card", func(context.Context, sendTarget) (map[string]any, error) {
+		return message, nil
+	})
 }
 
 func jiyingAPISendMarkdown(c *gin.Context) {
@@ -242,7 +265,10 @@ func jiyingAPISendMarkdown(c *gin.Context) {
 		jiyingErr(c, "缺少内容")
 		return
 	}
-	jiyingAPISendMedia(c, "media.markdown", MarkdownMessage(content))
+	message := MarkdownMessage(content)
+	jiyingAPISendMedia(c, "media.markdown", func(context.Context, sendTarget) (map[string]any, error) {
+		return message, nil
+	})
 }
 
 func jiyingAPISendLink(c *gin.Context) {
@@ -251,7 +277,10 @@ func jiyingAPISendLink(c *gin.Context) {
 		jiyingErr(c, "缺少链接")
 		return
 	}
-	jiyingAPISendMedia(c, "media.link", LinkMessage(url, c.PostForm("title")))
+	message := LinkMessage(url, c.PostForm("title"))
+	jiyingAPISendMedia(c, "media.link", func(context.Context, sendTarget) (map[string]any, error) {
+		return message, nil
+	})
 }
 
 func jiyingAPISendChart(c *gin.Context) {
@@ -267,5 +296,8 @@ func jiyingAPISendChart(c *gin.Context) {
 			return
 		}
 	}
-	jiyingAPISendMedia(c, "media.chart", ChartMessage(c.PostForm("chart_type"), title, c.PostForm("description"), data))
+	message := ChartMessage(c.PostForm("chart_type"), title, c.PostForm("description"), data)
+	jiyingAPISendMedia(c, "media.chart", func(context.Context, sendTarget) (map[string]any, error) {
+		return message, nil
+	})
 }

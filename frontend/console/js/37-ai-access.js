@@ -19,7 +19,7 @@
         + "2. Ask for confirmation before deleting, disabling, signing out, changing roles or bulk sending.\n"
         + "3. Use application/x-www-form-urlencoded. A response of {\"code\":200,\"data\":...} means success.\n"
         + "4. Dry-run sends with dry_run=true; on failure read /jiying/api/logs.\n"
-        + "5. Upload local files with POST /jiying/api/upload (multipart field `file`, max 20 MB), then pass the returned file_id to /jiying/api/send/file.\n"
+        + "5. Upload account temporary files with POST /jiying/api/upload (multipart field `file`, max 20 MB) only for account-owned conversations, then pass file_id to /jiying/api/send/file. App-owned or temporarily app-sent conversations must use a public URL; app identity never reads account temporary files.\n"
         + "6. Never read or reveal keys, passwords or cookies.\n";
     }
     return "你是 Relay 即应控制台的 AI 操作助手。请通过 REST API 完成我的请求。\n\n"
@@ -33,7 +33,7 @@
       + "2. 删除、停用、退出、改角色、批量发送必须先征得我确认。\n"
       + "3. 参数用 application/x-www-form-urlencoded 传递；响应为 {\"code\":200,\"data\":...} 表示成功。\n"
       + "4. 发送消息前先用 dry_run=true 预演；失败时读取 /jiying/api/logs 定位原因。\n"
-      + "5. 本地文件用 POST /jiying/api/upload 上传（multipart 字段 file，最大 20 MB），再把 file_id 交给 /jiying/api/send/file。\n"
+      + "5. 本地文件用 POST /jiying/api/upload 上传（multipart 字段 file，最大 20 MB）只适用于账号归属会话，再把 file_id 交给 /jiying/api/send/file；应用归属或临时以应用身份发送时只能使用公网 URL，应用身份不会读取账号临时文件。\n"
       + "6. 不要读取或输出任何密钥、密码、Cookie。\n";
   }
   function copyPlain(text, okMsg) {

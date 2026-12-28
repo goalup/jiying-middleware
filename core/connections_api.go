@@ -296,6 +296,13 @@ func storeAccountProfile(profile AccountProfile) {
 	if profile.Email == "" {
 		return
 	}
+	base := currentAccountBaseURL()
+	if base == "" {
+		if account, ok := FindAccountConn(profile.Email); ok {
+			base = account.BaseURL
+		}
+	}
+	profile.AvatarURL = resolveUpstreamAssetURL(base, profile.AvatarURL)
 	SaveAccountProfile(profile)
 	accountProfileCache.Lock()
 	accountProfileCache.email = UserSessionEmail()
@@ -329,8 +336,17 @@ func cachedAccountProfile(ctx context.Context) AccountProfile {
 	profile := accountProfile(ctx)
 	if profile.Email != "" {
 		storeAccountProfile(profile)
+		return profile
 	}
-	return profile
+	// 上游资料接口暂时失败时回落到本地缓存，避免顶栏与连接池头像闪回默认字母。
+	saved := SavedAccountProfile(email)
+	if saved.Email == "" {
+		saved.Email = email
+	}
+	if account, ok := FindAccountConn(email); ok {
+		saved.AvatarURL = resolveUpstreamAssetURL(account.BaseURL, saved.AvatarURL)
+	}
+	return saved
 }
 
 // accountProfile 尽力读取个人账号资料，失败时返回零值而非报错。
@@ -344,11 +360,16 @@ func accountProfile(ctx context.Context) AccountProfile {
 	if err != nil {
 		return AccountProfile{}
 	}
-	return parseAccountProfile(raw)
+	return parseAccountProfileForBase(raw, currentAccountBaseURL())
 }
 
 // parseAccountProfile 解析 /api/client/me 响应；用户对象位于 data.user 一层。
 func parseAccountProfile(raw []byte) AccountProfile {
+	return parseAccountProfileForBase(raw, "")
+}
+
+// parseAccountProfileForBase 解析账号资料，并把上游相对头像解析为账号源下的绝对地址。
+func parseAccountProfileForBase(raw []byte, base string) AccountProfile {
 	var parsed struct {
 		Data struct {
 			User struct {
@@ -369,7 +390,7 @@ func parseAccountProfile(raw []byte) AccountProfile {
 		ID:        user.ID,
 		Email:     user.Email,
 		Nickname:  firstNonEmpty(user.Nickname, user.Name),
-		AvatarURL: firstNonEmpty(user.Avatar, user.AvatarURL),
+		AvatarURL: resolveUpstreamAssetURL(base, firstNonEmpty(user.Avatar, user.AvatarURL)),
 	}
 }
 

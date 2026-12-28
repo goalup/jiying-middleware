@@ -1586,10 +1586,10 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 @media (max-width: 860px) { .login-right { border-left: 0; } }
 
 /* 消息页：两栏等高，会话栏内部滚动 */
-.chat-grid > .panel { height: calc(100vh - 218px); min-height: 420px; display: flex; flex-direction: column; }
+.chat-grid > .panel { height: calc(100vh - 218px); min-height: 420px; min-width: 0; display: flex; flex-direction: column; }
 .chat-grid > .panel > .panel-body { overflow-y: auto; }
 .chat-grid > .panel:last-child > .panel-body { overflow: hidden; flex: 1; }
-.chat-grid .chat-stream { flex: 1; height: auto; min-height: 0; }
+.chat-grid .chat-stream { flex: 1; height: auto; min-height: 0; min-width: 0; }
 
 /* ---------- 运行日志查看器 ---------- */
 .log-panel { overflow: hidden; }
@@ -1711,9 +1711,9 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 }
 
 /* ---------- 头像同步（账号 / 应用 / 会话） ---------- */
-.avatar { position: relative; overflow: hidden; flex: 0 0 auto; }
-.avatar .av-fb { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
-.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.avatar { position: relative; overflow: hidden; flex: 0 0 auto; box-sizing: border-box; background-clip: padding-box; }
+.avatar .av-fb { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; line-height: 1; }
+.avatar img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .top-avatar { border: 1px solid color-mix(in oklab, var(--primary) 45%, var(--line)); }
 .conn-avatar { width: 22px; height: 22px; font-size: 10px; }
 .conn-account-head { display: flex; align-items: center; gap: 6px; }
@@ -1860,6 +1860,86 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 .app-picker:empty { display: none; }
 .check.app-pick { color: var(--text); }
 .check.app-pick .mono { font-size: 10.5px; }
+
+
+/* ---------- 消息页：对方资料条、成员头像与消息身份 ---------- */
+#view-chat .panel-head h3 { flex-shrink: 0; white-space: nowrap; }
+#view-chat .panel-head { gap: 6px; }
+.chat-peer {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-width: 0; max-width: 100%;
+  border-bottom: 1px solid var(--line); background: var(--panel-2); min-height: 58px;
+}
+.chat-peer[hidden] { display: none; }
+.peer-avatar { width: 34px; height: 34px; font-size: 12px; border-radius: 50%; border: 1px solid var(--line); }
+.peer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.peer-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.peer-name { font-size: 13px; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.peer-tag {
+  display: inline-flex; align-items: center; max-width: 240px; padding: 0 6px; line-height: 16px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  color: var(--muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.peer-tag-channel { color: var(--primary); border-color: color-mix(in oklab, var(--primary) 35%, var(--line)); }
+.peer-sub { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-width: 0; max-width: 100%; font-size: 11px; color: var(--muted); }
+.peer-field { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 5px; min-width: 0; max-width: 100%; }
+.peer-id { font-size: 10.5px; color: var(--text); user-select: all; word-break: break-all; }
+.peer-copy {
+  appearance: none; background: transparent; border: 1px solid var(--line); color: var(--muted);
+  border-radius: 2px; font-size: 9.5px; line-height: 15px; padding: 0 4px; cursor: pointer; flex: 0 0 auto;
+}
+.peer-copy:hover { color: var(--primary); border-color: var(--primary); }
+.peer-members { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+.peer-mini {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 150px; padding: 1px 6px 1px 2px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+}
+.peer-mini-av { width: 18px; height: 18px; font-size: 8px; border-radius: 50%; }
+.peer-mini-name { font-size: 10.5px; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peer-more { font-size: 10px; color: var(--muted); }
+.msg-item { min-width: 0; }
+.msg-main .msg-meta { display: flex; align-items: center; gap: 5px; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.msg-who { flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; }
+.msg-role {
+  flex: 0 0 auto; padding: 0 4px; line-height: 14px; border: 1px solid var(--line);
+  border-radius: 999px; font-size: 9px; color: var(--muted); background: var(--panel);
+}
+.msg-item-out .msg-role { color: var(--primary); border-color: color-mix(in oklab, var(--primary) 32%, var(--line)); background: var(--panel); }
+.msg-id {
+  flex: 0 1 auto; min-width: 0; padding: 0 4px; line-height: 14px; border-radius: 2px;
+  background: color-mix(in oklab, var(--line) 45%, transparent); font-size: 9px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis;
+}
+.msg-time { flex: 0 0 auto; }
+.cm-identity-note {
+  display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; padding: 9px 11px;
+  border: 1px solid var(--line); border-left: 2px solid var(--primary); background: var(--panel-2);
+  font-size: 12px; line-height: 1.55; color: var(--muted);
+}
+.cm-identity-note strong { color: var(--text); }
+.cm-note-warn { border-left-color: var(--warn); background: color-mix(in oklab, var(--warn) 7%, var(--panel)); }
+@media (max-width: 720px) {
+  .chat-peer { padding: 8px 10px; gap: 8px; }
+  .peer-avatar { width: 30px; height: 30px; }
+  .peer-tag { max-width: 150px; }
+  .peer-id { font-size: 10px; }
+}
+
+@media (max-width: 860px) {
+  .chat-grid > .panel { height: auto; min-height: 0; }
+  .chat-grid > .panel:first-child { max-height: 230px; }
+  .chat-grid > .panel:first-child > .panel-body { max-height: 188px; overflow-y: auto; }
+  .chat-grid > .panel:last-child { height: calc(100vh - 190px); min-height: 460px; }
+  .chat-grid > .panel:last-child > .panel-head { flex-wrap: wrap; row-gap: 6px; }
+  .chat-grid > .panel:last-child > .panel-head #chatTitle { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; }
+  #chatAccountSelect { max-width: 100% !important; margin-left: auto !important; }
+}
+
+@media (max-width: 720px) {
+  .chat-compose { flex-wrap: wrap; }
+  .chat-compose #chatInput { flex: 1 1 140px; min-width: 0; }
+  .chat-compose .btn { flex: 0 0 auto; white-space: nowrap; }
+  .chat-compose #chatSend { margin-left: auto; }
+}
 /* 70-security.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 账号安全 ---------- */
 .security-status { display: flex; flex-direction: column; }

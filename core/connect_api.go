@@ -67,6 +67,7 @@ func connectStatus(c *gin.Context) {
 			"enabled":       accountChannelEnabled(),
 			"code_login":    acctConn.CodeLogin,
 			"base_url":      maskURL(acctCfg.BaseURL),
+			"id":            profile.ID,
 			"email":         firstNonEmpty(profile.Email, acctCfg.Email),
 			"nickname":      profile.Nickname,
 			"avatar_url":    profile.AvatarURL,

@@ -108,10 +108,17 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 	}
 	accountErr := account.err
 	list, _ := root["conversations"].([]any)
+	accountBase := ""
+	if userLoggedIn() {
+		accountBase = currentAccountBaseURL()
+	}
 	index := make(map[string]map[string]any, len(list))
 	for _, item := range list {
 		if conv, ok := item.(map[string]any); ok {
 			if id, _ := conv["id"].(string); id != "" {
+				if accountBase != "" {
+					normalizeConversationAssets(conv, accountBase)
+				}
 				index[id] = conv
 			}
 		}
@@ -126,6 +133,7 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 			if conv.ID == "" {
 				continue
 			}
+			rememberConversationSummary(src.appID, conv)
 			if _, _, _, known := ConvAppOwner(conv.ID); !known {
 				rememberConvApp(conv.ID, src.appID)
 			}
@@ -143,6 +151,9 @@ func mergedConversationList(ctx context.Context) (json.RawMessage, error) {
 			}
 			if _, ok := row["relay_app_online"]; !ok {
 				row["relay_app_online"] = true
+			}
+			if profile, ok := cachedConversationProfile(src.appID, conv.ID, true); ok {
+				attachConversationProfile(row, profile)
 			}
 		}
 	}
@@ -323,7 +334,13 @@ func jiyingAPIMessages(c *gin.Context) {
 			msgs, err := client.RecentMessages(callCtx, convID, 50)
 			callCancel()
 			if err == nil {
-				data, _ := json.Marshal(gin.H{"messages": msgs, "source": "app"})
+				enriched, persons := enrichAppMessages(ctx, appID, client, msgs)
+				profile := rememberProfileFromMessages(appID, convID, enriched, persons)
+				payload := gin.H{"messages": enriched, "source": "app", "members": profile.Members}
+				if profile.Peer != nil {
+					payload["peer"] = profile.Peer
+				}
+				data, _ := json.Marshal(payload)
 				c.Data(http.StatusOK, "application/json; charset=utf-8", wrapJiyingData(data))
 				return
 			}

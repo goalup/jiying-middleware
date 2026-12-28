@@ -369,6 +369,7 @@ func registerJiyingAPI() {
 	g.POST("/send", requireRole(RoleOps), jiyingAPISend)
 	g.POST("/send/unified", requireRole(RoleOps), jiyingAPISendUnified)
 	g.GET("/conversation/capabilities", jiyingAPIConversationCapabilities)
+	g.GET("/conversation/profile", jiyingAPIConversationProfile)
 	g.POST("/send/image", requireRole(RoleOps), jiyingAPISendImage)
 	g.POST("/send/file", requireRole(RoleOps), jiyingAPISendFile)
 	g.POST("/upload", requireRole(RoleOps), jiyingAPIUpload)

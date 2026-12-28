@@ -122,3 +122,23 @@ func TestDeleteSkill(t *testing.T) {
 		t.Fatal("skill file should be gone")
 	}
 }
+
+func TestReadSkillContent(t *testing.T) {
+	setupSkills(t)
+	if err := InstallSkill("guide.md", "# 指南\n正文"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadSkill("guide.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != "markdown" || got.Content != "# 指南\n正文" {
+		t.Fatalf("unexpected detail: %+v", got)
+	}
+	if _, err := ReadSkill("missing.md"); err == nil {
+		t.Fatal("missing skill should fail")
+	}
+	if _, err := ReadSkill("../evil.md"); err == nil {
+		t.Fatal("path traversal should fail")
+	}
+}

@@ -55,6 +55,8 @@ python3 scripts/check_hygiene.py
 
 `views2-patch/assets/relay.js` 与 `relay.css` 由 `frontend/console/build.json` 定义的分片生成，文件头带自动生成标记，禁止直接手改。修改流程：编辑 `frontend/console/js|css` 分片，运行 `python3 scripts/build_frontend.py`，再运行 `--check` 与 `node --check views2-patch/assets/relay.js`。`login.js`、`theme.js` 本轮仍是手写源文件。
 
+控制台响应头带 `Content-Security-Policy: script-src 'self'`：模板里禁止内联 `onclick`/`onchange`/`onerror` 或 `javascript:` 链接（会被浏览器拦截导致按钮失效）。统一用 `rlActAttr(fn, args)`、`rlCallsAttr(calls)`、`rlChangeAttr(fn, args)` 输出 `data-rl-*`，由 `frontend/console/js/10-navigation.js` 的事件委托调用 `window.Relay`；`scripts/check_hygiene.py` 会拦截回归。弹窗 `#modal` 不使用 `.fade`，保证“关闭并立即打开下一个弹窗”的链式操作同步生效；头像加载失败走 `data-avatar-fallback` 捕获监听。
+
 ## 体量预算与门禁
 
 - Go 源文件与测试文件均不超过 800 行。

@@ -85,7 +85,9 @@
       + '<div class="dudu-bar"><span class="dudu-dot" aria-hidden="true"></span>'
       + '<button type="button" class="dudu-x" id="duduClose" title="' + esc(mascotT("关闭挂件", "Hide mascot")) + '" aria-label="' + esc(mascotT("关闭挂件", "Hide mascot")) + '">×</button></div>'
       + '</div>';
-    document.body.appendChild(wrap);
+    // 挂在侧栏底部而不是 fixed 浮层，避免遮挡消息发送按钮与表格右侧操作区。
+    var dock = document.querySelector(".sidebar-foot") || document.body;
+    dock.appendChild(wrap);
     var restore = document.createElement("button");
     restore.type = "button";
     restore.id = "duduRestore";
@@ -94,7 +96,7 @@
     restore.title = mascotT("叫回挂件", "Bring mascot back");
     restore.setAttribute("aria-label", mascotT("显示挂件", "Show mascot"));
     restore.innerHTML = '<img src="' + MASCOT_BASE + 'slices/front.webp" alt="">';
-    document.body.appendChild(restore);
+    dock.appendChild(restore);
     mascotState.ready = true;
     var stage = $("#duduStage");
     if (stage) {
@@ -222,6 +224,8 @@
     runScript: runScript,
     delScript: delScript,
     runSkill: runSkill,
+    viewSkill: viewSkill,
+    editSkill: editSkill,
     delSkill: delSkill,
     loadFeatures: loadFeatures,
     setFeature: setFeature,
@@ -249,6 +253,7 @@
     selectAccount: selectAccount,
     removeAccount: removeAccount,
     showAppMatrix: showAppMatrix,
+    showAppRolesModal: showAppRolesModal,
     renderDingTalk: renderDingTalk,
     removeMaster: removeMaster,
     deleteRole: deleteRole,
@@ -258,6 +263,7 @@
     defaultApp: defaultApp,
     loadMarket: loadMarket,
     installPlugin: installPlugin,
+    exportPlugin: exportPlugin,
     delPlugin: delPlugin,
     loadAudit: loadAudit,
     loadObserve: loadObserve,

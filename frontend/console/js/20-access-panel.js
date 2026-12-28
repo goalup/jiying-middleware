@@ -1,7 +1,7 @@
 /* 20-access-panel.js: 接入系统面板、连接状态与连接表单源分片（构建时按顺序拼接）。 */
   function renderConnect() {
     var cont = $("#view-connect");
-    cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="javascript:Relay.go(\'home\')">工作台 · 接入检查</a> 逐项确认。</p></div></div>'
+    cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="#" ' + rlActAttr("go", ["home"]) + '>工作台 · 接入检查</a> 逐项确认。</p></div></div>'
       + '<div class="grid-aside">'
       + '<div class="panel"><div class="panel-head"><h3>接入状态</h3><span class="hint">1 应用密钥 → 2 账号授权 → 3 模型 Agent</span></div><div class="panel-body" id="connStatus"></div></div>'
       + '<div class="panel"><div class="panel-body">'
@@ -289,7 +289,7 @@
     box.innerHTML = '<div class="conn-state ' + (appOn ? "on" : "off") + '"><span class="dot ' + (appOn ? "on" : "off") + '"></span><div class="conn-main">'
       + '<div class="conn-account-head">' + connAppAvatars(apps) + "<b>应用通道</b>"
       + (apps.length ? '<span class="badge badge-off">' + apps.length + " 个应用</span>" : "")
-      + '<a href="javascript:Relay.go(\'pool\')" class="hint" style="margin-left:auto">管理应用 →</a>'
+      + '<a href="#" ' + rlActAttr("go", ["pool"]) + ' class="hint" style="margin-left:auto">管理应用 →</a>'
       + "</div>"
       + '<div class="muted" style="font-size:12px">' + esc((appOn ? "已连接 · " : "未连接") + (d.app.name ? d.app.name + " · " : "") + (d.app.ws_url || "")) + "</div>"
       + connAppList(apps)

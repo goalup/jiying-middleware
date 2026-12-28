@@ -7,7 +7,7 @@
       + '<select class="select" id="execKind" style="width:120px" title="按类型筛选"><option value="">全部类型</option><option value="cron">定时</option><option value="manual">手动</option><option value="flow">流程</option></select>'
       + '<select class="select" id="execStatus" style="width:120px" title="按状态筛选"><option value="">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="running">执行中</option><option value="skipped">跳过</option></select>'
       + '<input class="input" id="execName" placeholder="筛选名称 / 命令" style="width:190px">'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadExecutions(false)">刷新</button></div>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadExecutions" data-rl-args="[false]">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th class="nowrap" style="width:150px">开始时间</th><th class="nowrap" style="width:80px">类型</th><th style="width:170px">名称</th><th class="nowrap" style="width:88px">状态</th><th class="nowrap" style="width:88px">耗时</th><th>摘要</th></tr></thead><tbody id="execList"><tr><td colspan="6">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="execMeta" style="margin-top:8px;font-size:12px"></div>';
     var k = $("#execKind"), st = $("#execStatus"), nm = $("#execName");
@@ -107,10 +107,31 @@
       + rows.map(function (kv) { return '<tr><th class="nowrap" style="width:96px">' + esc(kv[0]) + '</th><td class="mono" style="word-break:break-all">' + esc(String(kv[1] == null ? "" : kv[1])) + "</td></tr>"; }).join("")
       + "</tbody></table>";
     var actions = '<button class="btn btn-ghost" data-bs-dismiss="modal">关闭</button>';
-    if (e.trace_id) actions += '<button class="btn btn-primary" id="exec_logs">在日志中查找</button>';
+    if (e.trace_id) actions += '<button class="btn btn-ghost" id="exec_logs">在日志中查找</button>';
+    if (e.kind === "cron" && roleAllowed("ops")) actions += '<button class="btn btn-primary" id="exec_rerun">再次执行</button>';
+    if (e.kind === "cron") actions += '<button class="btn btn-ghost" id="exec_goto_cron">定时任务</button>';
     showModal("执行详情", html, actions);
     var btn = $("#exec_logs");
     if (btn) btn.addEventListener("click", function () { closeModal(); searchLogs(e.trace_id); });
+    var goto = $("#exec_goto_cron");
+    if (goto) goto.addEventListener("click", function () { closeModal(); switchView("cron"); });
+    var rerun = $("#exec_rerun");
+    if (rerun) rerun.addEventListener("click", function () {
+      rerun.disabled = true; rerun.textContent = "查找定时…";
+      function restore() { rerun.disabled = false; rerun.textContent = "再次执行"; }
+      api("/jiying/api/crons").then(function (r) {
+        if (r.code !== 200) { restore(); toast(r.msg || r.message || "读取定时任务失败", "err"); return; }
+        var cron = (r.data || []).filter(function (c) { return String(c.name || "") === String(e.name || ""); })[0];
+        if (!cron) { restore(); toast("未找到同名定时任务，可能已删除或改名", "err"); return; }
+        api("/jiying/api/cron/run", { method: "POST", form: { id: cron.id } }).then(function (res) {
+          if (res.code === 200) {
+            closeModal();
+            toast("已触发定时任务，稍后刷新查看结果", "ok");
+            setTimeout(function () { loadExecutions(true); }, 1200);
+          } else { restore(); toast(res.msg || "触发失败", "err"); }
+        });
+      }).catch(function () { restore(); });
+    });
   }
   function gotoExecutions(name) {
     state.execFilter = { kind: "", status: "", name: name || "" };

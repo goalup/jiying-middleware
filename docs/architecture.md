@@ -118,7 +118,7 @@ bbolt 桶由 `core/bucket.go` 与 `develop/a_boltdb/bucket.go` 统一访问。�
 
 ### 添加控制台视图或侧栏项
 
-1. 在 `frontend/console/js/` 对应分片增加渲染函数与状态处理。
+1. 在 `frontend/console/js/` 对应分片增加渲染函数与状态处理；交互按钮用 `rlActAttr()/rlCallsAttr()/rlChangeAttr()` 生成 `data-rl-*` 属性，由 `10-navigation.js` 统一委托到 `window.Relay`，不要写内联事件（CSP `script-src 'self'` 会拦截）。
 2. 更新导航表、`VIEW_KEY`/渲染分派与权限可见性，保持已有视图文案和顺序。
 3. 样式只改 `frontend/console/css/` 对应分片，保留响应式顺序。
 4. 运行 `python3 scripts/build_frontend.py`、`--check`、`node --check views2-patch/assets/relay.js`，并用 Chrome 在桌面与移动尺寸验证。

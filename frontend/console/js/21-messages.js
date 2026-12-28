@@ -17,12 +17,17 @@
       + '<div class="panel" style="display:flex;flex-direction:column"><div class="panel-head"><h3>消息</h3><span class="hint" id="chatTitle"></span><select class="select" id="chatAccountSelect" style="max-width:220px;margin-left:auto"><option>加载账号中…</option></select></div>'
       + '<div class="panel-body" style="flex:1;display:flex;flex-direction:column"><div class="chat-stream" id="chatStream">' + emptyState("message", "选择一个会话", "从会话列表中选择，即可查看历史消息并发送内容。") + "</div>"
       + '<div class="muted" id="chatCap" style="font-size:12px;margin-top:8px">选择会话后显示可用发送身份</div>'
-      + '<div class="input-row mt-8"><select class="select" id="chatIdentity" style="width:126px" title="发送身份"><option value="auto">身份 · 自动</option><option value="app">身份 · 应用</option><option value="user">身份 · 用户</option></select><input class="input" id="chatInput" placeholder="输入消息，回车或点击发送"><button class="btn btn-ghost" id="chatPreview">预演</button><button class="btn btn-primary" id="chatSend">发送</button></div>'
+      + '<div class="input-row mt-8"><select class="select" id="chatIdentity" style="width:126px" title="发送身份"><option value="auto">身份 · 自动</option><option value="app">身份 · 应用</option><option value="user">身份 · 用户</option></select><input class="input" id="chatInput" placeholder="输入消息，回车或点击发送"><button class="btn btn-ghost" id="chatMedia" disabled title="发送图片、文件、Markdown、卡片或图表">媒体 / 卡片</button><button class="btn btn-ghost" id="chatPreview">预演</button><button class="btn btn-primary" id="chatSend">发送</button></div>'
+      + '<div class="input-row mt-8" style="align-items:center"><input class="input" id="chatReplyTo" placeholder="回复消息 ID（可选）" style="max-width:220px">'
+      + '<select class="select" id="chatAppPick" style="max-width:300px;display:none" title="未知归属会话可指定接入应用发送"></select>'
+      + '<span class="hint" id="chatUnknownHint" style="display:none">归属未知：主控指定已接入应用后，可以应用身份发送</span></div>'
       + "</div></div></div>";
     loadConvs(keepID);
     loadChatAccounts();
     $("#chatSend").addEventListener("click", function () { sendChat(false); });
     $("#chatPreview").addEventListener("click", function () { sendChat(true); });
+    $("#chatMedia").addEventListener("click", openChatMediaModal);
+    $("#chatAppPick").addEventListener("change", function () { if (state.chatCaps) applyChatCapabilityButtons(state.chatCaps); });
     $("#chatInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendChat(false); });
   }
 
@@ -36,6 +41,7 @@
       var accounts = r.data && r.data.accounts ? r.data.accounts : [];
       state.apps = r.data && r.data.apps ? r.data.apps : [];
       paintConvFilter();
+      if (state.chatCaps) paintChatAppPicker(state.chatCaps);
       if (!accounts.length) {
         select.innerHTML = '<option value="">请先在接入系统登录账号</option>';
         return;
@@ -301,6 +307,7 @@
       if (r.code !== 200 || !r.data) {
         if (el) el.textContent = r.msg || "可用身份检查失败，发送时会再次校验";
         setChatIdentityAvailability(null);
+        applyChatCapabilityButtons(null);
         return;
       }
       state.chatCaps = r.data;
@@ -317,17 +324,27 @@
           : t("chat.noAssignment");
       if (caps.app_known && !caps.app_online) route += " · " + t("chat.appOffline");
       var reason = capsReasonText(caps.reason);
-      el.textContent = can.length
-        ? route + " · " + t("chat.canSend") + can.join(" / ") + (reason ? " · " + reason : "")
-        : route + " · " + t("chat.noIdentity") + (reason ? " · " + reason : "");
-      if (!can.length) el.style.color = "var(--err)";
-      else el.style.color = "";
-      var send = $("#chatSend"), prev = $("#chatPreview");
-      if (send) send.disabled = !can.length;
-      if (prev) prev.disabled = !can.length;
+      paintChatAppPicker(caps);
+      var pickSel = $("#chatAppPick"), hasPick = false;
+      if (pickSel) {
+        Array.prototype.forEach.call(pickSel.options, function (o) { if (o.value) hasPick = true; });
+      }
+      var canPick = caps.channel !== "account" && !caps.app_known && roleAllowed("master") && hasPick;
+      if (can.length) {
+        el.textContent = route + " · " + t("chat.canSend") + can.join(" / ") + (reason ? " · " + reason : "");
+        el.style.color = "";
+      } else if (canPick) {
+        el.textContent = route + " · 请在下方选择发送应用" + (reason ? " · " + reason : "");
+        el.style.color = "";
+      } else {
+        el.textContent = route + " · " + t("chat.noIdentity") + (reason ? " · " + reason : "");
+        el.style.color = "var(--err)";
+      }
+      applyChatCapabilityButtons(caps);
     }).catch(function () {
       if (el) el.textContent = "可用身份检查失败，发送时会再次校验";
       setChatIdentityAvailability(null);
+      applyChatCapabilityButtons(null);
     });
   }
   function setChatIdentityAvailability(caps) {
@@ -403,20 +420,72 @@
     else box.scrollTop = prevTop;
   }
 
+  function paintChatAppPicker(caps) {
+    var sel = $("#chatAppPick"), hint = $("#chatUnknownHint");
+    if (!sel || !hint) return;
+    var unknown = !!caps && caps.channel !== "account" && !caps.app_known;
+    if (!unknown || !roleAllowed("master")) {
+      sel.style.display = "none"; hint.style.display = "none"; sel.innerHTML = ""; return;
+    }
+    var prev = sel.value;
+    var seen = {}, opts = '<option value="">选择发送应用（在线）</option>';
+    (state.apps || []).forEach(function (a) {
+      var id = String(a.app_id || "");
+      if (!id || seen[id] || a.online === false || a.configured === false) return;
+      seen[id] = true;
+      opts += '<option value="' + esc(id) + '">' + esc(a.name || shortID(id)) + "</option>";
+    });
+    var hasOnline = Object.keys(seen).length > 0;
+    if (!hasOnline) opts = '<option value="">暂无在线应用</option>';
+    sel.innerHTML = opts;
+    if (prev && seen[prev]) sel.value = prev;
+    sel.style.display = "";
+    hint.textContent = hasOnline ? "归属未知：主控指定已接入应用后，可以应用身份发送" : "归属未知，且当前没有在线应用；请先到连接池接入应用并等待上线";
+    hint.style.display = "";
+  }
+  function chatSelectedAppID() {
+    var sel = $("#chatAppPick");
+    return sel && sel.style.display !== "none" ? String(sel.value || "") : "";
+  }
+  function applyChatCapabilityButtons(caps) {
+    var isOps = roleAllowed("ops");
+    var canDirect = !!(caps && (caps.can_send_as_app || caps.can_send_as_user));
+    var unknownMaster = !!(caps && caps.channel !== "account" && !caps.app_known && roleAllowed("master"));
+    var pick = $("#chatAppPick");
+    var canText = isOps && (canDirect || (unknownMaster && pick && pick.value));
+    var send = $("#chatSend"), prev = $("#chatPreview");
+    if (send) send.disabled = !canText;
+    if (prev) prev.disabled = !canText;
+    var media = $("#chatMedia");
+    if (media) media.disabled = !(isOps && caps && ((caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app)));
+  }
+
   function sendChat(dryRun) {
     var input = $("#chatInput");
     var text = input.value.trim();
     if (!state.conv || !text) { toast("请选择会话并输入内容", "err"); return; }
     var identityEl = $("#chatIdentity");
     var identity = identityEl ? identityEl.value : "auto";
+    var caps = state.chatCaps || {};
+    var appID = "";
+    if (caps.channel !== "account" && !caps.app_known) {
+      appID = chatSelectedAppID();
+      if (!appID) { toast("该会话归属未知，请先选择发送应用", "err"); return; }
+      identity = "app";
+    }
+    var replyToEl = $("#chatReplyTo");
+    var replyTo = replyToEl ? replyToEl.value.trim() : "";
+    var form = { conversation_id: state.conv.id, text: text, identity: identity, dry_run: dryRun ? "true" : "false" };
+    if (replyTo) form.reply_to = replyTo;
+    if (appID) form.app_id = appID;
     if (!dryRun) input.value = "";
-    api("/jiying/api/send/unified", { method: "POST", form: { conversation_id: state.conv.id, text: text, identity: identity, dry_run: dryRun ? "true" : "false" } }).then(function (r) {
+    api("/jiying/api/send/unified", { method: "POST", form: form }).then(function (r) {
       if (r.code === 200) {
         var res = r.data || {};
         var who = res.identity === "user" ? "用户" : res.identity === "app" ? "应用" : "自动";
         if (dryRun) {
           showModal("发送预演", '<div class="kv"><span class="k">会话</span><span class="v mono">' + esc(state.conv.id) + '</span></div>'
-            + '<div class="kv"><span class="k">解析身份</span><span class="v">' + esc(who) + '</span></div>'
+            + '<div class="kv"><span class="k">解析身份</span><span class="v">' + esc(who) + (res.app_id ? " · " + esc(res.app_id) : "") + '</span></div>'
             + '<div class="kv"><span class="k">内容</span><span class="v">' + esc(text) + '</span></div>'
             + '<div class="muted mt-8" style="font-size:12px">' + esc(res.reason || "未产生实际发送，也不会写入消息记录。") + '</div>',
             '<button class="btn btn-primary" data-bs-dismiss="modal">知道了</button>');

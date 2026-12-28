@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Check repository size, file-header, and generated-asset hygiene gates."""
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ["AGENTS.md", "docs/architecture.md", "docs/README.md", "frontend/console/build.json", "scripts/build_frontend.py"]
+# CSP script-src 'self' 会拦截内联事件与 javascript: URL；控制台模板必须走 data-rl-* 事件委托。
+INLINE_EVENT_RE = re.compile(r"""\bon(?:click|change|input|submit|keydown|keyup|focus|blur|error|load|mouseover|mouseout|dblclick)\s*=\s*["']""")
+JS_URL_RE = re.compile(r"""href\s*=\s*["']javascript:""")
 
 
 def line_count(path):
@@ -44,6 +48,12 @@ def main():
         frontend_stats.append((n, path))
         if n > 600:
             errors.append(f"{path.relative_to(ROOT)}: {n} lines (> 600)")
+        if path.suffix == ".js":
+            text = path.read_text(encoding="utf-8")
+            if INLINE_EVENT_RE.search(text):
+                errors.append(f"{path.relative_to(ROOT)}: inline event handler would be blocked by CSP script-src 'self'")
+            if JS_URL_RE.search(text):
+                errors.append(f"{path.relative_to(ROOT)}: javascript: URL would be blocked by CSP script-src 'self'")
     for asset in (ROOT / "views2-patch/assets/relay.js", ROOT / "views2-patch/assets/relay.css"):
         if not asset.is_file() or "GENERATED" not in asset.read_text(encoding="utf-8")[:300] or "DO NOT EDIT" not in asset.read_text(encoding="utf-8")[:300]:
             errors.append(f"{asset.relative_to(ROOT)}: missing GENERATED/DO NOT EDIT marker")

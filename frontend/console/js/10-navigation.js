@@ -1,4 +1,60 @@
 /* 10-navigation.js: 控制台源分片（构建时按顺序拼接）。 */
+  /* ---------- CSP 安全事件委托 ---------- */
+  // 模板只输出 data-rl-act / data-rl-args / data-rl-calls，由这里统一调用 window.Relay；
+  // 不使用内联 onclick/onchange，避免被响应的 script-src 'self' 拦截导致按钮全部失效。
+  function rlActAttr(name, args) {
+    var list = args == null ? [] : (Array.isArray(args) ? args : [args]);
+    var out = 'data-rl-act="' + esc(name) + '"';
+    if (list.length) out += ' data-rl-args="' + esc(JSON.stringify(list)) + '"';
+    return out;
+  }
+  function rlCallsAttr(calls) {
+    return 'data-rl-calls="' + esc(JSON.stringify(calls || [])) + '"';
+  }
+  function rlChangeAttr(name, args) {
+    var list = args == null ? [] : (Array.isArray(args) ? args : [args]);
+    return 'data-rl-change="' + esc(name) + '"' + (list.length ? ' data-rl-change-args="' + esc(JSON.stringify(list)) + '"' : '');
+  }
+  function rlInvoke(fnName, args) {
+    var root = window.Relay || {};
+    var fn = root[fnName];
+    if (typeof fn !== "function") { if (window.console) console.warn("未注册的控制台动作", fnName); return; }
+    try { fn.apply(null, args || []); } catch (e) { if (window.console) console.error("控制台动作执行失败", fnName, e); }
+  }
+  document.addEventListener("click", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-rl-act], [data-rl-calls]") : null;
+    if (!el || el.disabled) return;
+    if (el.tagName === "A") ev.preventDefault();
+    var callsRaw = el.getAttribute("data-rl-calls");
+    if (callsRaw) {
+      try {
+        (JSON.parse(callsRaw) || []).forEach(function (item) { rlInvoke(item[0], item[1] || []); });
+      } catch (e) { if (window.console) console.error("控制台动作解析失败", e); }
+      return;
+    }
+    var name = el.getAttribute("data-rl-act"), args = [];
+    try { args = JSON.parse(el.getAttribute("data-rl-args") || "[]"); } catch (e) { args = []; }
+    if (!Array.isArray(args)) args = [];
+    rlInvoke(name, args);
+  });
+  document.addEventListener("change", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-rl-change]") : null;
+    if (!el || el.disabled) return;
+    var args = [];
+    try { args = JSON.parse(el.getAttribute("data-rl-change-args") || "[]"); } catch (e) { args = []; }
+    if (!Array.isArray(args)) args = [];
+    if (el.type === "checkbox") args.push(el.checked);
+    else args.push(el.value);
+    rlInvoke(el.getAttribute("data-rl-change"), args);
+  });
+  document.addEventListener("error", function (ev) {
+    var el = ev.target;
+    if (el && el.tagName === "IMG" && el.hasAttribute("data-avatar-fallback")) {
+      el.style.display = "none";
+      if (el.parentNode) el.parentNode.classList.add("av-fallback");
+    }
+  }, true);
+
   /* ---------- 导航 ---------- */
   // 侧栏自定义：顺序、置顶、隐藏三项偏好存在本机浏览器，新增菜单项会自动补齐。
   var NAV_PREF_KEY = "relay-nav-prefs";
@@ -152,7 +208,7 @@
         });
       });
     }
-    showModal(t("nav.custom.title"), "", '<button class="btn btn-ghost" id="navReset">' + esc(t("nav.custom.reset")) + '</button><button class="btn btn-primary" onclick="Relay.closeModal()">' + esc(t("nav.custom.done")) + "</button>");
+    showModal(t("nav.custom.title"), "", '<button class="btn btn-ghost" id="navReset">' + esc(t("nav.custom.reset")) + '</button><button class="btn btn-primary" data-rl-act="closeModal">' + esc(t("nav.custom.done")) + "</button>");
     draw();
     var rb = $("#navReset");
     if (rb) rb.addEventListener("click", function () {

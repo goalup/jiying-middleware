@@ -117,6 +117,7 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/market/publish", "发布插件到市场", "master", []string{"name", "version", "author", "description", "identity", "scope", "kind", "target", "content", "publisher", "signature", "force"}, "仅主控控制台可执行；未指定 publisher 时用本机密钥自动签名；外部发布者需先登记公钥并提供签名"},
 	{"POST", "/jiying/api/market/delete", "从市场移除插件", "master", []string{"name"}, "仅主控控制台可执行"},
 	{"GET", "/jiying/api/skills", "技能列表", "readonly", nil, ""},
+	{"POST", "/jiying/api/skill/get", "读取技能原文与类型", "ops", []string{"name"}, "用于控制台查看与编辑已有技能"},
 	{"POST", "/jiying/api/skill/run", "运行技能", "ops", []string{"name", "args"}, "审计只记 args 长度"},
 	{"POST", "/jiying/api/skill/install", "安装技能", "master", []string{"name", "code"}, "仅主控控制台可执行"},
 	{"POST", "/jiying/api/skill/delete", "删除技能", "master", []string{"name"}, "仅主控控制台可执行"},

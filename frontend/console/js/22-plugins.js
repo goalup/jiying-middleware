@@ -23,7 +23,7 @@
   function renderScripts() {
     var cont = $("#view-scripts");
     cont.innerHTML = '<div class="page-head"><div><h2>插件</h2><p>按分类归档的插件资产，支持一个插件服务多个应用；安装后会自动登记为可调用功能</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.go(\'features\')">功能管理 →</button>'
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("go", ["features"]) + '>功能管理 →</button>'
       + (canManageCode() ? '<button class="btn btn-primary" id="newScript">新建插件</button>' : '<button class="btn btn-primary" id="newScript" disabled' + codeManageTitle() + '>新建插件</button>') + '</div>'
       + '<div class="panel"><div class="plugin-toolbar">'
       + '<div class="plugin-tree-map" id="scriptTreeMap"></div>'
@@ -113,14 +113,14 @@
     detail.push((s.size || 0) + " B");
     if (s.rules && s.rules.length) detail.push("规则 " + esc(s.rules.join(" / ")));
     return '<div class="list-item plugin-row" data-name="' + esc(s.name) + '"><div class="ico li-ico">' + pluginIcon(s.icon) + '</div>'
-      + '<div class="grow rl-clickable" onclick="Relay.editScript(' + jsArg(encodeURIComponent(s.name)) + ')"><div class="name">' + esc(s.title || s.name) + ' <span class="badge badge-off">' + esc(s.name) + '</span> ' + meta + '</div>'
+      + '<div class="grow rl-clickable" ' + rlActAttr("editScript", [encodeURIComponent(s.name)]) + '><div class="name">' + esc(s.title || s.name) + ' <span class="badge badge-off">' + esc(s.name) + '</span> ' + meta + '</div>'
       + '<div class="desc">' + detail.join(" · ") + '</div><div class="app-chips">' + scriptAppChips(s) + "</div></div>"
       + '<div class="actions">'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.editScriptApps(' + jsArg(encodeURIComponent(s.name)) + ')">应用范围</button>'
-      + (s.config_schema && s.config_schema.length ? '<button class="btn btn-ghost btn-sm" onclick="Relay.scriptConfig(' + jsArg(encodeURIComponent(s.name)) + ')">配置</button>' : "")
-      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editScript(' + jsArg(encodeURIComponent(s.name)) + ')">编辑</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑</button>')
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.runScript(' + jsArg(encodeURIComponent(s.name)) + ')">运行</button>'
-      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delScript(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editScriptApps", [encodeURIComponent(s.name)]) + '>应用范围</button>'
+      + (s.config_schema && s.config_schema.length ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("scriptConfig", [encodeURIComponent(s.name)]) + '>配置</button>' : "")
+      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editScript", [encodeURIComponent(s.name)]) + '>编辑</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑</button>')
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("runScript", [encodeURIComponent(s.name)]) + '>运行</button>'
+      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delScript", [encodeURIComponent(s.name)]) + '>删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
   }
   function scriptGroups(list) {
     var groups = {};
@@ -235,7 +235,7 @@
       + '<div class="field"><label>语言</label><select class="select" id="sm_lang"><option value="js">JavaScript</option><option value="python">Python</option></select></div></div>'
       + '<div class="field"><label>插件代码</label><textarea class="input code-editor" id="sm_code" rows="16" spellcheck="false"></textarea></div>'
       + '<p style="color:var(--muted);font-size:12px;margin:6px 0 0">JavaScript 用 <code>result</code> 返回结果；Python 用标准输出返回结果，以 <code>SEND:</code> 开头的行会作为会话消息回发。头部注释可用 <code>[title: ...]</code>、<code>[class: 分类]</code>、<code>[service: 服务名]</code>、<code>[apps: 应用ID]</code>、<code>[rule: ...]</code>、<code>[cron: ...]</code>、<code>[admin: true]</code> 声明元数据（兼容 AutMan）；同一 <code>service</code> 的插件会收进同一服务文件夹。</p>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="sm_save">' + (isEdit ? "保存" : "安装") + "</button>");
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="sm_save">' + (isEdit ? "保存" : "安装") + "</button>");
     var codeEl = $("#sm_code"), langEl = $("#sm_lang"), nameEl = $("#sm_name");
     codeEl.value = code;
     langEl.value = lang;
@@ -289,7 +289,7 @@
     showModal("运行插件 · " + esc(nm),
       '<div class="field"><label>参数（可选）</label><input class="input" id="sm_args" placeholder="参数"></div>'
       + '<div class="field"><label>输出</label><pre class="script-out" id="sm_out">点击运行查看结果</pre></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button><button class="btn btn-primary" id="sm_run">运行</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-primary" id="sm_run">运行</button>');
     $("#sm_run").addEventListener("click", function () {
       var out = $("#sm_out");
       out.textContent = "运行中…";

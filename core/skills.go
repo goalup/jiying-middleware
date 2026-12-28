@@ -105,6 +105,34 @@ func InstallSkill(name, content string) error {
 	return nil
 }
 
+// SkillContent 是技能详情，供控制台查看与编辑已有技能。
+type SkillContent struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Content string `json:"content"`
+}
+
+// ReadSkill 读取技能原文，拒绝路径穿越与不存在的文件。
+func ReadSkill(name string) (SkillContent, error) {
+	name = strings.TrimSpace(name)
+	full := safeSkillPath(name)
+	if full == "" {
+		return SkillContent{}, fmt.Errorf("非法技能名")
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return SkillContent{}, fmt.Errorf("技能不存在")
+		}
+		return SkillContent{}, err
+	}
+	kind := "markdown"
+	if strings.HasSuffix(name, ".js") {
+		kind = "script"
+	}
+	return SkillContent{Name: filepath.Base(name), Kind: kind, Content: string(data)}, nil
+}
+
 func DeleteSkill(name string) error {
 	full := safeSkillPath(name)
 	if full == "" {
@@ -161,6 +189,15 @@ func registerSkillsAPI() {
 	g := Server.Group("/jiying/api", requireLogin)
 	g.GET("/skills", func(c *gin.Context) {
 		jiyingJSON(c, ListSkills())
+	})
+	g.POST("/skill/get", requireRole(RoleOps), func(c *gin.Context) {
+		name := strings.TrimSpace(c.PostForm("name"))
+		detail, err := ReadSkill(name)
+		if err != nil {
+			jiyingErr(c, err.Error())
+			return
+		}
+		jiyingJSON(c, detail)
 	})
 	g.POST("/skill/install", requireRole(RoleMaster), requireConsoleSession, func(c *gin.Context) {
 		name := strings.TrimSpace(c.PostForm("name"))

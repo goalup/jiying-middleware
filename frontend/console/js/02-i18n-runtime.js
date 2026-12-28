@@ -404,7 +404,7 @@
     var ch = esc(label.charAt(0).toUpperCase());
     var safe = safeAvatarURL(url);
     return '<span class="av-fb" style="--av-h:' + avatarHue(label) + '">' + ch + "</span>"
-      + (safe ? '<img src="' + esc(safe) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.style.display=\'none\';this.parentNode.classList.add(\'av-fallback\');console.warn(\'头像加载失败\',this.src)">' : "");
+      + (safe ? '<img src="' + esc(safe) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-fallback="1">' : "");
   }
   function avatarHTML(url, name, cls) {
     var klass = "avatar" + (cls ? " " + cls : "");

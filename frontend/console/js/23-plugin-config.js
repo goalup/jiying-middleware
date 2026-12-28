@@ -57,7 +57,7 @@
         ? '<p class="hint" style="margin:0 0 10px">配置保存在服务端；运行时以 <code>config</code> 对象（JS）或 <code>JIYING_CONFIG</code> 环境变量（Python）注入。密钥值不会回显，留空表示保持不变。</p><div class="config-form">' + fields + "</div>"
         : emptyState("sliders", "无配置项", "该插件未声明 [config: ...]。");
       showModal("插件配置 · " + esc(nm), body,
-        '<button class="btn btn-ghost" id="cfg_reset">恢复默认</button><button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="cfg_save">保存</button>');
+        '<button class="btn btn-ghost" id="cfg_reset">恢复默认</button><button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cfg_save">保存</button>');
       var rs = $("#cfg_reset");
       if (rs) rs.addEventListener("click", function () { fillConfigDefaults(schema); });
       var sv = $("#cfg_save");

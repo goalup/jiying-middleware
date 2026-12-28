@@ -3,7 +3,7 @@
   function renderDingTalk() {
     var cont = $("#view-dingtalk");
     var master = roleAllowed("master");
-    var actions = master ? '<button class="btn btn-ghost" id="dtProbe">检查登录</button><button class="btn btn-ghost" id="dtConfig">配置</button><button class="btn btn-primary" id="dtToggle">启动</button>' : "";
+    var actions = master ? '<button class="btn btn-ghost" id="dtProbe">检查登录</button><button class="btn btn-ghost" id="dtTool">工具调试</button><button class="btn btn-ghost" id="dtConfig">配置</button><button class="btn btn-primary" id="dtToggle">启动</button>' : "";
     cont.innerHTML = '<div class="page-head"><div style="display:flex;align-items:center;gap:12px"><img src="/assets/dingtalk.svg" alt="钉钉" width="40" height="40" style="border-radius:10px"><div><h2>钉钉连接器</h2><p>把钉钉私聊、@我与群提醒接入 Relay，并让 Agent 通过 dws 操作钉钉</p></div></div><div class="spacer"></div>' + actions + '</div>'
       + '<div class="grid grid-2"><div class="panel"><div class="panel-head"><h3>连接状态</h3></div><div class="panel-body" id="dtStatus">' + loadingState() + '</div></div>'
       + '<div class="panel"><div class="panel-head"><h3>运行说明</h3></div><div class="panel-body"><div class="rl-cols">'
@@ -18,7 +18,9 @@
     if (cfgBtn) cfgBtn.addEventListener("click", openDingTalkConfig);
     if (toggleBtn) toggleBtn.addEventListener("click", toggleDingTalk);
     if (probeBtn) probeBtn.addEventListener("click", probeDingTalk);
-    $("#dtRefresh").addEventListener("click", loadDingTalk);
+    var toolBtn = $("#dtTool");
+    if (toolBtn) toolBtn.addEventListener("click", openDingTalkTool);
+    $("#dtRefresh").addEventListener("click", function () { loadDingTalk(); });
     loadDingTalk();
   }
   function loadDingTalk() {
@@ -46,6 +48,8 @@
     if (cfgBtn) cfgBtn.disabled = !enabled;
     var probeBtn = $("#dtProbe");
     if (probeBtn) probeBtn.disabled = !enabled;
+    var toolBtn = $("#dtTool");
+    if (toolBtn) toolBtn.disabled = !enabled;
     var rows = '<div class="kv"><span class="k">状态</span><span class="v">' + badge + (st.pid ? ' <span class="muted mono">PID ' + Number(st.pid) + "</span>" : "") + "</span></div>"
       + '<div class="kv"><span class="k">dws</span><span class="v">' + (st.bin_found ? '<span class="badge badge-ok">已找到</span>' : '<span class="badge badge-err">未找到</span>') + ' <span class="mono">' + esc(cfg.bin || "dws") + "</span></span></div>"
       + '<div class="kv"><span class="k">自动推送</span><span class="v">' + (cfg.auto_push ? (cfg.topic_mode ? "已开启 · 按会话分话题" : "已开启 · 推送到指定会话") : "未开启") + (cfg.push_conversation_id ? ' · <span class="mono">' + esc(cfg.push_conversation_id) + "</span>" : "") + "</span></div>"
@@ -78,7 +82,7 @@
       + '<div class="field"><label><input type="checkbox" id="dt_topic"' + (cfg.topic_mode ? " checked" : "") + '"> 按钉钉会话分话题</label><div class="hint">每个钉钉群/私聊复用一个即应话题；在话题里回复会直接转发回钉钉。关闭时全部推送到下方会话。</div></div>'
       + '<div class="field"><label>推送应用 ID</label><input class="input mono" id="dt_app" list="dt_apps" value="' + esc(cfg.push_app_id || "") + '"><datalist id="dt_apps">' + apps + "</datalist></div>"
       + '<div class="field"><label>推送会话 ID</label><input class="input mono" id="dt_conv" value="' + esc(cfg.push_conversation_id || "") + '"><div class="hint">即应中的目标会话 ID；留空则只在面板展示事件。</div></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="dt_save">保存</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="dt_save">保存</button>');
     $("#dt_save").addEventListener("click", function () {
       var form = {
         enabled: cfg.enabled ? "true" : "false",
@@ -94,6 +98,34 @@
       });
     });
   }
+  function openDingTalkTool() {
+    var names = ["list_unread", "list_mentions", "search_messages", "read_messages", "find_target", "send_message", "reply_message"];
+    showModal("钉钉工具调试（排障）",
+      '<div class="field"><label>工具名</label><input class="input mono" id="dt_tool_name" list="dt_tool_list" placeholder="例如 list_mentions"><datalist id="dt_tool_list">'
+      + names.map(function (n) { return '<option value="' + n + '"></option>'; }).join("") + "</datalist></div>"
+      + '<div class="field"><label>参数（JSON 对象）</label><textarea class="input code-editor" id="dt_tool_args" rows="4" spellcheck="false">{}</textarea><div class="hint">直接以当前本机 dws 登录态执行，结果完整保留在下方；调用会写入审计日志（只记参数长度）。</div></div>'
+      + '<div class="field"><label>执行结果</label><pre class="script-out" id="dt_tool_out">点击调用查看结果</pre></div>',
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-ghost" id="dt_tool_copy" disabled>复制结果</button><button class="btn btn-primary" id="dt_tool_run">调用</button>');
+    var out = $("#dt_tool_out"), run = $("#dt_tool_run"), cp = $("#dt_tool_copy");
+    cp.addEventListener("click", function () { copyPlain(out.textContent || "", "已复制结果"); });
+    run.addEventListener("click", function () {
+      var name = $("#dt_tool_name").value.trim(), args = $("#dt_tool_args").value.trim() || "{}";
+      if (!name) { toast("请填写工具名", "err"); return; }
+      try { JSON.parse(args); } catch (e) { toast("参数必须是合法 JSON 对象", "err"); return; }
+      run.disabled = true; run.textContent = "调用中…"; out.textContent = "调用中…"; cp.disabled = true;
+      api("/jiying/api/dingtalk/tool", { method: "POST", form: { name: name, args: args } }).then(function (r) {
+        run.disabled = false; run.textContent = "调用";
+        if (r.code === 200) {
+          var text = r.data && r.data.result != null ? String(r.data.result) : "(无输出)";
+          out.textContent = text || "(无输出)";
+          out.style.color = ""; cp.disabled = false;
+        } else {
+          out.textContent = r.msg || r.message || "调用失败";
+          out.style.color = "var(--err)";
+        }
+      }).catch(function () { run.disabled = false; run.textContent = "调用"; out.textContent = "调用失败"; });
+    });
+  }
   function toggleDingTalk() {
     var cfg = (state.dingtalk || {}).config || {};
     var url = cfg.enabled ? "/jiying/api/dingtalk/stop" : "/jiying/api/dingtalk/start";
@@ -106,7 +138,7 @@
     api("/jiying/api/dingtalk/probe", { method: "POST" }).then(function (r) {
       if (r.code === 200) {
         var text = (r.data && r.data.auth) || "{}";
-        showModal("dws 登录状态", '<pre class="mono" style="white-space:pre-wrap;max-height:50vh;overflow:auto">' + esc(text) + "</pre>", '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button>');
+        showModal("dws 登录状态", '<pre class="mono" style="white-space:pre-wrap;max-height:50vh;overflow:auto">' + esc(text) + "</pre>", '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button>');
       } else {
         toast(r.msg || r.message || "dws 检查失败", "err");
       }

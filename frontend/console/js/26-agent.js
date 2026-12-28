@@ -38,10 +38,15 @@
          + '<div class="field"><label>后备模型</label><input class="input" id="ag_fallback" value="' + esc((d.fallback_models || []).join(", ")) + '" placeholder="模型A, 模型B"><div class="hint">主模型不可用时按顺序降级，逗号分隔；留空表示不降级。</div></div>'
         + '<div class="field"><label>API Key</label><input class="input" id="ag_key" type="password" placeholder="' + (d.has_key ? "已配置，留空保持不变" : "尚未配置") + '"></div>'
         + '<div class="field"><label>全局系统提示</label><textarea class="input" id="ag_system" rows="3">' + esc(d.system || "") + "</textarea></div>"
-        + '<details class="agent-advanced" open><summary>按应用覆盖系统提示</summary>'
+        + '<div class="field"><label>采样温度（可选）</label><input class="input" id="ag_temp" type="number" min="0" max="2" step="0.1" value="' + esc(d.temperature ? String(d.temperature) : "") + '" placeholder="留空或 0 表示不发送该参数"><div class="hint">越低越稳定、越高越发散；常见范围 0～2，不同服务商支持范围不同。</div></div>'
+        + '<details class="agent-advanced" open><summary>按应用覆盖系统提示与运行参数</summary>'
         + '<div class="grid grid-2"><div class="field"><label>应用</label><select class="select" id="ag_app"></select></div>'
         + '<div class="field"><label>该应用的系统提示</label><textarea class="input" id="ag_app_system" rows="3" placeholder="留空则继承全局系统提示"></textarea><div class="hint" id="ag_app_hint">在系统提示后追加该应用的约束与上下文。</div></div></div>'
-        + '<div class="rl-row"><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="ag_app_save">保存应用提示</button></div></details>'
+        + '<div class="grid grid-2"><div class="field"><label>覆盖模型（可选）</label><input class="input" id="ag_app_model" placeholder="留空继承全局模型"></div>'
+        + '<div class="field"><label>覆盖最大轮次（可选）</label><input class="input" id="ag_app_turns" type="number" min="1" max="12" placeholder="留空继承全局"></div></div>'
+        + '<div class="field"><label>覆盖采样温度（可选）</label><input class="input" id="ag_app_temp" type="number" min="0" max="2" step="0.1" placeholder="留空或 0 继承全局"></div>'
+        + '<div class="hint" id="ag_app_override_hint" style="margin-bottom:8px"></div>'
+        + '<div class="rl-row"><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="ag_app_save">保存应用提示</button><button class="btn btn-ghost btn-sm" id="ag_app_override_save">保存覆盖参数</button></div></details>'
          + '<div class="field"><label>上下文消息数</label><input class="input" id="ag_hist" type="number" min="2" max="64" value="' + esc(String(d.max_history || 12)) + '"><div class="hint">每个会话保留的最近消息数量，数值越大越能延续上下文。</div></div>'
          + '<details class="agent-advanced"><summary>高级运行保护</summary>'
          + '<div class="grid grid-2"><div class="field"><label>最大模型轮次</label><input class="input" id="ag_turns" type="number" min="1" max="12" value="' + esc(String(d.max_turns || 6)) + '"><div class="hint">模型连续决策的最大轮次，用于防止异常循环。</div></div>'
@@ -51,6 +56,7 @@
         + '<div class="rl-row"><div class="spacer"></div><button class="btn btn-primary btn-sm" id="ag_save">保存配置</button></div>';
       $("#ag_save").addEventListener("click", saveAgentConfig);
       $("#ag_app_save").addEventListener("click", saveAgentAppSystem);
+      $("#ag_app_override_save").addEventListener("click", saveAgentAppOverride);
       loadAgentAppOptions(d);
     }).catch(function () { errorState($("#agentCfg"), "robot", "Agent 配置加载失败", "网络异常，请检查服务状态。", loadAgentConfig); });
   }
@@ -78,6 +84,7 @@
       fallback_models: $("#ag_fallback").value.trim(),
       api_key: $("#ag_key").value,
       system: $("#ag_system").value,
+      temperature: $("#ag_temp").value.trim() || "0",
       max_turns: $("#ag_turns").value.trim(),
       max_tools: $("#ag_tools").value.trim(),
       max_context_kb: $("#ag_ctx").value.trim(),
@@ -95,6 +102,7 @@
     function fill(apps) {
       state.apps = apps || [];
       var overrides = (d && d.app_systems) || {};
+      var appOverrides = (d && d.app_overrides) || {};
       var ids = [], seen = {};
       state.apps.forEach(function (a) {
         var id = String(a.app_id || "");
@@ -106,9 +114,9 @@
       if (!ids.length) {
         sel.innerHTML = '<option value="">暂无应用</option>';
         sel.disabled = true;
-        $("#ag_app_system").disabled = true;
-        $("#ag_app_save").disabled = true;
+        ["#ag_app_system", "#ag_app_save", "#ag_app_model", "#ag_app_turns", "#ag_app_temp", "#ag_app_override_save"].forEach(function (id) { $(id).disabled = true; });
         $("#ag_app_hint").textContent = "接入应用后可为其设置独立系统提示。";
+        $("#ag_app_override_hint").textContent = "接入应用后可覆盖模型、轮次与温度。";
         return;
       }
       sel.innerHTML = ids.map(function (id) {
@@ -116,8 +124,17 @@
       }).join("");
       function paint() {
         var id = sel.value;
+        var ov = appOverrides[id] || {};
         $("#ag_app_system").value = overrides[id] || "";
         $("#ag_app_hint").textContent = overrides[id] ? "该应用当前使用独立系统提示；留空保存即恢复继承全局。" : "留空保存即继承全局系统提示。";
+        $("#ag_app_model").value = ov.model || "";
+        $("#ag_app_turns").value = ov.max_turns || "";
+        $("#ag_app_temp").value = ov.temperature || "";
+        var bits = [];
+        if (ov.model) bits.push("模型 " + ov.model);
+        if (ov.max_turns) bits.push("最大轮次 " + ov.max_turns);
+        if (ov.temperature) bits.push("温度 " + ov.temperature);
+        $("#ag_app_override_hint").textContent = bits.length ? "当前覆盖：" + bits.join(" / ") + "；清空后保存即恢复继承全局。" : "当前全部继承全局设置。";
       }
       sel.addEventListener("change", paint);
       paint();
@@ -132,6 +149,20 @@
     if (!sel || !sel.value) { toast("请选择应用", "err"); return; }
     api("/jiying/api/agent/app-system", { method: "POST", form: { app_id: sel.value, system: $("#ag_app_system").value } }).then(function (r) {
       if (r.code === 200) { toast($("#ag_app_system").value.trim() ? "应用系统提示已保存" : "已清除覆盖，继承全局", "ok"); loadAgentConfig(); }
+      else toast(r.msg || "保存失败", "err");
+    });
+  }
+  function saveAgentAppOverride() {
+    var sel = $("#ag_app");
+    if (!sel || !sel.value) { toast("请选择应用", "err"); return; }
+    var form = {
+      app_id: sel.value,
+      model: $("#ag_app_model").value.trim(),
+      max_turns: $("#ag_app_turns").value.trim() || "0",
+      temperature: $("#ag_app_temp").value.trim() || "0"
+    };
+    api("/jiying/api/agent/app-override", { method: "POST", form: form }).then(function (r) {
+      if (r.code === 200) { toast((form.model || Number(form.max_turns) || Number(form.temperature)) ? "应用覆盖参数已保存" : "已清除覆盖，继承全局", "ok"); loadAgentConfig(); }
       else toast(r.msg || "保存失败", "err");
     });
   }

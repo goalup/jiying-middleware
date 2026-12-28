@@ -62,11 +62,11 @@
   function renderCron() {
     var cont = $("#view-cron");
     cont.innerHTML = '<div class="page-head"><div><h2>定时任务</h2><p>按 cron 表达式执行系统命令或已启用功能，结果写入执行记录</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.gotoExecutions(\'\')">执行记录</button>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="gotoExecutions" data-rl-args="[]">执行记录</button>'
       + '<button class="btn btn-primary" id="newCron">新建定时</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:150px">名称</th><th class="nowrap" style="width:112px">调度</th><th class="nowrap" style="width:150px">下次运行</th><th style="width:136px">上次结果</th><th class="nowrap" style="width:88px">运行 / 失败</th><th class="nowrap" style="width:76px">状态</th><th class="nowrap text-right" style="width:214px">操作</th></tr></thead><tbody id="cronList"><tr><td colspan="7">' + loadingState() + "</td></tr></tbody></table></div></div>"
       + '<div class="muted" style="margin-top:8px;font-size:12px">连续失败 3 次会自动停用该定时，修正后可手动启用。</div>';
-    $("#newCron").addEventListener("click", openCronModal);
+    $("#newCron").addEventListener("click", function () { openCronModal(); });
     loadCrons();
   }
   function loadCrons() {
@@ -76,7 +76,7 @@
       if (r.code !== 200) { tableError(box, 7, "clock", r.code === 403 ? "权限不足" : "定时任务加载失败", r.msg || r.message, loadCrons); return; }
       var list = r.data ? r.data : [];
       state.crons = list;
-      if (!list.length) { box.innerHTML = '<tr><td colspan="7">' + emptyState("clock", "暂无定时任务", "新建定时后，中间件会按 cron 表达式自动执行，并记录每次结果。", '<button class="btn btn-primary btn-sm" id="cronEmptyAdd">新建定时</button>') + "</td></tr>"; var b = $("#cronEmptyAdd"); if (b) b.addEventListener("click", openCronModal); return; }
+      if (!list.length) { box.innerHTML = '<tr><td colspan="7">' + emptyState("clock", "暂无定时任务", "新建定时后，中间件会按 cron 表达式自动执行，并记录每次结果。", '<button class="btn btn-primary btn-sm" id="cronEmptyAdd">新建定时</button>') + "</td></tr>"; var b = $("#cronEmptyAdd"); if (b) b.addEventListener("click", function () { openCronModal(); }); return; }
       box.innerHTML = list.map(function (c) {
         var on = Boolean(c.status);
         var last = String(c.last_status || "");
@@ -102,11 +102,11 @@
           + "<td>" + badge + when + err + (c.last_run_at ? '<div class="muted mono" style="font-size:10px" title="最近触发">' + esc(c.last_run_at) + "</div>" : "") + "</td>"
           + '<td class="mono nowrap">' + count + " / " + (fail ? '<span style="color:var(--err)">' + fail + "</span>" : "0") + "</td>"
           + '<td class="nowrap">' + (on ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-off">停用</span>') + "</td>"
-          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" title="立即执行一次" onclick="Relay.runCron(' + jsArg(c.id) + ')">运行一次</button>'
-          + '<button class="btn btn-ghost btn-sm" title="查看该任务执行记录" onclick="Relay.gotoExecutions(' + jsArg(c.name) + ')">记录</button>'
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.toggleCron(' + jsArg(c.id) + "," + (on ? "false" : "true") + ')">' + (on ? "停用" : "启用") + "</button>"
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.editCron(' + jsArg(c.id) + ')">编辑</button>'
-          + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delCron(' + jsArg(c.id) + ')">删除</button></td></tr>';
+          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" title="立即执行一次" ' + rlActAttr("runCron", [c.id]) + '>运行一次</button>'
+          + '<button class="btn btn-ghost btn-sm" title="查看该任务执行记录" ' + rlActAttr("gotoExecutions", [c.name]) + '>记录</button>'
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("toggleCron", [c.id, on ? false : true]) + '>' + (on ? "停用" : "启用") + "</button>"
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editCron", [c.id]) + '>编辑</button>'
+          + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delCron", [c.id]) + '>删除</button></td></tr>';
       }).join("");
     }).catch(function () { tableError($("#cronList"), 7, "clock", "定时任务加载失败", "网络异常，请检查服务状态。", loadCrons); });
   }
@@ -126,7 +126,7 @@
     return out;
   }
   function openCronModal(c) {
-    var editing = !!c;
+    var editing = !!(c && c.id);
     var parsed = parseCronCommand(editing ? c.command : "");
     var initType = parsed.type === "command" ? "command" : "feature";
     var preset = editing ? String(c.cron || "") : CRON_PRESETS[0][0];
@@ -153,7 +153,7 @@
       + '<div class="field"><label>重叠策略</label><select class="select" id="cm_overlap"><option value="skip"' + (overlapInit === "skip" ? " selected" : "") + '>跳过（默认，已有排队/执行中任务时不重复触发）</option><option value="allow"' + (overlapInit === "allow" ? " selected" : "") + '>允许重叠</option></select></div>'
       + '<div class="field"><label><input type="checkbox" id="cm_catchup"' + (catchInit ? " checked" : "") + '> 启动时补偿最近一次错过的执行</label><div class="hint">仅在服务启动/加载任务时补跑一次，不回溯多条历史；需任务此前有运行或创建时间记录。</div></div>'
       + '<pre class="rl-codeblock" id="cm_preview" style="margin:0;max-height:120px"></pre>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="cm_save">' + (editing ? "保存" : "创建") + "</button>");
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cm_save">' + (editing ? "保存" : "创建") + "</button>");
     var typeEl = $("#cm_type"), fbox = $("#cm_feature_box"), cbox = $("#cm_command_box"), prev = $("#cm_preview");
     var cronEl = $("#cm_cron"), presetEl = $("#cm_preset"), cronBox = $("#cm_cron_box"), presetHint = $("#cm_preset_hint");
     function syncCron() {

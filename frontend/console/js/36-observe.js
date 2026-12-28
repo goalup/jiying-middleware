@@ -2,7 +2,7 @@
   /* ---------- 运行观测 ---------- */
   function renderObserve() {
     var cont = $("#view-observe");
-    cont.innerHTML = '<div class="page-head"><div><h2>运行观测</h2><p>匿名探针与指标，不暴露任何凭据</p></div><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="Relay.loadObserve()">刷新</button></div>'
+    cont.innerHTML = '<div class="page-head"><div><h2>运行观测</h2><p>匿名探针与指标，不暴露任何凭据</p></div><div class="spacer"></div><button class="btn btn-ghost btn-sm" data-rl-act="loadObserve">刷新</button></div>'
       + '<div class="stat-strip cols-3" id="observeTiles">'
       + tile("健康探针", "…", "GET /healthz") + tile("运转时长", "…", "进程已运行")
       + tile("已收消息", "…", "累计接收") + tile("任务队列", "…", "执行中")
@@ -342,11 +342,11 @@
       var roleEntries = Object.keys(roles);
       if (roleBox) roleBox.innerHTML = roleEntries.length ? roleEntries.map(function (id) {
         var role = roles[id] || "";
-        return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">' + esc(roleNames[role] || role) + '</div></div><button class="btn btn-outline-danger btn-sm" onclick="Relay.deleteRole(' + jsArg(id) + ')">撤销</button></div>';
+        return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">' + esc(roleNames[role] || role) + '</div></div><button class="btn btn-outline-danger btn-sm" ' + rlActAttr("deleteRole", [id]) + '>撤销</button></div>';
       }).join("") : emptyState("users", "暂无显式角色", "运营和只读成员会显示在这里。");
       if (!masters.length) { box.innerHTML = emptyState("users", "尚未设置主人", "主人可以使用主控范围的功能和管理指令。"); return; }
       box.innerHTML = masters.map(function (id) {
-         return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">主控权限</div></div><button class="btn btn-outline-danger btn-sm" onclick="Relay.removeMaster(' + jsArg(id) + ')">移除</button></div>';
+         return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">主控权限</div></div><button class="btn btn-outline-danger btn-sm" ' + rlActAttr("removeMaster", [id]) + '>移除</button></div>';
       }).join("");
     });
   }

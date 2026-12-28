@@ -6,7 +6,7 @@
       + '<select class="select" id="taskStatus" style="width:140px" title="按状态筛选"><option value="">全部状态</option><option value="failed">失败 / 超时</option><option value="dead_letter">死信</option><option value="retrying">重试中</option><option value="running">执行中</option><option value="pending">排队中</option><option value="waiting">待确认</option><option value="done">完成</option><option value="canceled">已取消</option></select>'
       + '<label class="muted nowrap" style="font-size:12px;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="taskSilent"> 含 Agent 调用</label>'
       + '<input class="input" id="taskFilter" placeholder="筛选功能 / 会话 / 结果" style="width:200px">'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadTasks()">刷新</button></div>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadTasks">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:128px">ID</th><th class="nowrap" style="width:88px">功能</th><th style="width:120px">会话</th><th class="nowrap" style="width:88px">状态</th><th>结果</th><th class="nowrap text-right" style="width:120px">操作</th></tr></thead><tbody id="taskList"><tr><td colspan="6">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="taskMeta" style="margin-top:8px;font-size:12px"></div>';
     $("#taskStatus").addEventListener("change", paintTasks);
@@ -73,11 +73,11 @@
         var canCancel = t.status === "queued" || t.status === "pending" || t.status === "retrying" || t.status === "running";
         var canRetry = t.status === "failed" || t.status === "timeout" || t.status === "dead_letter";
         var actions = isAgent
-          ? '<button class="btn btn-ghost btn-sm" onclick="Relay.taskDetail(' + jsArg(tid) + ')">详情</button>'
-          : (canCancel ? '<button class="btn btn-ghost btn-sm" onclick="Relay.cancelTask(' + jsArg(tid) + ')">取消任务</button> ' : "")
-            + (canRetry ? '<button class="btn btn-ghost btn-sm" onclick="Relay.retryTask(' + jsArg(tid) + ')">重试</button> ' : "")
-            + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delTask(' + jsArg(tid) + ')">删除</button>';
-        return '<tr><td class="mono clip" title="' + esc(tid) + '"><a href="javascript:void(0)" onclick="Relay.taskDetail(' + jsArg(tid) + ')">' + esc(shortID(tid)) + "</a></td>"
+          ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("taskDetail", [tid]) + '>详情</button>'
+          : (canCancel ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("cancelTask", [tid]) + '>取消任务</button> ' : "")
+            + (canRetry ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("retryTask", [tid]) + '>重试</button> ' : "")
+            + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delTask", [tid]) + '>删除</button>';
+        return '<tr><td class="mono clip" title="' + esc(tid) + '"><a href="#" ' + rlActAttr("taskDetail", [tid]) + '>' + esc(shortID(tid)) + "</a></td>"
           + '<td class="nowrap">' + featureCell + "</td>"
           + '<td class="mono clip" title="' + esc(cid) + '">' + esc(cid ? shortID(cid) : "-") + "</td>"
           + '<td class="nowrap">' + stb + "</td>"
@@ -120,6 +120,7 @@
     var html = '<table class="table table-sm align-middle" style="margin:0"><tbody>'
       + rows.map(function (kv) { return '<tr><th class="nowrap" style="width:110px">' + esc(kv[0]) + '</th><td class="mono" style="word-break:break-all">' + esc(String(kv[1])) + "</td></tr>"; }).join("")
       + "</tbody></table>";
+    if (t.silent) html += '<p class="hint" style="margin:8px 0 0">Agent 静默任务仅保留最近 50 条用于排查，不进入持久任务队列，因此不支持取消、重试和删除。</p>';
     var kw = String(t.id || t.feature || "").slice(0, 12);
     showModal("任务详情",
       html,

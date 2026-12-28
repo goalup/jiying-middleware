@@ -9,7 +9,7 @@
   function renderFeatures() {
     var cont = $("#view-features");
     cont.innerHTML = '<div class="page-head"><div><h2>功能管理</h2><p>面向即应会话的可调用功能：内置、HTTP 与插件功能的启停、试跑与配置</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadFeatures()">刷新</button>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadFeatures">刷新</button>'
       + (canManageCode() ? '<button class="btn btn-primary btn-sm" id="newFeature">安装功能</button>' : '<button class="btn btn-primary btn-sm" id="newFeature" disabled' + codeManageTitle() + '>安装功能</button>') + '</div>'
       + '<div class="panel"><div class="panel-body" id="featureList">' + loadingState() + '</div></div>';
     var n = $("#newFeature");
@@ -17,14 +17,12 @@
     loadFeatures();
   }
   function featureSwitch(f) {
-    var enc = encodeURIComponent(f.name);
     return '<div class="form-check form-switch rl-switch" title="' + (f.enabled ? "点击停用" : "点击启用") + '">'
       + '<input class="form-check-input" type="checkbox" role="switch" aria-label="启用 ' + esc(f.name) + '" ' + (f.enabled ? "checked" : "")
-      + ' onchange="Relay.setFeature(decodeURIComponent(' + jsArg(enc) + '), this.checked)"></div>';
+      + ' ' + rlChangeAttr("setFeature", [f.name]) + '></div>';
   }
   function featureRow(f) {
     var on = Boolean(f.enabled);
-    var enc = encodeURIComponent(f.name);
     var kind = FEATURE_KIND[f.kind] || f.kind || "-";
     var ik = f.kind === "script" ? "code" : "zap";
     return '<div class="list-item rl-clickable' + (on ? "" : " rl-dim") + '" data-feature="' + esc(f.name) + '">'
@@ -39,10 +37,10 @@
       + (f.kind === "script" ? '<div class="app-chips">' + scriptAppChips(f) + "</div>" : "")
       + '<div class="desc mono clip" title="' + esc(f.target) + '">' + esc(f.target || "-") + "</div></div>"
       + '<div class="actions">' + featureSwitch(f)
-      + (f.kind === "script" ? (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editPluginOf(' + jsArg(encodeURIComponent(f.target || "")) + ')">编辑插件</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑插件</button>') : "")
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.featureDetail(' + jsArg(f.name) + ')">详情</button>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.runFeature(decodeURIComponent(' + jsArg(enc) + '))">运行</button>'
-      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delFeature(decodeURIComponent(' + jsArg(enc) + '), ' + jsArg(f.kind || "") + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
+      + (f.kind === "script" ? (canManageCode() ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editPluginOf", [encodeURIComponent(f.target || "")]) + '>编辑插件</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑插件</button>') : "")
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("featureDetail", [f.name]) + '>' + (canManageCode() ? "编辑配置" : "查看配置") + '</button>'
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("runFeature", [f.name]) + '>运行</button>'
+      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delFeature", [f.name, f.kind || ""]) + '>删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
   }
   function loadFeatures() {
     loadScriptAppMap(function () { if (state.view === "features") paintFeatureList(); });
@@ -83,12 +81,37 @@
     });
   }
   function runFeature(name) {
-    showModal("运行功能 · " + name, '<div class="field"><label>参数（可选）</label><input class="input" id="fm_args" placeholder="参数"></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fm_run">运行</button>');
-    $("#fm_run").addEventListener("click", function () {
+    showModal("运行功能 · " + name,
+      '<div class="field"><label>参数（可选）</label><textarea class="input code-editor" id="fm_args" rows="3" placeholder="原样传给功能；HTTP / JSON 功能可直接填写 JSON"></textarea><div class="hint">参数会作为原始字符串传给功能，运行结果完整保留在下方。</div></div>'
+      + '<div class="field" style="margin-top:10px"><label>运行结果</label><pre class="script-out" id="fm_out">点击运行查看完整结果</pre></div>',
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-ghost" id="fm_copy" disabled>复制结果</button><button class="btn btn-primary" id="fm_run">运行</button>');
+    var out = $("#fm_out"), btn = $("#fm_run"), copyBtn = $("#fm_copy");
+    function setOut(v, ok) {
+      out.textContent = v || "(无输出)";
+      out.style.color = ok ? "" : "var(--err)";
+      copyBtn.disabled = !v;
+    }
+    copyBtn.addEventListener("click", function () { copyPlain(out.textContent || "", "已复制结果"); });
+    btn.addEventListener("click", function () {
+      var label = btn.textContent;
+      btn.disabled = true; btn.textContent = "运行中…";
+      setOut("运行中…", true);
       api("/jiying/api/feature/run", { method: "POST", form: { name: name, args: $("#fm_args").value } }).then(function (r) {
-        if (r.code === 200) { closeModal(); toast(String(r.data).slice(0, 80), "ok"); }
-        else toast(r.msg || "运行失败", "err");
+        btn.disabled = false; btn.textContent = label;
+        if (r.code === 200) {
+          var text = r.data == null ? "" : String(r.data);
+          try {
+            var trimmed = text.trim();
+            if (trimmed && (trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[")) text = JSON.stringify(JSON.parse(trimmed), null, 2);
+          } catch (e) { /* 非 JSON 输出按原文展示 */ }
+          setOut(text, true);
+          toast("运行完成", "ok");
+        } else {
+          setOut(r.msg || r.message || "运行失败", false);
+        }
+      }).catch(function () {
+        btn.disabled = false; btn.textContent = label;
+        setOut("网络异常，运行失败", false);
       });
     });
   }
@@ -164,9 +187,11 @@
     var f = featureByName(nm);
     if (!f) { toast("功能不存在或列表未加载", "err"); return; }
     var isHttp = f.kind === "http";
-    var title = "功能详情 · " + nm;
+    var editable = canManageCode();
+    var title = (editable ? "功能配置 · " : "功能详情 · ") + nm;
     var httpAuth = isHttp ? featureHTTPAuthFields(f, "fd_") : "";
     var body = '<div class="feature-detail">'
+      + (editable ? "" : '<div class="hint" style="margin:0 0 10px">当前角色可查看配置并运行功能；修改范围与参数需要主控控制台。</div>')
       + '<div class="kv"><span class="k">名称</span><span class="v"><b>' + esc(f.name) + '</b> ' + metaBadge(FEATURE_KIND[f.kind] || f.kind || "-", "badge-off") + "</span></div>"
       + '<div class="field"><label>' + (isHttp ? "HTTP 地址" : "目标") + '</label><input class="input" id="fd_target" value="' + esc(f.target || "") + '"' + (isHttp ? "" : " readonly") + ">"
       + (isHttp ? "" : '<div class="hint">插件目标由插件文件决定，请通过「编辑插件」修改。</div>') + "</div>"
@@ -181,12 +206,12 @@
       + featureAppPicker(f)
       + '<div id="fd_user_picker"></div>'
       + '<div class="rl-row" style="margin-top:10px">'
-      + (f.kind === "script" ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_edit_plugin">编辑插件</button><button type="button" class="btn btn-ghost btn-sm" id="fd_config">插件配置</button>' : "")
-      + '<button type="button" class="btn btn-ghost btn-sm" id="fd_reset_apps">' + (f.kind === "script" ? "恢复插件声明范围" : "恢复全部应用") + "</button>"
+      + (editable && f.kind === "script" ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_edit_plugin">编辑插件</button><button type="button" class="btn btn-ghost btn-sm" id="fd_config">插件配置</button>' : "")
+      + (editable ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_reset_apps">' + (f.kind === "script" ? "恢复插件声明范围" : "恢复全部应用") + "</button>" : "")
       + '<div class="spacer"></div><button type="button" class="btn btn-ghost btn-sm" id="fd_run">运行</button></div>'
       + "</div>";
     showModal(title, body,
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fd_save">保存</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">' + (editable ? "取消" : "关闭") + '</button><button class="btn btn-primary" id="fd_save"' + (editable ? ">保存</button>" : ' disabled title="仅主控可修改功能配置">只读</button>'));
     var allEl = $("#fa_all"), boxes = $$("#fa_apps input[type=checkbox]");
     function syncApps() {
       boxes.forEach(function (b) {
@@ -254,7 +279,8 @@
         else toast(r.msg || r.message || "保存失败", "err");
       });
     });
-    $("#fd_reset_apps").addEventListener("click", function () {
+    var resetBtn = $("#fd_reset_apps");
+    if (resetBtn) resetBtn.addEventListener("click", function () {
       api("/jiying/api/feature/update", { method: "POST", form: { name: nm, reset_apps: "true" } }).then(function (r) {
         if (r.code === 200) { toast("应用范围已恢复", "ok"); refresh(); }
         else toast(r.msg || "恢复失败", "err");
@@ -266,6 +292,7 @@
     if (editBtn) editBtn.addEventListener("click", function () { closeModal(); editPluginOf(encodeURIComponent(f.target || "")); });
     var cfgBtn = $("#fd_config");
     if (cfgBtn) cfgBtn.addEventListener("click", function () { closeModal(); openScriptConfig(encodeURIComponent(f.target || "")); });
+    if (!editable) $$("#modalBody input, #modalBody select, #modalBody textarea").forEach(function (el) { el.disabled = true; });
   }
   function featureHTTPAuthFields(f, prefix) {
     prefix = prefix || "fd_";
@@ -325,7 +352,7 @@
     showModal("安装 HTTP 功能", '<div class="field"><label>功能名</label><input class="input" id="fm_name" placeholder="例如：天气"></div>'
       + '<div class="field"><label>HTTP 地址</label><input class="input" id="fm_url" placeholder="https://example.com/api"></div>'
       + featureHTTPAuthFields({}, "fm_"),
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fm_save">安装</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="fm_save">安装</button>');
     $("#fm_save").addEventListener("click", function () {
       var name = $("#fm_name").value.trim(), url = $("#fm_url").value.trim();
       if (!name || !url) { toast("请填写功能名与地址", "err"); return; }

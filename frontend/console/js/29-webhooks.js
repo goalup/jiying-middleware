@@ -6,7 +6,7 @@
   function renderWebhooks() {
     var cont = $("#view-webhooks");
     cont.innerHTML = '<div class="page-head"><div><h2>Webhook</h2><p>签名入站触发：外部系统按 HMAC 签名请求，校验后进入统一任务队列</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadWebhooks()">刷新</button>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadWebhooks">刷新</button>'
       + '<button class="btn btn-primary" id="newWebhook">新建 Webhook</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:180px">名称 / ID</th><th style="width:140px">目标功能</th><th class="nowrap" style="width:150px">限流 / 正文</th><th>IP 白名单</th><th class="nowrap" style="width:76px">状态</th><th class="nowrap text-right" style="width:230px">操作</th></tr></thead><tbody id="webhookList"><tr><td colspan="6">' + loadingState() + "</td></tr></tbody></table></div></div>"
       + '<div class="muted" style="margin-top:8px;font-size:12px">只接受签名 POST；请求体、nonce 与时间戳均会校验，成功后进入统一任务队列。Webhook 密钥只在创建时显示一次，列表与审计不回显。</div>';
@@ -32,10 +32,10 @@
           + '<td class="nowrap mono">' + esc(w.rate_limit_per_min) + " / 分<div class=\"muted\" style=\"font-size:11px\">" + esc(w.max_body_bytes) + " B</div></td>"
           + '<td class="mono" style="font-size:11px">' + allow + "</td>"
           + '<td class="nowrap">' + (w.enabled ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-off">停用</span>') + "</td>"
-          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" onclick="Relay.signWebhook(' + jsArg(w.id) + ')">签名示例</button>'
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.toggleWebhook(' + jsArg(w.id) + "," + (w.enabled ? "false" : "true") + ')">' + (w.enabled ? "停用" : "启用") + "</button>"
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.editWebhook(' + jsArg(w.id) + ')">编辑</button>'
-          + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delWebhook(' + jsArg(w.id) + ')">删除</button></td></tr>';
+          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" ' + rlActAttr("signWebhook", [w.id]) + '>签名示例</button>'
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("toggleWebhook", [w.id, w.enabled ? false : true]) + '>' + (w.enabled ? "停用" : "启用") + "</button>"
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editWebhook", [w.id]) + '>编辑</button>'
+          + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delWebhook", [w.id]) + '>删除</button></td></tr>';
       }).join("");
     }).catch(function () { tableError($("#webhookList"), 6, "webhook", "Webhook 加载失败", "网络异常，请检查服务状态。", loadWebhooks); });
   }
@@ -52,7 +52,7 @@
     showModal(editing ? "编辑 Webhook 源" : "新建 Webhook 源",
       '<div id="wh_form">' + webhookParams(w || {}, editing) + '</div>'
       + '<div id="wh_example" hidden></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="wh_save">' + (editing ? "保存" : "创建") + "</button>");
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="wh_save">' + (editing ? "保存" : "创建") + "</button>");
     api("/jiying/api/features").then(function (r) {
       var dl = $("#wh_features");
       if (!dl || r.code !== 200 || !r.data) return;

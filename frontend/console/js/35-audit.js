@@ -8,7 +8,7 @@
       + '<button class="btn btn-ghost btn-sm" id="auditExportCsv" aria-label="导出 CSV">导出 CSV</button>'
       + '<button class="btn btn-ghost btn-sm" id="auditExportJson" aria-label="导出 JSON">导出 JSON</button>'
       + '</div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadAudit()">刷新</button></div>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadAudit">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th class="nowrap" style="width:150px">时间</th><th class="nowrap" style="width:110px">操作者</th><th class="nowrap" style="width:120px">应用</th><th class="nowrap" style="width:130px">动作</th><th style="width:150px">目标</th><th>详情</th><th class="nowrap" style="width:130px">结果</th></tr></thead><tbody id="auditList"><tr><td colspan="7">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="auditMeta" style="margin-top:8px;font-size:12px"></div>';
     $("#auditFilter").addEventListener("input", paintAudit);
@@ -58,7 +58,7 @@
     var shown = filteredAudit(rows);
     box.innerHTML = shown.map(function (a) {
       var ok = auditOK(a.result);
-      return '<tr><td class="mono nowrap">' + esc(fmtTime(a.time)) + '</td><td class="nowrap">' + esc(a.actor) + '</td><td class="mono nowrap">' + esc(a.app_id || "-") + '</td><td class="mono nowrap">' + esc(a.action) + '</td><td class="mono clip" title="' + esc(a.target) + '">' + esc(a.target) + '</td><td>' + esc(a.detail) + '</td><td class="nowrap">' + (ok ? '<span class="badge badge-ok">成功</span>' : '<span class="badge badge-err">失败</span>') + ' <button class="btn btn-ghost btn-sm" title="在运行日志中查找" onclick="Relay.searchLogs(' + jsArg(a.action) + ')"><i class="bi bi-search"></i></button></td></tr>';
+      return '<tr><td class="mono nowrap">' + esc(fmtTime(a.time)) + '</td><td class="nowrap">' + esc(a.actor) + '</td><td class="mono nowrap">' + esc(a.app_id || "-") + '</td><td class="mono nowrap">' + esc(a.action) + '</td><td class="mono clip" title="' + esc(a.target) + '">' + esc(a.target) + '</td><td>' + esc(a.detail) + '</td><td class="nowrap">' + (ok ? '<span class="badge badge-ok">成功</span>' : '<span class="badge badge-err">失败</span>') + ' <button class="btn btn-ghost btn-sm" title="在运行日志中查找" ' + rlActAttr("searchLogs", [a.action]) + '><i class="bi bi-search"></i></button></td></tr>';
     }).join("") || '<tr><td colspan="7"><div class="empty">没有匹配「' + esc(kw) + '」的记录</div></td></tr>';
     setAuditMeta(shown.length, rows.length);
   }

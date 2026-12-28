@@ -309,30 +309,29 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 }
 
 /* ---------- 吉祥物挂件 ---------- */
-.dudu { position: fixed; right: 20px; bottom: 18px; z-index: 1080; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
-.dudu-card { pointer-events: auto; width: 112px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(180deg, color-mix(in oklab, var(--panel) 94%, var(--bg)), color-mix(in oklab, var(--bg) 88%, var(--panel))); box-shadow: 0 12px 30px rgba(0,0,0,.28), inset 0 1px 0 color-mix(in oklab, #fff 8%, transparent); overflow: hidden; }
-.dudu-stage { display: block; width: 100%; height: 118px; padding: 4px 4px 0; border: 0; background: radial-gradient(circle at 50% 78%, color-mix(in oklab, var(--primary) 16%, transparent), transparent 62%), repeating-linear-gradient(0deg, transparent 0 11px, color-mix(in oklab, var(--line) 28%, transparent) 11px 12px), repeating-linear-gradient(90deg, transparent 0 11px, color-mix(in oklab, var(--line) 18%, transparent) 11px 12px); cursor: pointer; }
+.dudu { position: relative; margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sidebar.collapsed .dudu, .sidebar.collapsed .dudu-restore { display: none !important; }
+.dudu-card { width: 100%; max-width: 140px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(180deg, color-mix(in oklab, var(--panel) 94%, var(--bg)), color-mix(in oklab, var(--bg) 88%, var(--panel))); box-shadow: 0 12px 30px rgba(0,0,0,.28), inset 0 1px 0 color-mix(in oklab, #fff 8%, transparent); overflow: hidden; }
+.dudu-stage { display: block; width: 100%; height: 104px; padding: 4px 4px 0; border: 0; background: radial-gradient(circle at 50% 78%, color-mix(in oklab, var(--primary) 16%, transparent), transparent 62%), repeating-linear-gradient(0deg, transparent 0 11px, color-mix(in oklab, var(--line) 28%, transparent) 11px 12px), repeating-linear-gradient(90deg, transparent 0 11px, color-mix(in oklab, var(--line) 18%, transparent) 11px 12px); cursor: pointer; }
 .dudu-stage img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 6px 10px rgba(0,0,0,.28)); animation: dudu-bob 3.8s ease-in-out infinite; }
 .dudu.acting .dudu-stage img { animation: none; }
 .dudu-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 6px 5px 9px; border-top: 1px solid var(--line); background: color-mix(in oklab, var(--panel) 92%, var(--bg)); }
 .dudu-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px color-mix(in oklab, var(--ok) 18%, transparent); animation: dudu-pulse 2.4s ease-in-out infinite; }
 .dudu-x { width: 18px; height: 18px; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
 .dudu-x:hover { color: var(--fg); border-color: var(--line); background: color-mix(in oklab, var(--fg) 6%, transparent); }
-.dudu-bubble { pointer-events: none; max-width: 200px; padding: 7px 10px; border: 1px solid color-mix(in oklab, var(--primary) 34%, var(--line)); border-radius: 5px; background: color-mix(in oklab, var(--panel) 96%, var(--bg)); color: var(--fg); font-size: 12px; line-height: 1.45; box-shadow: 0 8px 20px rgba(0,0,0,.22); position: relative; }
+.dudu-bubble { pointer-events: none; position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 2; max-width: 190px; padding: 7px 10px; border: 1px solid color-mix(in oklab, var(--primary) 34%, var(--line)); border-radius: 5px; background: color-mix(in oklab, var(--panel) 96%, var(--bg)); color: var(--fg); font-size: 12px; line-height: 1.45; box-shadow: 0 8px 20px rgba(0,0,0,.22); }
 .dudu-bubble::after { content: ""; position: absolute; right: 18px; bottom: -5px; width: 8px; height: 8px; transform: rotate(45deg); border-right: 1px solid color-mix(in oklab, var(--primary) 34%, var(--line)); border-bottom: 1px solid color-mix(in oklab, var(--primary) 34%, var(--line)); background: inherit; }
 .dudu-bubble.pop { animation: dudu-pop .22s ease; }
-.dudu-restore { position: fixed; right: 20px; bottom: 18px; z-index: 1080; width: 46px; height: 46px; padding: 2px; border: 1px solid var(--line); border-radius: 50%; background: color-mix(in oklab, var(--panel) 96%, var(--bg)); box-shadow: 0 8px 20px rgba(0,0,0,.26); cursor: pointer; overflow: hidden; }
+.dudu-restore { width: 34px; height: 34px; margin-top: 6px; padding: 2px; border: 1px solid var(--line); border-radius: 50%; background: color-mix(in oklab, var(--panel) 96%, var(--bg)); box-shadow: 0 8px 20px rgba(0,0,0,.26); cursor: pointer; overflow: hidden; }
 .dudu-restore img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .dudu-restore:hover { border-color: color-mix(in oklab, var(--primary) 45%, var(--line)); transform: translateY(-1px); }
 @keyframes dudu-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes dudu-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @keyframes dudu-pop { from { opacity: 0; transform: translateY(4px) scale(.97); } to { opacity: 1; transform: none; } }
 @media (max-width: 760px) {
-  .dudu { right: 12px; bottom: 12px; }
-  .dudu-card { width: 92px; }
-  .dudu-stage { height: 96px; }
+  .dudu-card { max-width: 120px; }
+  .dudu-stage { height: 88px; }
   .dudu-bubble { max-width: 160px; font-size: 11.5px; }
-  .dudu-restore { right: 12px; bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dudu-stage img, .dudu-dot { animation: none; }

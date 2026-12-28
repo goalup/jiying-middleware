@@ -1424,7 +1424,7 @@
     var ch = esc(label.charAt(0).toUpperCase());
     var safe = safeAvatarURL(url);
     return '<span class="av-fb" style="--av-h:' + avatarHue(label) + '">' + ch + "</span>"
-      + (safe ? '<img src="' + esc(safe) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.style.display=\'none\';this.parentNode.classList.add(\'av-fallback\');console.warn(\'头像加载失败\',this.src)">' : "");
+      + (safe ? '<img src="' + esc(safe) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-fallback="1">' : "");
   }
   function avatarHTML(url, name, cls) {
     var klass = "avatar" + (cls ? " " + cls : "");
@@ -1607,6 +1607,62 @@
     return '<span class="chip ' + (ok ? "chip-success" : "chip-danger") + '">' + esc(ok ? yes : no) + "</span>";
   }
 /* 10-navigation.js: 控制台源分片（构建时按顺序拼接）。 */
+  /* ---------- CSP 安全事件委托 ---------- */
+  // 模板只输出 data-rl-act / data-rl-args / data-rl-calls，由这里统一调用 window.Relay；
+  // 不使用内联 onclick/onchange，避免被响应的 script-src 'self' 拦截导致按钮全部失效。
+  function rlActAttr(name, args) {
+    var list = args == null ? [] : (Array.isArray(args) ? args : [args]);
+    var out = 'data-rl-act="' + esc(name) + '"';
+    if (list.length) out += ' data-rl-args="' + esc(JSON.stringify(list)) + '"';
+    return out;
+  }
+  function rlCallsAttr(calls) {
+    return 'data-rl-calls="' + esc(JSON.stringify(calls || [])) + '"';
+  }
+  function rlChangeAttr(name, args) {
+    var list = args == null ? [] : (Array.isArray(args) ? args : [args]);
+    return 'data-rl-change="' + esc(name) + '"' + (list.length ? ' data-rl-change-args="' + esc(JSON.stringify(list)) + '"' : '');
+  }
+  function rlInvoke(fnName, args) {
+    var root = window.Relay || {};
+    var fn = root[fnName];
+    if (typeof fn !== "function") { if (window.console) console.warn("未注册的控制台动作", fnName); return; }
+    try { fn.apply(null, args || []); } catch (e) { if (window.console) console.error("控制台动作执行失败", fnName, e); }
+  }
+  document.addEventListener("click", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-rl-act], [data-rl-calls]") : null;
+    if (!el || el.disabled) return;
+    if (el.tagName === "A") ev.preventDefault();
+    var callsRaw = el.getAttribute("data-rl-calls");
+    if (callsRaw) {
+      try {
+        (JSON.parse(callsRaw) || []).forEach(function (item) { rlInvoke(item[0], item[1] || []); });
+      } catch (e) { if (window.console) console.error("控制台动作解析失败", e); }
+      return;
+    }
+    var name = el.getAttribute("data-rl-act"), args = [];
+    try { args = JSON.parse(el.getAttribute("data-rl-args") || "[]"); } catch (e) { args = []; }
+    if (!Array.isArray(args)) args = [];
+    rlInvoke(name, args);
+  });
+  document.addEventListener("change", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-rl-change]") : null;
+    if (!el || el.disabled) return;
+    var args = [];
+    try { args = JSON.parse(el.getAttribute("data-rl-change-args") || "[]"); } catch (e) { args = []; }
+    if (!Array.isArray(args)) args = [];
+    if (el.type === "checkbox") args.push(el.checked);
+    else args.push(el.value);
+    rlInvoke(el.getAttribute("data-rl-change"), args);
+  });
+  document.addEventListener("error", function (ev) {
+    var el = ev.target;
+    if (el && el.tagName === "IMG" && el.hasAttribute("data-avatar-fallback")) {
+      el.style.display = "none";
+      if (el.parentNode) el.parentNode.classList.add("av-fallback");
+    }
+  }, true);
+
   /* ---------- 导航 ---------- */
   // 侧栏自定义：顺序、置顶、隐藏三项偏好存在本机浏览器，新增菜单项会自动补齐。
   var NAV_PREF_KEY = "relay-nav-prefs";
@@ -1760,7 +1816,7 @@
         });
       });
     }
-    showModal(t("nav.custom.title"), "", '<button class="btn btn-ghost" id="navReset">' + esc(t("nav.custom.reset")) + '</button><button class="btn btn-primary" onclick="Relay.closeModal()">' + esc(t("nav.custom.done")) + "</button>");
+    showModal(t("nav.custom.title"), "", '<button class="btn btn-ghost" id="navReset">' + esc(t("nav.custom.reset")) + '</button><button class="btn btn-primary" data-rl-act="closeModal">' + esc(t("nav.custom.done")) + "</button>");
     draw();
     var rb = $("#navReset");
     if (rb) rb.addEventListener("click", function () {
@@ -1967,35 +2023,38 @@
   /* ---------- 工作台 ---------- */
   function renderHome() {
     var cont = $("#view-home");
-    cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">OVERVIEW / 01</span><h2>工作台</h2><p>即应接入与任务调度实时总览</p></div><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="Relay.refreshHome()">刷新</button></div>'
+    cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">OVERVIEW / 01</span><h2>工作台</h2><p>即应接入与任务调度实时总览</p></div><div class="spacer"></div><button class="btn btn-ghost btn-sm" data-rl-act="refreshHome">刷新</button></div>'
       + '<div class="stat-strip">'
-      + statCard("今日收", "-", "g-1", "inbox")
-      + statCard("今日发", "-", "g-2", "send")
-      + statCard("会话", "-", "g-3", "users")
-      + statCard("运行时长", "-", "g-4", "clock")
-      + statCard("功能", "-", "g-1", "zap")
-      + statCard("定时", "-", "g-2", "repeat")
-      + statCard("任务", "-", "g-3", "list")
-      + statCard("插件", "-", "g-5", "layers")
+      + statCard("今日收", "-", "g-1", "inbox", "chat")
+      + statCard("今日发", "-", "g-2", "send", "chat")
+      + statCard("会话", "-", "g-3", "users", "chat")
+      + statCard("运行时长", "-", "g-4", "clock", "observe")
+      + statCard("功能", "-", "g-1", "zap", "features")
+      + statCard("定时", "-", "g-2", "repeat", "cron")
+      + statCard("任务", "-", "g-3", "list", "tasks")
+      + statCard("插件", "-", "g-5", "layers", "scripts")
       + "</div>"
       + '<div class="grid grid-2 mt-16">'
-      + '<div class="panel"><div class="panel-head"><h3>接入状态</h3><span class="hint"><a href="javascript:Relay.go(\'connect\')">connect →</a></span></div><div class="panel-body" id="hcState"></div></div>'
-      + '<div class="panel"><div class="panel-head"><h3>快捷入口</h3><span class="hint">4 个常用动作</span></div><div class="panel-body">'
+      + '<div class="panel"><div class="panel-head"><h3>接入状态</h3><span class="hint"><a href="#" ' + rlActAttr("go", ["connect"]) + '>connect →</a></span></div><div class="panel-body" id="hcState"></div></div>'
+      + '<div class="panel"><div class="panel-head"><h3>快捷入口</h3><span class="hint">7 个常用动作</span></div><div class="panel-body">'
       + quick("chat", "消息收发", "会话列表与发送", "message", "01")
       + quick("scripts", "插件", "安装与调试插件", "puzzle", "02")
       + quick("cron", "定时任务", "创建定时调度", "clock", "03")
       + quick("tasks", "任务队列", "执行记录与重试", "list", "04")
+      + quick("features", "功能管理", "启停、配置与试跑功能", "zap", "05")
+      + quick("agent", "Agent 工作台", "模型配置与按应用覆盖", "robot", "06")
+      + quick("pool", "连接池", "应用通道、账号与应用矩阵", "link", "07")
         + "</div></div>"
         + "</div>"
       + '<div class="panel mt-16"><div class="panel-head"><h3>接入检查</h3><span class="hint">首次使用按此顺序逐项自检</span></div><div class="panel-body" id="hcReady">' + loadingState() + '</div></div>';
     Relay.refreshHome();
   }
 
-  function statCard(label, val, cls, ik) {
-    return '<div class="stat-cell"><small>' + label + '<span class="ico ' + cls + '" data-ico="' + ik + '">' + ico(ik) + '</span></small><b id="' + label + '">' + val + "</b></div>";
+  function statCard(label, val, cls, ik, go) {
+    return '<div class="stat-cell"' + (go ? ' style="cursor:pointer" title="点击查看详情" ' + rlActAttr("go", [go]) : "") + '><small>' + label + '<span class="ico ' + cls + '" data-ico="' + ik + '">' + ico(ik) + '</span></small><b id="' + label + '">' + val + "</b></div>";
   }
   function quick(id, name, desc, ik, no) {
-    return '<div class="list-item cmd-row" onclick="Relay.go(\'' + id + '\')"><span class="cmd-no">' + (no || "·") + '</span><div class="cmd-ico" data-ico="' + ik + '">' + ico(ik) + '</div><div class="grow"><div class="name">' + name + '</div><div class="desc">' + desc + '</div></div><div class="actions">→</div></div>';
+    return '<div class="list-item cmd-row" ' + rlActAttr("go", [id]) + '><span class="cmd-no">' + (no || "·") + '</span><div class="cmd-ico" data-ico="' + ik + '">' + ico(ik) + '</div><div class="grow"><div class="name">' + name + '</div><div class="desc">' + desc + '</div></div><div class="actions">→</div></div>';
   }
 
   // 接入检查清单：把就绪检查前置到首页，并给出可点击的修复入口。
@@ -2032,7 +2091,7 @@
         ? issues.map(function (x) { return (x.message || "") + (x.hint ? " · " + x.hint : ""); }).join("；")
         : (READY_LABEL[row.check.status] || "未知状态");
       var fixLabel = ok ? "查看" : "去修复";
-      var fix = (row.fix && !opts.noFix) ? '<button class="btn btn-ghost btn-sm" onclick="Relay.go(\'' + row.fix + '\')">' + fixLabel + "</button>" : "";
+      var fix = (row.fix && !opts.noFix) ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("go", [row.fix]) + '>' + fixLabel + "</button>" : "";
       return '<div class="conn-state mt-8 ' + (ok ? "on" : "off") + '"><span class="dot ' + (ok ? "on" : "off") + '"></span><div class="grow"><b>' + row.name + '</b><div class="muted" style="font-size:12px">' + esc(text) + '</div></div>' + fix + "</div>";
     }).join("");
     if (opts.onlyIssues && bad === 0) return "";
@@ -2552,7 +2611,7 @@
 /* 20-access-panel.js: 接入系统面板、连接状态与连接表单源分片（构建时按顺序拼接）。 */
   function renderConnect() {
     var cont = $("#view-connect");
-    cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="javascript:Relay.go(\'home\')">工作台 · 接入检查</a> 逐项确认。</p></div></div>'
+    cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">ACCESS / 02</span><h2>接入系统</h2><p>推荐顺序：先配「应用密钥」建立应用通道，再用「账号密码 / 邮箱验证码」授权账号；完成后在 <a href="#" ' + rlActAttr("go", ["home"]) + '>工作台 · 接入检查</a> 逐项确认。</p></div></div>'
       + '<div class="grid-aside">'
       + '<div class="panel"><div class="panel-head"><h3>接入状态</h3><span class="hint">1 应用密钥 → 2 账号授权 → 3 模型 Agent</span></div><div class="panel-body" id="connStatus"></div></div>'
       + '<div class="panel"><div class="panel-body">'
@@ -2840,7 +2899,7 @@
     box.innerHTML = '<div class="conn-state ' + (appOn ? "on" : "off") + '"><span class="dot ' + (appOn ? "on" : "off") + '"></span><div class="conn-main">'
       + '<div class="conn-account-head">' + connAppAvatars(apps) + "<b>应用通道</b>"
       + (apps.length ? '<span class="badge badge-off">' + apps.length + " 个应用</span>" : "")
-      + '<a href="javascript:Relay.go(\'pool\')" class="hint" style="margin-left:auto">管理应用 →</a>'
+      + '<a href="#" ' + rlActAttr("go", ["pool"]) + ' class="hint" style="margin-left:auto">管理应用 →</a>'
       + "</div>"
       + '<div class="muted" style="font-size:12px">' + esc((appOn ? "已连接 · " : "未连接") + (d.app.name ? d.app.name + " · " : "") + (d.app.ws_url || "")) + "</div>"
       + connAppList(apps)
@@ -2897,12 +2956,17 @@
       + '<div class="panel" style="display:flex;flex-direction:column"><div class="panel-head"><h3>消息</h3><span class="hint" id="chatTitle"></span><select class="select" id="chatAccountSelect" style="max-width:220px;margin-left:auto"><option>加载账号中…</option></select></div>'
       + '<div class="panel-body" style="flex:1;display:flex;flex-direction:column"><div class="chat-stream" id="chatStream">' + emptyState("message", "选择一个会话", "从会话列表中选择，即可查看历史消息并发送内容。") + "</div>"
       + '<div class="muted" id="chatCap" style="font-size:12px;margin-top:8px">选择会话后显示可用发送身份</div>'
-      + '<div class="input-row mt-8"><select class="select" id="chatIdentity" style="width:126px" title="发送身份"><option value="auto">身份 · 自动</option><option value="app">身份 · 应用</option><option value="user">身份 · 用户</option></select><input class="input" id="chatInput" placeholder="输入消息，回车或点击发送"><button class="btn btn-ghost" id="chatPreview">预演</button><button class="btn btn-primary" id="chatSend">发送</button></div>'
+      + '<div class="input-row mt-8"><select class="select" id="chatIdentity" style="width:126px" title="发送身份"><option value="auto">身份 · 自动</option><option value="app">身份 · 应用</option><option value="user">身份 · 用户</option></select><input class="input" id="chatInput" placeholder="输入消息，回车或点击发送"><button class="btn btn-ghost" id="chatMedia" disabled title="发送图片、文件、Markdown、卡片或图表">媒体 / 卡片</button><button class="btn btn-ghost" id="chatPreview">预演</button><button class="btn btn-primary" id="chatSend">发送</button></div>'
+      + '<div class="input-row mt-8" style="align-items:center"><input class="input" id="chatReplyTo" placeholder="回复消息 ID（可选）" style="max-width:220px">'
+      + '<select class="select" id="chatAppPick" style="max-width:300px;display:none" title="未知归属会话可指定接入应用发送"></select>'
+      + '<span class="hint" id="chatUnknownHint" style="display:none">归属未知：主控指定已接入应用后，可以应用身份发送</span></div>'
       + "</div></div></div>";
     loadConvs(keepID);
     loadChatAccounts();
     $("#chatSend").addEventListener("click", function () { sendChat(false); });
     $("#chatPreview").addEventListener("click", function () { sendChat(true); });
+    $("#chatMedia").addEventListener("click", openChatMediaModal);
+    $("#chatAppPick").addEventListener("change", function () { if (state.chatCaps) applyChatCapabilityButtons(state.chatCaps); });
     $("#chatInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendChat(false); });
   }
 
@@ -2916,6 +2980,7 @@
       var accounts = r.data && r.data.accounts ? r.data.accounts : [];
       state.apps = r.data && r.data.apps ? r.data.apps : [];
       paintConvFilter();
+      if (state.chatCaps) paintChatAppPicker(state.chatCaps);
       if (!accounts.length) {
         select.innerHTML = '<option value="">请先在接入系统登录账号</option>';
         return;
@@ -3181,6 +3246,7 @@
       if (r.code !== 200 || !r.data) {
         if (el) el.textContent = r.msg || "可用身份检查失败，发送时会再次校验";
         setChatIdentityAvailability(null);
+        applyChatCapabilityButtons(null);
         return;
       }
       state.chatCaps = r.data;
@@ -3197,17 +3263,27 @@
           : t("chat.noAssignment");
       if (caps.app_known && !caps.app_online) route += " · " + t("chat.appOffline");
       var reason = capsReasonText(caps.reason);
-      el.textContent = can.length
-        ? route + " · " + t("chat.canSend") + can.join(" / ") + (reason ? " · " + reason : "")
-        : route + " · " + t("chat.noIdentity") + (reason ? " · " + reason : "");
-      if (!can.length) el.style.color = "var(--err)";
-      else el.style.color = "";
-      var send = $("#chatSend"), prev = $("#chatPreview");
-      if (send) send.disabled = !can.length;
-      if (prev) prev.disabled = !can.length;
+      paintChatAppPicker(caps);
+      var pickSel = $("#chatAppPick"), hasPick = false;
+      if (pickSel) {
+        Array.prototype.forEach.call(pickSel.options, function (o) { if (o.value) hasPick = true; });
+      }
+      var canPick = caps.channel !== "account" && !caps.app_known && roleAllowed("master") && hasPick;
+      if (can.length) {
+        el.textContent = route + " · " + t("chat.canSend") + can.join(" / ") + (reason ? " · " + reason : "");
+        el.style.color = "";
+      } else if (canPick) {
+        el.textContent = route + " · 请在下方选择发送应用" + (reason ? " · " + reason : "");
+        el.style.color = "";
+      } else {
+        el.textContent = route + " · " + t("chat.noIdentity") + (reason ? " · " + reason : "");
+        el.style.color = "var(--err)";
+      }
+      applyChatCapabilityButtons(caps);
     }).catch(function () {
       if (el) el.textContent = "可用身份检查失败，发送时会再次校验";
       setChatIdentityAvailability(null);
+      applyChatCapabilityButtons(null);
     });
   }
   function setChatIdentityAvailability(caps) {
@@ -3283,20 +3359,72 @@
     else box.scrollTop = prevTop;
   }
 
+  function paintChatAppPicker(caps) {
+    var sel = $("#chatAppPick"), hint = $("#chatUnknownHint");
+    if (!sel || !hint) return;
+    var unknown = !!caps && caps.channel !== "account" && !caps.app_known;
+    if (!unknown || !roleAllowed("master")) {
+      sel.style.display = "none"; hint.style.display = "none"; sel.innerHTML = ""; return;
+    }
+    var prev = sel.value;
+    var seen = {}, opts = '<option value="">选择发送应用（在线）</option>';
+    (state.apps || []).forEach(function (a) {
+      var id = String(a.app_id || "");
+      if (!id || seen[id] || a.online === false || a.configured === false) return;
+      seen[id] = true;
+      opts += '<option value="' + esc(id) + '">' + esc(a.name || shortID(id)) + "</option>";
+    });
+    var hasOnline = Object.keys(seen).length > 0;
+    if (!hasOnline) opts = '<option value="">暂无在线应用</option>';
+    sel.innerHTML = opts;
+    if (prev && seen[prev]) sel.value = prev;
+    sel.style.display = "";
+    hint.textContent = hasOnline ? "归属未知：主控指定已接入应用后，可以应用身份发送" : "归属未知，且当前没有在线应用；请先到连接池接入应用并等待上线";
+    hint.style.display = "";
+  }
+  function chatSelectedAppID() {
+    var sel = $("#chatAppPick");
+    return sel && sel.style.display !== "none" ? String(sel.value || "") : "";
+  }
+  function applyChatCapabilityButtons(caps) {
+    var isOps = roleAllowed("ops");
+    var canDirect = !!(caps && (caps.can_send_as_app || caps.can_send_as_user));
+    var unknownMaster = !!(caps && caps.channel !== "account" && !caps.app_known && roleAllowed("master"));
+    var pick = $("#chatAppPick");
+    var canText = isOps && (canDirect || (unknownMaster && pick && pick.value));
+    var send = $("#chatSend"), prev = $("#chatPreview");
+    if (send) send.disabled = !canText;
+    if (prev) prev.disabled = !canText;
+    var media = $("#chatMedia");
+    if (media) media.disabled = !(isOps && caps && ((caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app)));
+  }
+
   function sendChat(dryRun) {
     var input = $("#chatInput");
     var text = input.value.trim();
     if (!state.conv || !text) { toast("请选择会话并输入内容", "err"); return; }
     var identityEl = $("#chatIdentity");
     var identity = identityEl ? identityEl.value : "auto";
+    var caps = state.chatCaps || {};
+    var appID = "";
+    if (caps.channel !== "account" && !caps.app_known) {
+      appID = chatSelectedAppID();
+      if (!appID) { toast("该会话归属未知，请先选择发送应用", "err"); return; }
+      identity = "app";
+    }
+    var replyToEl = $("#chatReplyTo");
+    var replyTo = replyToEl ? replyToEl.value.trim() : "";
+    var form = { conversation_id: state.conv.id, text: text, identity: identity, dry_run: dryRun ? "true" : "false" };
+    if (replyTo) form.reply_to = replyTo;
+    if (appID) form.app_id = appID;
     if (!dryRun) input.value = "";
-    api("/jiying/api/send/unified", { method: "POST", form: { conversation_id: state.conv.id, text: text, identity: identity, dry_run: dryRun ? "true" : "false" } }).then(function (r) {
+    api("/jiying/api/send/unified", { method: "POST", form: form }).then(function (r) {
       if (r.code === 200) {
         var res = r.data || {};
         var who = res.identity === "user" ? "用户" : res.identity === "app" ? "应用" : "自动";
         if (dryRun) {
           showModal("发送预演", '<div class="kv"><span class="k">会话</span><span class="v mono">' + esc(state.conv.id) + '</span></div>'
-            + '<div class="kv"><span class="k">解析身份</span><span class="v">' + esc(who) + '</span></div>'
+            + '<div class="kv"><span class="k">解析身份</span><span class="v">' + esc(who) + (res.app_id ? " · " + esc(res.app_id) : "") + '</span></div>'
             + '<div class="kv"><span class="k">内容</span><span class="v">' + esc(text) + '</span></div>'
             + '<div class="muted mt-8" style="font-size:12px">' + esc(res.reason || "未产生实际发送，也不会写入消息记录。") + '</div>',
             '<button class="btn btn-primary" data-bs-dismiss="modal">知道了</button>');
@@ -3314,7 +3442,143 @@
       }
     });
   }
-/* 22-plugins.js: 控制台源分片（构建时按顺序拼接）。 */
+/* 21-messages-media.js: 控制台消息页的媒体、Markdown、卡片与图表发送弹窗。 */
+  /* ---------- 媒体 / 卡片发送 ---------- */
+  function openChatMediaModal() {
+    if (!state.conv) { toast("请先选择会话", "err"); return; }
+    if (!roleAllowed("ops")) { toast("当前角色无权发送消息", "err"); return; }
+    var caps = state.chatCaps || {};
+    var sendable = (caps.channel === "account" && caps.can_send_as_user) || (caps.app_known && caps.can_send_as_app);
+    if (!sendable) { toast("当前会话不支持媒体消息，请先确认会话归属与应用在线；未知归属会话请使用文本并指定应用发送", "err"); return; }
+    var replyToEl = $("#chatReplyTo");
+    var replyTo = replyToEl ? replyToEl.value.trim() : "";
+    var types = [
+      ["markdown", "Markdown 富文本"], ["image", "图片"], ["file", "文件"],
+      ["link", "链接"], ["card", "卡片"], ["chart", "图表"]
+    ];
+    showModal("发送媒体与卡片 · " + (state.conv.name || state.conv.id),
+      '<div class="field"><label>消息类型</label><select class="select" id="cm_type">'
+      + types.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + "</option>"; }).join("")
+      + '</select></div><div id="cm_fields"></div>'
+      + '<p class="hint" style="margin-top:8px">发送到会话 <span class="mono">' + esc(state.conv.id) + "</span>"
+      + (replyTo ? " · 回复消息 <span class=\"mono\">" + esc(replyTo) + "</span>" : "")
+      + "。图片与文件可填远程 URL，或选择本地文件先上传（最大 20 MB）。</p>",
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cm_send">发送</button>');
+
+    var typeEl = $("#cm_type"), fieldsEl = $("#cm_fields"), sendBtn = $("#cm_send");
+    function field(id, label, placeholder, tag) {
+      if (tag === "textarea") return '<div class="field"><label>' + label + '</label><textarea class="input" id="' + id + '" rows="4" placeholder="' + esc(placeholder || "") + '"></textarea></div>';
+      return '<div class="field"><label>' + label + '</label><input class="input" id="' + id + '" placeholder="' + esc(placeholder || "") + '"></div>';
+    }
+    function paintFields() {
+      var tp = typeEl.value;
+      if (tp === "markdown") {
+        fieldsEl.innerHTML = '<div class="field"><label>Markdown 内容</label><textarea class="input code-editor" id="cm_content" rows="10" placeholder="# 标题&#10;正文支持 Markdown"></textarea></div>';
+      } else if (tp === "image") {
+        fieldsEl.innerHTML = field("cm_url", "图片 URL", "https://example.com/image.png")
+          + '<div class="field"><label>或上传本地图片</label><input class="input" type="file" id="cm_file" accept="image/*"></div>'
+          + field("cm_caption", "图片说明（可选）", "图片说明文字");
+      } else if (tp === "file") {
+        fieldsEl.innerHTML = field("cm_url", "文件 URL", "https://example.com/file.pdf")
+          + '<div class="field"><label>或上传本地文件</label><input class="input" type="file" id="cm_file"></div>'
+          + field("cm_name", "文件名（URL 发送时可选）", "report.pdf");
+      } else if (tp === "link") {
+        fieldsEl.innerHTML = field("cm_url", "链接 URL", "https://example.com/page") + field("cm_title", "标题（可选）", "页面标题");
+      } else if (tp === "card") {
+        fieldsEl.innerHTML = field("cm_title", "卡片标题", "标题") + field("cm_desc", "描述", "卡片正文")
+          + field("cm_url", "跳转链接（可选）", "https://example.com/page");
+      } else {
+        fieldsEl.innerHTML = '<div class="field"><label>图表类型</label><select class="select" id="cm_chart_type"><option value="bar">柱状图</option><option value="line">折线图</option><option value="pie">饼图</option></select></div>'
+          + field("cm_title", "图表标题", "本周数据")
+          + field("cm_desc", "说明（可选）", "图表说明")
+          + '<div class="field"><label>图表数据（JSON）</label><textarea class="input code-editor" id="cm_data" rows="6" placeholder=\'{"labels":["A","B"],"series":[{"name":"数量","data":[1,2]}]}\'></textarea></div>';
+      }
+    }
+    typeEl.addEventListener("change", paintFields);
+    paintFields();
+
+    function uploadFile(file) {
+      var fd = new FormData();
+      fd.append("file", file);
+      return api("/jiying/api/upload", { method: "POST", body: fd, timeout: 120000 }).then(function (r) {
+        if (r.code !== 200) throw new Error(r.msg || r.message || "上传失败");
+        return r.data || {};
+      });
+    }
+    sendBtn.addEventListener("click", function () {
+      var tp = typeEl.value;
+      var fileEl = $("#cm_file"), file = fileEl && fileEl.files && fileEl.files[0];
+      var base = { conversation_id: state.conv.id };
+      if (replyTo) base.reply_to = replyTo;
+      function fail(msg) { toast(msg, "err"); }
+      function sendForm(url, form) {
+        sendBtn.disabled = true; sendBtn.textContent = "发送中…";
+        api(url, { method: "POST", form: form, timeout: 60000 }).then(function (r) {
+          sendBtn.disabled = false; sendBtn.textContent = "发送";
+          if (r.code !== 200) { toast(r.msg || r.message || "发送失败", "err"); return; }
+          closeModal();
+          toast("消息已发送", "ok");
+          setTimeout(loadChat, 800);
+        });
+      }
+      function withUpload(cb) {
+        if (!file) { cb(null); return; }
+        sendBtn.disabled = true; sendBtn.textContent = "上传中…";
+        uploadFile(file).then(function (d) {
+          sendBtn.disabled = false; sendBtn.textContent = "发送";
+          cb(d);
+        }).catch(function (err) {
+          sendBtn.disabled = false; sendBtn.textContent = "发送";
+          fail((err && err.message) || "上传失败");
+        });
+      }
+      if (tp === "markdown") {
+        var content = $("#cm_content").value.trim();
+        if (!content) { fail("请填写 Markdown 内容"); return; }
+        var f = Object.assign({}, base, { content: content });
+        sendForm("/jiying/api/send/markdown", f);
+      } else if (tp === "image") {
+        var imgUrl = $("#cm_url").value.trim(), caption = $("#cm_caption").value.trim();
+        if (!imgUrl && !file) { fail("请填写图片 URL 或选择本地图片"); return; }
+        withUpload(function (up) {
+          var f = Object.assign({}, base, { caption: caption, caption_type: "text" });
+          if (up) f.file_id = up.file_id; else f.url = imgUrl;
+          sendForm("/jiying/api/send/image", f);
+        });
+      } else if (tp === "file") {
+        var fileUrl = $("#cm_url").value.trim(), name = $("#cm_name").value.trim();
+        if (!fileUrl && !file) { fail("请填写文件 URL 或选择本地文件"); return; }
+        withUpload(function (up) {
+          var f = Object.assign({}, base);
+          if (up) {
+            f.file_id = up.file_id; f.name = name || up.name || "file"; f.size = String(up.size || 0);
+          } else {
+            f.url = fileUrl;
+            if (!name) name = fileUrl.split("?")[0].split("/").pop() || "file";
+            f.name = name;
+          }
+          sendForm("/jiying/api/send/file", f);
+        });
+      } else if (tp === "link") {
+        var url = $("#cm_url").value.trim();
+        if (!url) { fail("请填写链接 URL"); return; }
+        sendForm("/jiying/api/send/link", Object.assign({}, base, { url: url, title: $("#cm_title").value.trim() }));
+      } else if (tp === "card") {
+        var title = $("#cm_title").value.trim();
+        if (!title) { fail("请填写卡片标题"); return; }
+        sendForm("/jiying/api/send/card", Object.assign({}, base, { title: title, description: $("#cm_desc").value.trim(), url: $("#cm_url").value.trim() }));
+      } else if (tp === "chart") {
+        var chartTitle = $("#cm_title").value.trim();
+        if (!chartTitle) { fail("请填写图表标题"); return; }
+        var raw = $("#cm_data").value.trim();
+        if (raw) { try { JSON.parse(raw); } catch (e) { fail("图表数据不是合法 JSON"); return; } }
+        sendForm("/jiying/api/send/chart", Object.assign({}, base, {
+          chart_type: $("#cm_chart_type").value, title: chartTitle,
+          description: $("#cm_desc").value.trim(), data: raw
+        }));
+      }
+    });
+  }/* 22-plugins.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 插件（脚本资产） ---------- */
   var SCRIPT_LANG_LABEL = { js: "JavaScript", python: "Python" };
   var SENDER_LABEL = { user: "对方", system: "系统", bot: "机器人", app: "应用" };
@@ -3339,7 +3603,7 @@
   function renderScripts() {
     var cont = $("#view-scripts");
     cont.innerHTML = '<div class="page-head"><div><h2>插件</h2><p>按分类归档的插件资产，支持一个插件服务多个应用；安装后会自动登记为可调用功能</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.go(\'features\')">功能管理 →</button>'
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("go", ["features"]) + '>功能管理 →</button>'
       + (canManageCode() ? '<button class="btn btn-primary" id="newScript">新建插件</button>' : '<button class="btn btn-primary" id="newScript" disabled' + codeManageTitle() + '>新建插件</button>') + '</div>'
       + '<div class="panel"><div class="plugin-toolbar">'
       + '<div class="plugin-tree-map" id="scriptTreeMap"></div>'
@@ -3429,14 +3693,14 @@
     detail.push((s.size || 0) + " B");
     if (s.rules && s.rules.length) detail.push("规则 " + esc(s.rules.join(" / ")));
     return '<div class="list-item plugin-row" data-name="' + esc(s.name) + '"><div class="ico li-ico">' + pluginIcon(s.icon) + '</div>'
-      + '<div class="grow rl-clickable" onclick="Relay.editScript(' + jsArg(encodeURIComponent(s.name)) + ')"><div class="name">' + esc(s.title || s.name) + ' <span class="badge badge-off">' + esc(s.name) + '</span> ' + meta + '</div>'
+      + '<div class="grow rl-clickable" ' + rlActAttr("editScript", [encodeURIComponent(s.name)]) + '><div class="name">' + esc(s.title || s.name) + ' <span class="badge badge-off">' + esc(s.name) + '</span> ' + meta + '</div>'
       + '<div class="desc">' + detail.join(" · ") + '</div><div class="app-chips">' + scriptAppChips(s) + "</div></div>"
       + '<div class="actions">'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.editScriptApps(' + jsArg(encodeURIComponent(s.name)) + ')">应用范围</button>'
-      + (s.config_schema && s.config_schema.length ? '<button class="btn btn-ghost btn-sm" onclick="Relay.scriptConfig(' + jsArg(encodeURIComponent(s.name)) + ')">配置</button>' : "")
-      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editScript(' + jsArg(encodeURIComponent(s.name)) + ')">编辑</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑</button>')
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.runScript(' + jsArg(encodeURIComponent(s.name)) + ')">运行</button>'
-      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delScript(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editScriptApps", [encodeURIComponent(s.name)]) + '>应用范围</button>'
+      + (s.config_schema && s.config_schema.length ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("scriptConfig", [encodeURIComponent(s.name)]) + '>配置</button>' : "")
+      + (canManageCode() ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editScript", [encodeURIComponent(s.name)]) + '>编辑</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑</button>')
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("runScript", [encodeURIComponent(s.name)]) + '>运行</button>'
+      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delScript", [encodeURIComponent(s.name)]) + '>删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
   }
   function scriptGroups(list) {
     var groups = {};
@@ -3551,7 +3815,7 @@
       + '<div class="field"><label>语言</label><select class="select" id="sm_lang"><option value="js">JavaScript</option><option value="python">Python</option></select></div></div>'
       + '<div class="field"><label>插件代码</label><textarea class="input code-editor" id="sm_code" rows="16" spellcheck="false"></textarea></div>'
       + '<p style="color:var(--muted);font-size:12px;margin:6px 0 0">JavaScript 用 <code>result</code> 返回结果；Python 用标准输出返回结果，以 <code>SEND:</code> 开头的行会作为会话消息回发。头部注释可用 <code>[title: ...]</code>、<code>[class: 分类]</code>、<code>[service: 服务名]</code>、<code>[apps: 应用ID]</code>、<code>[rule: ...]</code>、<code>[cron: ...]</code>、<code>[admin: true]</code> 声明元数据（兼容 AutMan）；同一 <code>service</code> 的插件会收进同一服务文件夹。</p>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="sm_save">' + (isEdit ? "保存" : "安装") + "</button>");
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="sm_save">' + (isEdit ? "保存" : "安装") + "</button>");
     var codeEl = $("#sm_code"), langEl = $("#sm_lang"), nameEl = $("#sm_name");
     codeEl.value = code;
     langEl.value = lang;
@@ -3605,7 +3869,7 @@
     showModal("运行插件 · " + esc(nm),
       '<div class="field"><label>参数（可选）</label><input class="input" id="sm_args" placeholder="参数"></div>'
       + '<div class="field"><label>输出</label><pre class="script-out" id="sm_out">点击运行查看结果</pre></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button><button class="btn btn-primary" id="sm_run">运行</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-primary" id="sm_run">运行</button>');
     $("#sm_run").addEventListener("click", function () {
       var out = $("#sm_out");
       out.textContent = "运行中…";
@@ -3684,7 +3948,7 @@
         ? '<p class="hint" style="margin:0 0 10px">配置保存在服务端；运行时以 <code>config</code> 对象（JS）或 <code>JIYING_CONFIG</code> 环境变量（Python）注入。密钥值不会回显，留空表示保持不变。</p><div class="config-form">' + fields + "</div>"
         : emptyState("sliders", "无配置项", "该插件未声明 [config: ...]。");
       showModal("插件配置 · " + esc(nm), body,
-        '<button class="btn btn-ghost" id="cfg_reset">恢复默认</button><button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="cfg_save">保存</button>');
+        '<button class="btn btn-ghost" id="cfg_reset">恢复默认</button><button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cfg_save">保存</button>');
       var rs = $("#cfg_reset");
       if (rs) rs.addEventListener("click", function () { fillConfigDefaults(schema); });
       var sv = $("#cfg_save");
@@ -3721,46 +3985,81 @@
         return '<div class="list-item"><div class="ico li-ico">' + ico("code") + "</div>"
           + '<div class="grow"><div class="name">' + esc(s.name) + " " + metaBadge(isJS ? "JS 模块" : "Markdown", isJS ? "badge-info" : "badge-off") + "</div>"
           + '<div class="desc">' + (s.size || 0) + " B</div></div>"
-          + '<div class="actions">' + (isJS ? '<button class="btn btn-ghost btn-sm" onclick="Relay.runSkill(' + jsArg(encodeURIComponent(s.name)) + ')">运行</button>' : "")
-          + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delSkill(' + jsArg(encodeURIComponent(s.name)) + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
+          + '<div class="actions">'
+          + (roleAllowed("ops") ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("viewSkill", [encodeURIComponent(s.name)]) + '>查看</button>' : "")
+          + (isJS ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("runSkill", [encodeURIComponent(s.name)]) + '>运行</button>' : "")
+          + (canManageCode() ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editSkill", [encodeURIComponent(s.name)]) + '>编辑</button><button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delSkill", [encodeURIComponent(s.name)]) + '>删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
       }).join("") + "</div>";
       hydrateIcons();
     }).catch(function () { errorState($("#skillList"), "code", "技能列表加载失败", "网络异常，请检查服务状态。", loadSkills); });
   }
-  function openSkillModal() {
+  function openSkillModal(name) {
     if (denyCodeWrite()) return;
-    var lang = "js";
-    showModal("安装技能",
-      '<div class="grid grid-2"><div class="field"><label>技能文件名</label><input class="input" id="sk_name" value="helper.js" placeholder="helper.js 或 note.md"></div>'
-      + '<div class="field"><label>类型</label><select class="select" id="sk_lang"><option value="js">JavaScript 模块</option><option value="md">Markdown</option></select></div></div>'
+    var existing = name ? decodeURIComponent(name) : "";
+    if (existing) {
+      api("/jiying/api/skill/get", { method: "POST", form: { name: existing } }).then(function (r) {
+        if (r.code !== 200) { toast(r.msg || "读取技能失败", "err"); return; }
+        showSkillForm(existing, r.data ? r.data.content : "", r.data && r.data.kind);
+      });
+      return;
+    }
+    showSkillForm("", SKILL_TPL.js, "script");
+  }
+  function showSkillForm(existing, content, kind) {
+    var lang = kind === "markdown" ? "md" : "js";
+    showModal(existing ? "编辑技能 · " + existing : "安装技能",
+      '<div class="grid grid-2"><div class="field"><label>技能文件名</label><input class="input" id="sk_name" value="' + esc(existing || "helper.js") + '" placeholder="helper.js 或 note.md"' + (existing ? " readonly" : "") + '></div>'
+      + '<div class="field"><label>类型</label><select class="select" id="sk_lang"' + (existing ? " disabled" : "") + '><option value="js"' + (lang === "js" ? " selected" : "") + '>JavaScript 模块</option><option value="md"' + (lang === "md" ? " selected" : "") + '>Markdown</option></select></div></div>'
       + '<div class="field"><label>技能内容</label><textarea class="input code-editor" id="sk_code" rows="14" spellcheck="false"></textarea></div>'
-      + '<p style="color:var(--muted);font-size:12px;margin:6px 0 0">JS 技能用 <code>module.exports</code> 导出函数，可被插件通过 <code>require("helper.js")</code> 复用；安装前会在沙箱内试跑，失败不落盘。Markdown 技能用于沉淀说明与提示词。</p>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="sk_save">安装</button>');
+      + '<p style="color:var(--muted);font-size:12px;margin:6px 0 0">JS 技能用 <code>module.exports</code> 导出函数，可被插件通过 <code>require("helper.js")</code> 复用；安装或保存前会在沙箱内试跑，失败不落盘。Markdown 技能用于沉淀说明与提示词。</p>',
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="sk_save">' + (existing ? "保存" : "安装") + '</button>');
     var codeEl = $("#sk_code"), nameEl = $("#sk_name"), langEl = $("#sk_lang");
-    codeEl.value = SKILL_TPL.js;
+    codeEl.value = content || "";
     bindCodeEditor(codeEl);
     langEl.addEventListener("change", function () {
+      if (existing) return;
       var prev = SKILL_TPL[lang];
       lang = this.value;
       if (codeEl.value === "" || codeEl.value === prev) codeEl.value = SKILL_TPL[lang];
       nameEl.value = nameEl.value.trim().replace(/\.(js|md)$/i, lang === "js" ? ".js" : ".md");
     });
     $("#sk_save").addEventListener("click", function () {
-      var nm = nameEl.value.trim(), body = codeEl.value;
+      var nm = existing || nameEl.value.trim(), body = codeEl.value;
       if (!nm || !body) { toast("请填写文件名与内容", "err"); return; }
-      if (!/\.(js|md)$/i.test(nm)) nm += lang === "js" ? ".js" : ".md";
+      if (!existing && !/\.(js|md)$/i.test(nm)) nm += lang === "js" ? ".js" : ".md";
       api("/jiying/api/skill/install", { method: "POST", form: { name: nm, code: body } }).then(function (r) {
-        if (r.code === 200) { closeModal(); toast(r.data || "已安装", "ok"); loadSkills(); }
-        else toast(r.msg || "安装失败", "err");
+        if (r.code === 200) { closeModal(); toast(r.data || (existing ? "已保存" : "已安装"), "ok"); loadSkills(); }
+        else toast(r.msg || "保存失败", "err");
       });
     });
+  }
+  function viewSkill(name) {
+    var nm = decodeURIComponent(name);
+    api("/jiying/api/skill/get", { method: "POST", form: { name: nm } }).then(function (r) {
+      if (r.code !== 200) { toast(r.msg || "读取技能失败", "err"); return; }
+      var d = r.data || {};
+      showModal("技能 · " + nm,
+        '<div class="field"><label>技能内容（' + esc(d.kind === "script" ? "JavaScript 模块" : "Markdown") + '，只读预览）</label>'
+        + '<textarea class="input code-editor" id="sk_view_code" rows="16" readonly spellcheck="false"></textarea></div>',
+        '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-ghost" id="sk_copy">复制内容</button>'
+        + (canManageCode() ? '<button class="btn btn-primary" id="sk_edit">编辑</button>' : ""));
+      var ta = $("#sk_view_code");
+      ta.value = d.content || "";
+      $("#sk_copy").addEventListener("click", function () { copyPlain(ta.value, "已复制技能内容"); });
+      var edit = $("#sk_edit");
+      if (edit) edit.addEventListener("click", function () { closeModal(); editSkill(name); });
+    });
+  }
+  function editSkill(name) {
+    if (denyCodeWrite()) return;
+    openSkillModal(name);
   }
   function runSkill(name) {
     var nm = decodeURIComponent(name);
     showModal("运行技能 · " + esc(nm),
       '<div class="field"><label>参数（可选）</label><input class="input" id="sk_args" placeholder="参数"></div>'
       + '<div class="field"><label>输出</label><pre class="script-out" id="sk_out">点击运行查看结果</pre></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button><button class="btn btn-primary" id="sk_run">运行</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-primary" id="sk_run">运行</button>');
     $("#sk_run").addEventListener("click", function () {
       var out = $("#sk_out");
       out.textContent = "运行中…";
@@ -3791,7 +4090,7 @@
   function renderFeatures() {
     var cont = $("#view-features");
     cont.innerHTML = '<div class="page-head"><div><h2>功能管理</h2><p>面向即应会话的可调用功能：内置、HTTP 与插件功能的启停、试跑与配置</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadFeatures()">刷新</button>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadFeatures">刷新</button>'
       + (canManageCode() ? '<button class="btn btn-primary btn-sm" id="newFeature">安装功能</button>' : '<button class="btn btn-primary btn-sm" id="newFeature" disabled' + codeManageTitle() + '>安装功能</button>') + '</div>'
       + '<div class="panel"><div class="panel-body" id="featureList">' + loadingState() + '</div></div>';
     var n = $("#newFeature");
@@ -3799,14 +4098,12 @@
     loadFeatures();
   }
   function featureSwitch(f) {
-    var enc = encodeURIComponent(f.name);
     return '<div class="form-check form-switch rl-switch" title="' + (f.enabled ? "点击停用" : "点击启用") + '">'
       + '<input class="form-check-input" type="checkbox" role="switch" aria-label="启用 ' + esc(f.name) + '" ' + (f.enabled ? "checked" : "")
-      + ' onchange="Relay.setFeature(decodeURIComponent(' + jsArg(enc) + '), this.checked)"></div>';
+      + ' ' + rlChangeAttr("setFeature", [f.name]) + '></div>';
   }
   function featureRow(f) {
     var on = Boolean(f.enabled);
-    var enc = encodeURIComponent(f.name);
     var kind = FEATURE_KIND[f.kind] || f.kind || "-";
     var ik = f.kind === "script" ? "code" : "zap";
     return '<div class="list-item rl-clickable' + (on ? "" : " rl-dim") + '" data-feature="' + esc(f.name) + '">'
@@ -3821,10 +4118,10 @@
       + (f.kind === "script" ? '<div class="app-chips">' + scriptAppChips(f) + "</div>" : "")
       + '<div class="desc mono clip" title="' + esc(f.target) + '">' + esc(f.target || "-") + "</div></div>"
       + '<div class="actions">' + featureSwitch(f)
-      + (f.kind === "script" ? (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.editPluginOf(' + jsArg(encodeURIComponent(f.target || "")) + ')">编辑插件</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑插件</button>') : "")
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.featureDetail(' + jsArg(f.name) + ')">详情</button>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.runFeature(decodeURIComponent(' + jsArg(enc) + '))">运行</button>'
-      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delFeature(decodeURIComponent(' + jsArg(enc) + '), ' + jsArg(f.kind || "") + ')">删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
+      + (f.kind === "script" ? (canManageCode() ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editPluginOf", [encodeURIComponent(f.target || "")]) + '>编辑插件</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>编辑插件</button>') : "")
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("featureDetail", [f.name]) + '>' + (canManageCode() ? "编辑配置" : "查看配置") + '</button>'
+      + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("runFeature", [f.name]) + '>运行</button>'
+      + (canManageCode() ? '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delFeature", [f.name, f.kind || ""]) + '>删除</button>' : '<button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>删除</button>') + '</div></div>';
   }
   function loadFeatures() {
     loadScriptAppMap(function () { if (state.view === "features") paintFeatureList(); });
@@ -3865,12 +4162,37 @@
     });
   }
   function runFeature(name) {
-    showModal("运行功能 · " + name, '<div class="field"><label>参数（可选）</label><input class="input" id="fm_args" placeholder="参数"></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fm_run">运行</button>');
-    $("#fm_run").addEventListener("click", function () {
+    showModal("运行功能 · " + name,
+      '<div class="field"><label>参数（可选）</label><textarea class="input code-editor" id="fm_args" rows="3" placeholder="原样传给功能；HTTP / JSON 功能可直接填写 JSON"></textarea><div class="hint">参数会作为原始字符串传给功能，运行结果完整保留在下方。</div></div>'
+      + '<div class="field" style="margin-top:10px"><label>运行结果</label><pre class="script-out" id="fm_out">点击运行查看完整结果</pre></div>',
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-ghost" id="fm_copy" disabled>复制结果</button><button class="btn btn-primary" id="fm_run">运行</button>');
+    var out = $("#fm_out"), btn = $("#fm_run"), copyBtn = $("#fm_copy");
+    function setOut(v, ok) {
+      out.textContent = v || "(无输出)";
+      out.style.color = ok ? "" : "var(--err)";
+      copyBtn.disabled = !v;
+    }
+    copyBtn.addEventListener("click", function () { copyPlain(out.textContent || "", "已复制结果"); });
+    btn.addEventListener("click", function () {
+      var label = btn.textContent;
+      btn.disabled = true; btn.textContent = "运行中…";
+      setOut("运行中…", true);
       api("/jiying/api/feature/run", { method: "POST", form: { name: name, args: $("#fm_args").value } }).then(function (r) {
-        if (r.code === 200) { closeModal(); toast(String(r.data).slice(0, 80), "ok"); }
-        else toast(r.msg || "运行失败", "err");
+        btn.disabled = false; btn.textContent = label;
+        if (r.code === 200) {
+          var text = r.data == null ? "" : String(r.data);
+          try {
+            var trimmed = text.trim();
+            if (trimmed && (trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[")) text = JSON.stringify(JSON.parse(trimmed), null, 2);
+          } catch (e) { /* 非 JSON 输出按原文展示 */ }
+          setOut(text, true);
+          toast("运行完成", "ok");
+        } else {
+          setOut(r.msg || r.message || "运行失败", false);
+        }
+      }).catch(function () {
+        btn.disabled = false; btn.textContent = label;
+        setOut("网络异常，运行失败", false);
       });
     });
   }
@@ -3946,9 +4268,11 @@
     var f = featureByName(nm);
     if (!f) { toast("功能不存在或列表未加载", "err"); return; }
     var isHttp = f.kind === "http";
-    var title = "功能详情 · " + nm;
+    var editable = canManageCode();
+    var title = (editable ? "功能配置 · " : "功能详情 · ") + nm;
     var httpAuth = isHttp ? featureHTTPAuthFields(f, "fd_") : "";
     var body = '<div class="feature-detail">'
+      + (editable ? "" : '<div class="hint" style="margin:0 0 10px">当前角色可查看配置并运行功能；修改范围与参数需要主控控制台。</div>')
       + '<div class="kv"><span class="k">名称</span><span class="v"><b>' + esc(f.name) + '</b> ' + metaBadge(FEATURE_KIND[f.kind] || f.kind || "-", "badge-off") + "</span></div>"
       + '<div class="field"><label>' + (isHttp ? "HTTP 地址" : "目标") + '</label><input class="input" id="fd_target" value="' + esc(f.target || "") + '"' + (isHttp ? "" : " readonly") + ">"
       + (isHttp ? "" : '<div class="hint">插件目标由插件文件决定，请通过「编辑插件」修改。</div>') + "</div>"
@@ -3963,12 +4287,12 @@
       + featureAppPicker(f)
       + '<div id="fd_user_picker"></div>'
       + '<div class="rl-row" style="margin-top:10px">'
-      + (f.kind === "script" ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_edit_plugin">编辑插件</button><button type="button" class="btn btn-ghost btn-sm" id="fd_config">插件配置</button>' : "")
-      + '<button type="button" class="btn btn-ghost btn-sm" id="fd_reset_apps">' + (f.kind === "script" ? "恢复插件声明范围" : "恢复全部应用") + "</button>"
+      + (editable && f.kind === "script" ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_edit_plugin">编辑插件</button><button type="button" class="btn btn-ghost btn-sm" id="fd_config">插件配置</button>' : "")
+      + (editable ? '<button type="button" class="btn btn-ghost btn-sm" id="fd_reset_apps">' + (f.kind === "script" ? "恢复插件声明范围" : "恢复全部应用") + "</button>" : "")
       + '<div class="spacer"></div><button type="button" class="btn btn-ghost btn-sm" id="fd_run">运行</button></div>'
       + "</div>";
     showModal(title, body,
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fd_save">保存</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">' + (editable ? "取消" : "关闭") + '</button><button class="btn btn-primary" id="fd_save"' + (editable ? ">保存</button>" : ' disabled title="仅主控可修改功能配置">只读</button>'));
     var allEl = $("#fa_all"), boxes = $$("#fa_apps input[type=checkbox]");
     function syncApps() {
       boxes.forEach(function (b) {
@@ -4036,7 +4360,8 @@
         else toast(r.msg || r.message || "保存失败", "err");
       });
     });
-    $("#fd_reset_apps").addEventListener("click", function () {
+    var resetBtn = $("#fd_reset_apps");
+    if (resetBtn) resetBtn.addEventListener("click", function () {
       api("/jiying/api/feature/update", { method: "POST", form: { name: nm, reset_apps: "true" } }).then(function (r) {
         if (r.code === 200) { toast("应用范围已恢复", "ok"); refresh(); }
         else toast(r.msg || "恢复失败", "err");
@@ -4048,6 +4373,7 @@
     if (editBtn) editBtn.addEventListener("click", function () { closeModal(); editPluginOf(encodeURIComponent(f.target || "")); });
     var cfgBtn = $("#fd_config");
     if (cfgBtn) cfgBtn.addEventListener("click", function () { closeModal(); openScriptConfig(encodeURIComponent(f.target || "")); });
+    if (!editable) $$("#modalBody input, #modalBody select, #modalBody textarea").forEach(function (el) { el.disabled = true; });
   }
   function featureHTTPAuthFields(f, prefix) {
     prefix = prefix || "fd_";
@@ -4107,7 +4433,7 @@
     showModal("安装 HTTP 功能", '<div class="field"><label>功能名</label><input class="input" id="fm_name" placeholder="例如：天气"></div>'
       + '<div class="field"><label>HTTP 地址</label><input class="input" id="fm_url" placeholder="https://example.com/api"></div>'
       + featureHTTPAuthFields({}, "fm_"),
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="fm_save">安装</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="fm_save">安装</button>');
     $("#fm_save").addEventListener("click", function () {
       var name = $("#fm_name").value.trim(), url = $("#fm_url").value.trim();
       if (!name || !url) { toast("请填写功能名与地址", "err"); return; }
@@ -4159,10 +4485,15 @@
          + '<div class="field"><label>后备模型</label><input class="input" id="ag_fallback" value="' + esc((d.fallback_models || []).join(", ")) + '" placeholder="模型A, 模型B"><div class="hint">主模型不可用时按顺序降级，逗号分隔；留空表示不降级。</div></div>'
         + '<div class="field"><label>API Key</label><input class="input" id="ag_key" type="password" placeholder="' + (d.has_key ? "已配置，留空保持不变" : "尚未配置") + '"></div>'
         + '<div class="field"><label>全局系统提示</label><textarea class="input" id="ag_system" rows="3">' + esc(d.system || "") + "</textarea></div>"
-        + '<details class="agent-advanced" open><summary>按应用覆盖系统提示</summary>'
+        + '<div class="field"><label>采样温度（可选）</label><input class="input" id="ag_temp" type="number" min="0" max="2" step="0.1" value="' + esc(d.temperature ? String(d.temperature) : "") + '" placeholder="留空或 0 表示不发送该参数"><div class="hint">越低越稳定、越高越发散；常见范围 0～2，不同服务商支持范围不同。</div></div>'
+        + '<details class="agent-advanced" open><summary>按应用覆盖系统提示与运行参数</summary>'
         + '<div class="grid grid-2"><div class="field"><label>应用</label><select class="select" id="ag_app"></select></div>'
         + '<div class="field"><label>该应用的系统提示</label><textarea class="input" id="ag_app_system" rows="3" placeholder="留空则继承全局系统提示"></textarea><div class="hint" id="ag_app_hint">在系统提示后追加该应用的约束与上下文。</div></div></div>'
-        + '<div class="rl-row"><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="ag_app_save">保存应用提示</button></div></details>'
+        + '<div class="grid grid-2"><div class="field"><label>覆盖模型（可选）</label><input class="input" id="ag_app_model" placeholder="留空继承全局模型"></div>'
+        + '<div class="field"><label>覆盖最大轮次（可选）</label><input class="input" id="ag_app_turns" type="number" min="1" max="12" placeholder="留空继承全局"></div></div>'
+        + '<div class="field"><label>覆盖采样温度（可选）</label><input class="input" id="ag_app_temp" type="number" min="0" max="2" step="0.1" placeholder="留空或 0 继承全局"></div>'
+        + '<div class="hint" id="ag_app_override_hint" style="margin-bottom:8px"></div>'
+        + '<div class="rl-row"><div class="spacer"></div><button class="btn btn-ghost btn-sm" id="ag_app_save">保存应用提示</button><button class="btn btn-ghost btn-sm" id="ag_app_override_save">保存覆盖参数</button></div></details>'
          + '<div class="field"><label>上下文消息数</label><input class="input" id="ag_hist" type="number" min="2" max="64" value="' + esc(String(d.max_history || 12)) + '"><div class="hint">每个会话保留的最近消息数量，数值越大越能延续上下文。</div></div>'
          + '<details class="agent-advanced"><summary>高级运行保护</summary>'
          + '<div class="grid grid-2"><div class="field"><label>最大模型轮次</label><input class="input" id="ag_turns" type="number" min="1" max="12" value="' + esc(String(d.max_turns || 6)) + '"><div class="hint">模型连续决策的最大轮次，用于防止异常循环。</div></div>'
@@ -4172,6 +4503,7 @@
         + '<div class="rl-row"><div class="spacer"></div><button class="btn btn-primary btn-sm" id="ag_save">保存配置</button></div>';
       $("#ag_save").addEventListener("click", saveAgentConfig);
       $("#ag_app_save").addEventListener("click", saveAgentAppSystem);
+      $("#ag_app_override_save").addEventListener("click", saveAgentAppOverride);
       loadAgentAppOptions(d);
     }).catch(function () { errorState($("#agentCfg"), "robot", "Agent 配置加载失败", "网络异常，请检查服务状态。", loadAgentConfig); });
   }
@@ -4199,6 +4531,7 @@
       fallback_models: $("#ag_fallback").value.trim(),
       api_key: $("#ag_key").value,
       system: $("#ag_system").value,
+      temperature: $("#ag_temp").value.trim() || "0",
       max_turns: $("#ag_turns").value.trim(),
       max_tools: $("#ag_tools").value.trim(),
       max_context_kb: $("#ag_ctx").value.trim(),
@@ -4216,6 +4549,7 @@
     function fill(apps) {
       state.apps = apps || [];
       var overrides = (d && d.app_systems) || {};
+      var appOverrides = (d && d.app_overrides) || {};
       var ids = [], seen = {};
       state.apps.forEach(function (a) {
         var id = String(a.app_id || "");
@@ -4227,9 +4561,9 @@
       if (!ids.length) {
         sel.innerHTML = '<option value="">暂无应用</option>';
         sel.disabled = true;
-        $("#ag_app_system").disabled = true;
-        $("#ag_app_save").disabled = true;
+        ["#ag_app_system", "#ag_app_save", "#ag_app_model", "#ag_app_turns", "#ag_app_temp", "#ag_app_override_save"].forEach(function (id) { $(id).disabled = true; });
         $("#ag_app_hint").textContent = "接入应用后可为其设置独立系统提示。";
+        $("#ag_app_override_hint").textContent = "接入应用后可覆盖模型、轮次与温度。";
         return;
       }
       sel.innerHTML = ids.map(function (id) {
@@ -4237,8 +4571,17 @@
       }).join("");
       function paint() {
         var id = sel.value;
+        var ov = appOverrides[id] || {};
         $("#ag_app_system").value = overrides[id] || "";
         $("#ag_app_hint").textContent = overrides[id] ? "该应用当前使用独立系统提示；留空保存即恢复继承全局。" : "留空保存即继承全局系统提示。";
+        $("#ag_app_model").value = ov.model || "";
+        $("#ag_app_turns").value = ov.max_turns || "";
+        $("#ag_app_temp").value = ov.temperature || "";
+        var bits = [];
+        if (ov.model) bits.push("模型 " + ov.model);
+        if (ov.max_turns) bits.push("最大轮次 " + ov.max_turns);
+        if (ov.temperature) bits.push("温度 " + ov.temperature);
+        $("#ag_app_override_hint").textContent = bits.length ? "当前覆盖：" + bits.join(" / ") + "；清空后保存即恢复继承全局。" : "当前全部继承全局设置。";
       }
       sel.addEventListener("change", paint);
       paint();
@@ -4253,6 +4596,20 @@
     if (!sel || !sel.value) { toast("请选择应用", "err"); return; }
     api("/jiying/api/agent/app-system", { method: "POST", form: { app_id: sel.value, system: $("#ag_app_system").value } }).then(function (r) {
       if (r.code === 200) { toast($("#ag_app_system").value.trim() ? "应用系统提示已保存" : "已清除覆盖，继承全局", "ok"); loadAgentConfig(); }
+      else toast(r.msg || "保存失败", "err");
+    });
+  }
+  function saveAgentAppOverride() {
+    var sel = $("#ag_app");
+    if (!sel || !sel.value) { toast("请选择应用", "err"); return; }
+    var form = {
+      app_id: sel.value,
+      model: $("#ag_app_model").value.trim(),
+      max_turns: $("#ag_app_turns").value.trim() || "0",
+      temperature: $("#ag_app_temp").value.trim() || "0"
+    };
+    api("/jiying/api/agent/app-override", { method: "POST", form: form }).then(function (r) {
+      if (r.code === 200) { toast((form.model || Number(form.max_turns) || Number(form.temperature)) ? "应用覆盖参数已保存" : "已清除覆盖，继承全局", "ok"); loadAgentConfig(); }
       else toast(r.msg || "保存失败", "err");
     });
   }
@@ -4274,7 +4631,7 @@
       + '<select class="select" id="execKind" style="width:120px" title="按类型筛选"><option value="">全部类型</option><option value="cron">定时</option><option value="manual">手动</option><option value="flow">流程</option></select>'
       + '<select class="select" id="execStatus" style="width:120px" title="按状态筛选"><option value="">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="running">执行中</option><option value="skipped">跳过</option></select>'
       + '<input class="input" id="execName" placeholder="筛选名称 / 命令" style="width:190px">'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadExecutions(false)">刷新</button></div>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadExecutions" data-rl-args="[false]">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th class="nowrap" style="width:150px">开始时间</th><th class="nowrap" style="width:80px">类型</th><th style="width:170px">名称</th><th class="nowrap" style="width:88px">状态</th><th class="nowrap" style="width:88px">耗时</th><th>摘要</th></tr></thead><tbody id="execList"><tr><td colspan="6">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="execMeta" style="margin-top:8px;font-size:12px"></div>';
     var k = $("#execKind"), st = $("#execStatus"), nm = $("#execName");
@@ -4374,10 +4731,31 @@
       + rows.map(function (kv) { return '<tr><th class="nowrap" style="width:96px">' + esc(kv[0]) + '</th><td class="mono" style="word-break:break-all">' + esc(String(kv[1] == null ? "" : kv[1])) + "</td></tr>"; }).join("")
       + "</tbody></table>";
     var actions = '<button class="btn btn-ghost" data-bs-dismiss="modal">关闭</button>';
-    if (e.trace_id) actions += '<button class="btn btn-primary" id="exec_logs">在日志中查找</button>';
+    if (e.trace_id) actions += '<button class="btn btn-ghost" id="exec_logs">在日志中查找</button>';
+    if (e.kind === "cron" && roleAllowed("ops")) actions += '<button class="btn btn-primary" id="exec_rerun">再次执行</button>';
+    if (e.kind === "cron") actions += '<button class="btn btn-ghost" id="exec_goto_cron">定时任务</button>';
     showModal("执行详情", html, actions);
     var btn = $("#exec_logs");
     if (btn) btn.addEventListener("click", function () { closeModal(); searchLogs(e.trace_id); });
+    var goto = $("#exec_goto_cron");
+    if (goto) goto.addEventListener("click", function () { closeModal(); switchView("cron"); });
+    var rerun = $("#exec_rerun");
+    if (rerun) rerun.addEventListener("click", function () {
+      rerun.disabled = true; rerun.textContent = "查找定时…";
+      function restore() { rerun.disabled = false; rerun.textContent = "再次执行"; }
+      api("/jiying/api/crons").then(function (r) {
+        if (r.code !== 200) { restore(); toast(r.msg || r.message || "读取定时任务失败", "err"); return; }
+        var cron = (r.data || []).filter(function (c) { return String(c.name || "") === String(e.name || ""); })[0];
+        if (!cron) { restore(); toast("未找到同名定时任务，可能已删除或改名", "err"); return; }
+        api("/jiying/api/cron/run", { method: "POST", form: { id: cron.id } }).then(function (res) {
+          if (res.code === 200) {
+            closeModal();
+            toast("已触发定时任务，稍后刷新查看结果", "ok");
+            setTimeout(function () { loadExecutions(true); }, 1200);
+          } else { restore(); toast(res.msg || "触发失败", "err"); }
+        });
+      }).catch(function () { restore(); });
+    });
   }
   function gotoExecutions(name) {
     state.execFilter = { kind: "", status: "", name: name || "" };
@@ -4447,11 +4825,11 @@
   function renderCron() {
     var cont = $("#view-cron");
     cont.innerHTML = '<div class="page-head"><div><h2>定时任务</h2><p>按 cron 表达式执行系统命令或已启用功能，结果写入执行记录</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.gotoExecutions(\'\')">执行记录</button>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="gotoExecutions" data-rl-args="[]">执行记录</button>'
       + '<button class="btn btn-primary" id="newCron">新建定时</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:150px">名称</th><th class="nowrap" style="width:112px">调度</th><th class="nowrap" style="width:150px">下次运行</th><th style="width:136px">上次结果</th><th class="nowrap" style="width:88px">运行 / 失败</th><th class="nowrap" style="width:76px">状态</th><th class="nowrap text-right" style="width:214px">操作</th></tr></thead><tbody id="cronList"><tr><td colspan="7">' + loadingState() + "</td></tr></tbody></table></div></div>"
       + '<div class="muted" style="margin-top:8px;font-size:12px">连续失败 3 次会自动停用该定时，修正后可手动启用。</div>';
-    $("#newCron").addEventListener("click", openCronModal);
+    $("#newCron").addEventListener("click", function () { openCronModal(); });
     loadCrons();
   }
   function loadCrons() {
@@ -4461,7 +4839,7 @@
       if (r.code !== 200) { tableError(box, 7, "clock", r.code === 403 ? "权限不足" : "定时任务加载失败", r.msg || r.message, loadCrons); return; }
       var list = r.data ? r.data : [];
       state.crons = list;
-      if (!list.length) { box.innerHTML = '<tr><td colspan="7">' + emptyState("clock", "暂无定时任务", "新建定时后，中间件会按 cron 表达式自动执行，并记录每次结果。", '<button class="btn btn-primary btn-sm" id="cronEmptyAdd">新建定时</button>') + "</td></tr>"; var b = $("#cronEmptyAdd"); if (b) b.addEventListener("click", openCronModal); return; }
+      if (!list.length) { box.innerHTML = '<tr><td colspan="7">' + emptyState("clock", "暂无定时任务", "新建定时后，中间件会按 cron 表达式自动执行，并记录每次结果。", '<button class="btn btn-primary btn-sm" id="cronEmptyAdd">新建定时</button>') + "</td></tr>"; var b = $("#cronEmptyAdd"); if (b) b.addEventListener("click", function () { openCronModal(); }); return; }
       box.innerHTML = list.map(function (c) {
         var on = Boolean(c.status);
         var last = String(c.last_status || "");
@@ -4487,11 +4865,11 @@
           + "<td>" + badge + when + err + (c.last_run_at ? '<div class="muted mono" style="font-size:10px" title="最近触发">' + esc(c.last_run_at) + "</div>" : "") + "</td>"
           + '<td class="mono nowrap">' + count + " / " + (fail ? '<span style="color:var(--err)">' + fail + "</span>" : "0") + "</td>"
           + '<td class="nowrap">' + (on ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-off">停用</span>') + "</td>"
-          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" title="立即执行一次" onclick="Relay.runCron(' + jsArg(c.id) + ')">运行一次</button>'
-          + '<button class="btn btn-ghost btn-sm" title="查看该任务执行记录" onclick="Relay.gotoExecutions(' + jsArg(c.name) + ')">记录</button>'
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.toggleCron(' + jsArg(c.id) + "," + (on ? "false" : "true") + ')">' + (on ? "停用" : "启用") + "</button>"
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.editCron(' + jsArg(c.id) + ')">编辑</button>'
-          + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delCron(' + jsArg(c.id) + ')">删除</button></td></tr>';
+          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" title="立即执行一次" ' + rlActAttr("runCron", [c.id]) + '>运行一次</button>'
+          + '<button class="btn btn-ghost btn-sm" title="查看该任务执行记录" ' + rlActAttr("gotoExecutions", [c.name]) + '>记录</button>'
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("toggleCron", [c.id, on ? false : true]) + '>' + (on ? "停用" : "启用") + "</button>"
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editCron", [c.id]) + '>编辑</button>'
+          + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delCron", [c.id]) + '>删除</button></td></tr>';
       }).join("");
     }).catch(function () { tableError($("#cronList"), 7, "clock", "定时任务加载失败", "网络异常，请检查服务状态。", loadCrons); });
   }
@@ -4511,7 +4889,7 @@
     return out;
   }
   function openCronModal(c) {
-    var editing = !!c;
+    var editing = !!(c && c.id);
     var parsed = parseCronCommand(editing ? c.command : "");
     var initType = parsed.type === "command" ? "command" : "feature";
     var preset = editing ? String(c.cron || "") : CRON_PRESETS[0][0];
@@ -4538,7 +4916,7 @@
       + '<div class="field"><label>重叠策略</label><select class="select" id="cm_overlap"><option value="skip"' + (overlapInit === "skip" ? " selected" : "") + '>跳过（默认，已有排队/执行中任务时不重复触发）</option><option value="allow"' + (overlapInit === "allow" ? " selected" : "") + '>允许重叠</option></select></div>'
       + '<div class="field"><label><input type="checkbox" id="cm_catchup"' + (catchInit ? " checked" : "") + '> 启动时补偿最近一次错过的执行</label><div class="hint">仅在服务启动/加载任务时补跑一次，不回溯多条历史；需任务此前有运行或创建时间记录。</div></div>'
       + '<pre class="rl-codeblock" id="cm_preview" style="margin:0;max-height:120px"></pre>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="cm_save">' + (editing ? "保存" : "创建") + "</button>");
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="cm_save">' + (editing ? "保存" : "创建") + "</button>");
     var typeEl = $("#cm_type"), fbox = $("#cm_feature_box"), cbox = $("#cm_command_box"), prev = $("#cm_preview");
     var cronEl = $("#cm_cron"), presetEl = $("#cm_preset"), cronBox = $("#cm_cron_box"), presetHint = $("#cm_preset_hint");
     function syncCron() {
@@ -4643,7 +5021,7 @@
   function renderWebhooks() {
     var cont = $("#view-webhooks");
     cont.innerHTML = '<div class="page-head"><div><h2>Webhook</h2><p>签名入站触发：外部系统按 HMAC 签名请求，校验后进入统一任务队列</p></div><div class="spacer"></div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadWebhooks()">刷新</button>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadWebhooks">刷新</button>'
       + '<button class="btn btn-primary" id="newWebhook">新建 Webhook</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:180px">名称 / ID</th><th style="width:140px">目标功能</th><th class="nowrap" style="width:150px">限流 / 正文</th><th>IP 白名单</th><th class="nowrap" style="width:76px">状态</th><th class="nowrap text-right" style="width:230px">操作</th></tr></thead><tbody id="webhookList"><tr><td colspan="6">' + loadingState() + "</td></tr></tbody></table></div></div>"
       + '<div class="muted" style="margin-top:8px;font-size:12px">只接受签名 POST；请求体、nonce 与时间戳均会校验，成功后进入统一任务队列。Webhook 密钥只在创建时显示一次，列表与审计不回显。</div>';
@@ -4669,10 +5047,10 @@
           + '<td class="nowrap mono">' + esc(w.rate_limit_per_min) + " / 分<div class=\"muted\" style=\"font-size:11px\">" + esc(w.max_body_bytes) + " B</div></td>"
           + '<td class="mono" style="font-size:11px">' + allow + "</td>"
           + '<td class="nowrap">' + (w.enabled ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-off">停用</span>') + "</td>"
-          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" onclick="Relay.signWebhook(' + jsArg(w.id) + ')">签名示例</button>'
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.toggleWebhook(' + jsArg(w.id) + "," + (w.enabled ? "false" : "true") + ')">' + (w.enabled ? "停用" : "启用") + "</button>"
-          + '<button class="btn btn-ghost btn-sm" onclick="Relay.editWebhook(' + jsArg(w.id) + ')">编辑</button>'
-          + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delWebhook(' + jsArg(w.id) + ')">删除</button></td></tr>';
+          + '<td class="text-right nowrap"><button class="btn btn-ghost btn-sm" ' + rlActAttr("signWebhook", [w.id]) + '>签名示例</button>'
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("toggleWebhook", [w.id, w.enabled ? false : true]) + '>' + (w.enabled ? "停用" : "启用") + "</button>"
+          + '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editWebhook", [w.id]) + '>编辑</button>'
+          + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delWebhook", [w.id]) + '>删除</button></td></tr>';
       }).join("");
     }).catch(function () { tableError($("#webhookList"), 6, "webhook", "Webhook 加载失败", "网络异常，请检查服务状态。", loadWebhooks); });
   }
@@ -4689,7 +5067,7 @@
     showModal(editing ? "编辑 Webhook 源" : "新建 Webhook 源",
       '<div id="wh_form">' + webhookParams(w || {}, editing) + '</div>'
       + '<div id="wh_example" hidden></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="wh_save">' + (editing ? "保存" : "创建") + "</button>");
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="wh_save">' + (editing ? "保存" : "创建") + "</button>");
     api("/jiying/api/features").then(function (r) {
       var dl = $("#wh_features");
       if (!dl || r.code !== 200 || !r.data) return;
@@ -4793,7 +5171,7 @@
       + '<select class="select" id="taskStatus" style="width:140px" title="按状态筛选"><option value="">全部状态</option><option value="failed">失败 / 超时</option><option value="dead_letter">死信</option><option value="retrying">重试中</option><option value="running">执行中</option><option value="pending">排队中</option><option value="waiting">待确认</option><option value="done">完成</option><option value="canceled">已取消</option></select>'
       + '<label class="muted nowrap" style="font-size:12px;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="taskSilent"> 含 Agent 调用</label>'
       + '<input class="input" id="taskFilter" placeholder="筛选功能 / 会话 / 结果" style="width:200px">'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadTasks()">刷新</button></div>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadTasks">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th style="width:128px">ID</th><th class="nowrap" style="width:88px">功能</th><th style="width:120px">会话</th><th class="nowrap" style="width:88px">状态</th><th>结果</th><th class="nowrap text-right" style="width:120px">操作</th></tr></thead><tbody id="taskList"><tr><td colspan="6">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="taskMeta" style="margin-top:8px;font-size:12px"></div>';
     $("#taskStatus").addEventListener("change", paintTasks);
@@ -4860,11 +5238,11 @@
         var canCancel = t.status === "queued" || t.status === "pending" || t.status === "retrying" || t.status === "running";
         var canRetry = t.status === "failed" || t.status === "timeout" || t.status === "dead_letter";
         var actions = isAgent
-          ? '<button class="btn btn-ghost btn-sm" onclick="Relay.taskDetail(' + jsArg(tid) + ')">详情</button>'
-          : (canCancel ? '<button class="btn btn-ghost btn-sm" onclick="Relay.cancelTask(' + jsArg(tid) + ')">取消任务</button> ' : "")
-            + (canRetry ? '<button class="btn btn-ghost btn-sm" onclick="Relay.retryTask(' + jsArg(tid) + ')">重试</button> ' : "")
-            + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delTask(' + jsArg(tid) + ')">删除</button>';
-        return '<tr><td class="mono clip" title="' + esc(tid) + '"><a href="javascript:void(0)" onclick="Relay.taskDetail(' + jsArg(tid) + ')">' + esc(shortID(tid)) + "</a></td>"
+          ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("taskDetail", [tid]) + '>详情</button>'
+          : (canCancel ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("cancelTask", [tid]) + '>取消任务</button> ' : "")
+            + (canRetry ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("retryTask", [tid]) + '>重试</button> ' : "")
+            + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delTask", [tid]) + '>删除</button>';
+        return '<tr><td class="mono clip" title="' + esc(tid) + '"><a href="#" ' + rlActAttr("taskDetail", [tid]) + '>' + esc(shortID(tid)) + "</a></td>"
           + '<td class="nowrap">' + featureCell + "</td>"
           + '<td class="mono clip" title="' + esc(cid) + '">' + esc(cid ? shortID(cid) : "-") + "</td>"
           + '<td class="nowrap">' + stb + "</td>"
@@ -4907,6 +5285,7 @@
     var html = '<table class="table table-sm align-middle" style="margin:0"><tbody>'
       + rows.map(function (kv) { return '<tr><th class="nowrap" style="width:110px">' + esc(kv[0]) + '</th><td class="mono" style="word-break:break-all">' + esc(String(kv[1])) + "</td></tr>"; }).join("")
       + "</tbody></table>";
+    if (t.silent) html += '<p class="hint" style="margin:8px 0 0">Agent 静默任务仅保留最近 50 条用于排查，不进入持久任务队列，因此不支持取消、重试和删除。</p>';
     var kw = String(t.id || t.feature || "").slice(0, 12);
     showModal("任务详情",
       html,
@@ -5261,7 +5640,7 @@
     var n = $("#newApp");
     if (n) n.addEventListener("click", openAppModal);
     var mr = $("#poolMatrixRefresh");
-    if (mr) mr.addEventListener("click", loadPoolMatrix);
+    if (mr) mr.addEventListener("click", function () { loadPoolMatrix(); });
     loadPool();
   }
   function loadPool() {
@@ -5309,7 +5688,7 @@
         + '<div class="grow"><div class="name" title="' + esc(id) + '">' + esc(name || short || "(未命名)") + (a.is_default ? ' <span class="badge badge-ok">默认</span>' : "") + (a.conversation_count ? ' <span class="badge">' + Number(a.conversation_count) + " 会话</span>" : "") + "</div>"
         + '<div class="desc mono" title="' + esc(a.ws_url || "") + '">' + esc(desc || "-") + "</div>"
         + (offline ? '<div class="desc" style="color:var(--danger,#d9534f)">' + esc(a.last_error || "通道离线") + (a.retry_at ? " · 下次重连 " + esc(fmtTime(a.retry_at)) : "") + "</div>" : "")
-        + '</div><div class="actions"><button class="btn btn-ghost btn-sm" onclick="Relay.showAppMatrix(' + jsArg(id) + ')">矩阵</button><button class="btn btn-ghost btn-sm" onclick="Relay.editApp(' + jsArg(id) + ')">编辑</button>' + (a.is_default ? "" : '<button class="btn btn-ghost btn-sm" onclick="Relay.defaultApp(' + jsArg(id) + ')">设为默认</button>') + '<button class="btn btn-outline-danger btn-sm" onclick="Relay.delApp(' + jsArg(id) + ')">移除</button></div></div>';
+        + '</div><div class="actions"><button class="btn btn-ghost btn-sm" ' + rlActAttr("showAppMatrix", [id]) + '>矩阵</button><button class="btn btn-ghost btn-sm" ' + rlActAttr("editApp", [id]) + '>编辑</button>' + (a.is_default ? "" : '<button class="btn btn-ghost btn-sm" ' + rlActAttr("defaultApp", [id]) + '>设为默认</button>') + '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delApp", [id]) + '>移除</button></div></div>';
     }).join("");
   }
   function bindPoolEmptyAdd() {
@@ -5334,8 +5713,8 @@
     if (!accounts || !accounts.length) { box.innerHTML = emptyState("users", "暂无已授权账号", "授权账号后可按账号身份调用功能，并与应用通道隔离运行。", '<button class="btn btn-primary btn-sm" id="poolAcctEmptyAdd">去授权账号</button>'); var b = $("#poolAcctEmptyAdd"); if (b) b.addEventListener("click", function () { switchView("connect"); }); return; }
     box.innerHTML = accounts.map(function (a) {
       var status = a.logged_in ? '<span class="badge badge-ok">已登录</span>' : (a.active ? '<span class="badge badge-warn">待登录</span>' : '<span class="badge badge-off">未选中</span>');
-      var action = a.active ? "" : '<button class="btn btn-ghost btn-sm" onclick="Relay.selectAccount(' + jsArg(a.email) + ')">切换</button>';
-      if (roleAllowed("ops")) action += '<button class="btn btn-outline-danger btn-sm" onclick="Relay.removeAccount(' + jsArg(a.email) + ')">移除</button>';
+      var action = a.active ? "" : '<button class="btn btn-ghost btn-sm" ' + rlActAttr("selectAccount", [a.email]) + '>切换</button>';
+      if (roleAllowed("ops")) action += '<button class="btn btn-outline-danger btn-sm" ' + rlActAttr("removeAccount", [a.email]) + '>移除</button>';
       return '<div class="list-item"><div class="grow"><div class="name">' + esc(a.email) + (a.active ? ' <span class="badge badge-ok">当前</span>' : "") + '</div><div class="desc">' + esc(a.base_url || "") + " · " + status + '</div></div><div class="actions">' + action + '</div></div>';
     }).join("");
   }
@@ -5352,7 +5731,7 @@
     showModal("接入应用", '<div class="field"><label>WebSocket 接入地址</label><input class="input" id="pa_ws" placeholder="wss://<host>/api/app/ws"></div>'
       + '<div class="field"><label>应用 ID</label><input class="input" id="pa_id" placeholder="应用标识"></div>'
       + '<div class="field"><label>应用密钥</label><input class="input" id="pa_secret" type="password" placeholder="连接密钥"></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="pa_save">保存</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="pa_save">保存</button>');
     $("#pa_save").addEventListener("click", function () {
       var ws = $("#pa_ws").value.trim(), id = $("#pa_id").value.trim(), secret = $("#pa_secret").value;
       if (!ws || !id || !secret) { toast("请填写完整信息", "err"); return; }
@@ -5371,7 +5750,7 @@
       '<div class="field"><label>应用 ID</label><input class="input mono" value="' + esc(id) + '" readonly><div class="hint">应用 ID 由 MagicChat 分配，不可修改。</div></div>'
       + '<div class="field"><label>WebSocket 接入地址</label><input class="input" id="pa_ws" value="' + esc(a.ws_url || "") + '" placeholder="wss://<host>/api/app/ws"></div>'
       + '<div class="field"><label>应用密钥</label><input class="input" id="pa_secret" type="password" value="****"><div class="hint">保持 **** 表示沿用已保存密钥；更换接入地址时必须重新填写密钥。</div></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="pa_save">保存</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="pa_save">保存</button>');
     $("#pa_save").addEventListener("click", function () {
       var ws = $("#pa_ws").value.trim(), secret = $("#pa_secret").value.trim();
       if (!ws || !secret) { toast("请填写完整信息", "err"); return; }
@@ -5396,26 +5775,32 @@
     });
   }
 
-  function loadPoolMatrix() {
+  function loadPoolMatrix(done) {
     var box = $("#poolMatrix");
     if (!box) return;
+    var cb = typeof done === "function" ? done : null;
     api("/jiying/api/connections/app/matrix", { silent: true }).then(function (r) {
       if (r.code !== 200) { box.innerHTML = '<div class="muted">应用矩阵加载失败：' + esc(r.msg || r.message || "权限不足") + "</div>"; return; }
       state.appMatrix = r.data.apps || [];
       renderPoolMatrix(state.appMatrix);
+      if (cb) cb();
     }).catch(function () { box.innerHTML = '<div class="muted">应用矩阵加载失败，请检查网络。</div>'; });
   }
   function renderPoolMatrix(rows) {
     var box = $("#poolMatrix");
     if (!box) return;
     if (!rows || !rows.length) { box.innerHTML = emptyState("grid", "暂无应用矩阵", "接入应用后可查看功能、角色、会话与定时的隔离情况。"); return; }
-    box.innerHTML = '<div class="table-wrap"><table class="table align-middle"><thead><tr><th>应用</th><th class="nowrap">状态</th><th class="nowrap">模型</th><th class="nowrap">功能</th><th class="nowrap">会话</th><th class="nowrap">定时</th><th class="nowrap">角色</th></tr></thead><tbody>'
+    box.innerHTML = '<div class="table-wrap"><table class="table align-middle"><thead><tr><th>应用</th><th class="nowrap">状态</th><th class="nowrap">模型</th><th class="nowrap">功能</th><th class="nowrap">会话</th><th class="nowrap">定时</th><th class="nowrap">角色</th><th class="nowrap text-right">操作</th></tr></thead><tbody>'
       + rows.map(function (a) {
         var roles = a.roles ? Object.keys(a.roles).length : 0;
-        return '<tr><td><button class="btn btn-ghost btn-sm" onclick="Relay.showAppMatrix(' + jsArg(a.app_id) + ')">' + esc(a.name || shortID(a.app_id)) + '</button>' + (a.is_default ? ' <span class="badge badge-ok">默认</span>' : "") + '</td>'
+        var ops = '<button class="btn btn-ghost btn-sm" ' + rlActAttr("editApp", [a.app_id]) + '>编辑</button>';
+        if (canManageCode()) ops = '<button class="btn btn-ghost btn-sm" ' + rlActAttr("showAppRolesModal", [a.app_id]) + '>角色</button>' + ops;
+        ops += '<button class="btn btn-ghost btn-sm" ' + rlActAttr("go", ["agent"]) + '>Agent</button>';
+        return '<tr><td><button class="btn btn-ghost btn-sm" ' + rlActAttr("showAppMatrix", [a.app_id]) + '>' + esc(a.name || shortID(a.app_id)) + '</button>' + (a.is_default ? ' <span class="badge badge-ok">默认</span>' : "") + '</td>'
           + '<td>' + (a.online ? '<span class="badge badge-ok">在线</span>' : '<span class="badge badge-err">离线</span>') + '</td>'
           + '<td class="mono clip" title="' + esc(a.model || "") + '">' + esc(a.model || "-") + '</td>'
-          + '<td>' + Number((a.features || []).length) + '</td><td>' + Number(a.conversation_count || 0) + '</td><td>' + Number(a.schedules || 0) + '</td><td>' + (a.roles ? Number(roles) + " 条覆盖" : "继承全局") + '</td></tr>';
+          + '<td>' + Number((a.features || []).length) + '</td><td>' + Number(a.conversation_count || 0) + '</td><td>' + Number(a.schedules || 0) + '</td><td>' + (a.roles ? Number(roles) + " 条覆盖" : "继承全局") + '</td>'
+          + '<td class="text-right nowrap">' + ops + '</td></tr>';
       }).join("") + "</tbody></table></div>";
   }
   function showAppMatrix(appID) {
@@ -5436,14 +5821,63 @@
       + '<div class="kv"><span class="k">会话 / 定时</span><span class="v">' + Number(a.conversation_count || 0) + " / " + Number(a.schedules || 0) + "</span></div>"
       + '<div class="field" style="margin-top:12px"><label>可见功能</label><div>' + features + "</div></div>"
       + '<div class="field"><label>应用级角色</label><div>' + roles + "</div></div>",
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button>'
+      + '<button class="btn btn-ghost" ' + rlCallsAttr([["closeModal", []], ["editApp", [a.app_id]]]) + '>编辑接入</button>'
+      + (canManageCode() ? '<button class="btn btn-ghost" ' + rlCallsAttr([["closeModal", []], ["showAppRolesModal", [a.app_id]]]) + '>管理角色</button>' : "")
+      + '<button class="btn btn-primary" ' + rlCallsAttr([["closeModal", []], ["go", ["agent"]]]) + '>Agent 覆盖</button>');
+  }
+  function showAppRolesModal(appID) {
+    if (!canManageCode()) { denyCodeWrite(); return; }
+    var id = String(appID || "");
+    var rows = state.appMatrix || [];
+    var a = rows.filter(function (x) { return String(x.app_id || "") === id; })[0] || { app_id: id, roles: {} };
+    var roles = a.roles || {};
+    var keys = Object.keys(roles).sort();
+    var list = keys.length ? keys.map(function (u) {
+      return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(u) + '</div><div class="desc">应用级角色 · ' + esc(roles[u]) + '</div></div>'
+        + '<button class="btn btn-outline-danger btn-sm" data-ar-del="' + esc(u) + '">删除</button></div>';
+    }).join("") : '<p class="muted">该应用暂无单独的角色覆盖，下面配置后会优先于全局角色。</p>';
+    showModal("应用级角色 · " + (a.name || shortID(id)),
+      '<div class="panel"><div class="panel-body"><div class="list">' + list + "</div></div></div>"
+      + '<div class="grid grid-2" style="margin-top:12px"><div class="field"><label>用户 ID</label><input class="input mono" id="ar_user" list="ar_known_users" placeholder="例如 u_123"><datalist id="ar_known_users"></datalist></div>'
+      + '<div class="field"><label>应用内角色</label><select class="select" id="ar_role"><option value="readonly">只读 readonly</option><option value="ops">运营 ops</option><option value="master">主控 master</option></select></div></div>'
+      + '<p class="hint">应用级角色只影响该应用下的功能与会话；删除覆盖后回落到全局角色。用户 ID 需与登录态一致。</p>',
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-ghost" id="ar_me">填入当前账号</button><button class="btn btn-primary" id="ar_save">保存角色</button>');
+    api("/jiying/api/roles", { silent: true }).then(function (r) {
+      if (r.code !== 200 || !r.data) return;
+      var users = [r.data.me_id].concat(Object.keys(r.data.roles || {}), r.data.masters || []).filter(Boolean);
+      var uniq = [];
+      users.forEach(function (u) { if (uniq.indexOf(u) < 0) uniq.push(u); });
+      var dl = $("#ar_known_users");
+      if (dl) dl.innerHTML = uniq.map(function (u) { return '<option value="' + esc(u) + '"></option>'; }).join("");
+      var me = $("#ar_me");
+      if (me && r.data.me_id) me.addEventListener("click", function () { $("#ar_user").value = r.data.me_id; });
+    }).catch(function () {});
+    function refresh() { loadPoolMatrix(function () { showAppRolesModal(id); }); }
+    $$("[data-ar-del]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var user = btn.getAttribute("data-ar-del");
+        api("/jiying/api/app-roles/delete", { method: "POST", form: { app_id: id, user: user } }).then(function (r) {
+          if (r.code === 200) { toast("应用级角色已删除", "ok"); refresh(); }
+          else toast(r.msg || "删除失败", "err");
+        });
+      });
+    });
+    $("#ar_save").addEventListener("click", function () {
+      var user = $("#ar_user").value.trim(), role = $("#ar_role").value;
+      if (!user) { toast("请输入用户 ID", "err"); return; }
+      api("/jiying/api/app-roles", { method: "POST", form: { app_id: id, user: user, role: role } }).then(function (r) {
+        if (r.code === 200) { toast("应用级角色已保存", "ok"); refresh(); }
+        else toast(r.msg || "保存失败", "err");
+      });
+    });
   }
 /* 33-dingtalk.js: 控制台源分片（构建时按顺序拼接）。 */
   /* ---------- 钉钉连接器 ---------- */
   function renderDingTalk() {
     var cont = $("#view-dingtalk");
     var master = roleAllowed("master");
-    var actions = master ? '<button class="btn btn-ghost" id="dtProbe">检查登录</button><button class="btn btn-ghost" id="dtConfig">配置</button><button class="btn btn-primary" id="dtToggle">启动</button>' : "";
+    var actions = master ? '<button class="btn btn-ghost" id="dtProbe">检查登录</button><button class="btn btn-ghost" id="dtTool">工具调试</button><button class="btn btn-ghost" id="dtConfig">配置</button><button class="btn btn-primary" id="dtToggle">启动</button>' : "";
     cont.innerHTML = '<div class="page-head"><div style="display:flex;align-items:center;gap:12px"><img src="/assets/dingtalk.svg" alt="钉钉" width="40" height="40" style="border-radius:10px"><div><h2>钉钉连接器</h2><p>把钉钉私聊、@我与群提醒接入 Relay，并让 Agent 通过 dws 操作钉钉</p></div></div><div class="spacer"></div>' + actions + '</div>'
       + '<div class="grid grid-2"><div class="panel"><div class="panel-head"><h3>连接状态</h3></div><div class="panel-body" id="dtStatus">' + loadingState() + '</div></div>'
       + '<div class="panel"><div class="panel-head"><h3>运行说明</h3></div><div class="panel-body"><div class="rl-cols">'
@@ -5458,7 +5892,9 @@
     if (cfgBtn) cfgBtn.addEventListener("click", openDingTalkConfig);
     if (toggleBtn) toggleBtn.addEventListener("click", toggleDingTalk);
     if (probeBtn) probeBtn.addEventListener("click", probeDingTalk);
-    $("#dtRefresh").addEventListener("click", loadDingTalk);
+    var toolBtn = $("#dtTool");
+    if (toolBtn) toolBtn.addEventListener("click", openDingTalkTool);
+    $("#dtRefresh").addEventListener("click", function () { loadDingTalk(); });
     loadDingTalk();
   }
   function loadDingTalk() {
@@ -5486,6 +5922,8 @@
     if (cfgBtn) cfgBtn.disabled = !enabled;
     var probeBtn = $("#dtProbe");
     if (probeBtn) probeBtn.disabled = !enabled;
+    var toolBtn = $("#dtTool");
+    if (toolBtn) toolBtn.disabled = !enabled;
     var rows = '<div class="kv"><span class="k">状态</span><span class="v">' + badge + (st.pid ? ' <span class="muted mono">PID ' + Number(st.pid) + "</span>" : "") + "</span></div>"
       + '<div class="kv"><span class="k">dws</span><span class="v">' + (st.bin_found ? '<span class="badge badge-ok">已找到</span>' : '<span class="badge badge-err">未找到</span>') + ' <span class="mono">' + esc(cfg.bin || "dws") + "</span></span></div>"
       + '<div class="kv"><span class="k">自动推送</span><span class="v">' + (cfg.auto_push ? (cfg.topic_mode ? "已开启 · 按会话分话题" : "已开启 · 推送到指定会话") : "未开启") + (cfg.push_conversation_id ? ' · <span class="mono">' + esc(cfg.push_conversation_id) + "</span>" : "") + "</span></div>"
@@ -5518,7 +5956,7 @@
       + '<div class="field"><label><input type="checkbox" id="dt_topic"' + (cfg.topic_mode ? " checked" : "") + '"> 按钉钉会话分话题</label><div class="hint">每个钉钉群/私聊复用一个即应话题；在话题里回复会直接转发回钉钉。关闭时全部推送到下方会话。</div></div>'
       + '<div class="field"><label>推送应用 ID</label><input class="input mono" id="dt_app" list="dt_apps" value="' + esc(cfg.push_app_id || "") + '"><datalist id="dt_apps">' + apps + "</datalist></div>"
       + '<div class="field"><label>推送会话 ID</label><input class="input mono" id="dt_conv" value="' + esc(cfg.push_conversation_id || "") + '"><div class="hint">即应中的目标会话 ID；留空则只在面板展示事件。</div></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="dt_save">保存</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="dt_save">保存</button>');
     $("#dt_save").addEventListener("click", function () {
       var form = {
         enabled: cfg.enabled ? "true" : "false",
@@ -5534,6 +5972,34 @@
       });
     });
   }
+  function openDingTalkTool() {
+    var names = ["list_unread", "list_mentions", "search_messages", "read_messages", "find_target", "send_message", "reply_message"];
+    showModal("钉钉工具调试（排障）",
+      '<div class="field"><label>工具名</label><input class="input mono" id="dt_tool_name" list="dt_tool_list" placeholder="例如 list_mentions"><datalist id="dt_tool_list">'
+      + names.map(function (n) { return '<option value="' + n + '"></option>'; }).join("") + "</datalist></div>"
+      + '<div class="field"><label>参数（JSON 对象）</label><textarea class="input code-editor" id="dt_tool_args" rows="4" spellcheck="false">{}</textarea><div class="hint">直接以当前本机 dws 登录态执行，结果完整保留在下方；调用会写入审计日志（只记参数长度）。</div></div>'
+      + '<div class="field"><label>执行结果</label><pre class="script-out" id="dt_tool_out">点击调用查看结果</pre></div>',
+      '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-ghost" id="dt_tool_copy" disabled>复制结果</button><button class="btn btn-primary" id="dt_tool_run">调用</button>');
+    var out = $("#dt_tool_out"), run = $("#dt_tool_run"), cp = $("#dt_tool_copy");
+    cp.addEventListener("click", function () { copyPlain(out.textContent || "", "已复制结果"); });
+    run.addEventListener("click", function () {
+      var name = $("#dt_tool_name").value.trim(), args = $("#dt_tool_args").value.trim() || "{}";
+      if (!name) { toast("请填写工具名", "err"); return; }
+      try { JSON.parse(args); } catch (e) { toast("参数必须是合法 JSON 对象", "err"); return; }
+      run.disabled = true; run.textContent = "调用中…"; out.textContent = "调用中…"; cp.disabled = true;
+      api("/jiying/api/dingtalk/tool", { method: "POST", form: { name: name, args: args } }).then(function (r) {
+        run.disabled = false; run.textContent = "调用";
+        if (r.code === 200) {
+          var text = r.data && r.data.result != null ? String(r.data.result) : "(无输出)";
+          out.textContent = text || "(无输出)";
+          out.style.color = ""; cp.disabled = false;
+        } else {
+          out.textContent = r.msg || r.message || "调用失败";
+          out.style.color = "var(--err)";
+        }
+      }).catch(function () { run.disabled = false; run.textContent = "调用"; out.textContent = "调用失败"; });
+    });
+  }
   function toggleDingTalk() {
     var cfg = (state.dingtalk || {}).config || {};
     var url = cfg.enabled ? "/jiying/api/dingtalk/stop" : "/jiying/api/dingtalk/start";
@@ -5546,7 +6012,7 @@
     api("/jiying/api/dingtalk/probe", { method: "POST" }).then(function (r) {
       if (r.code === 200) {
         var text = (r.data && r.data.auth) || "{}";
-        showModal("dws 登录状态", '<pre class="mono" style="white-space:pre-wrap;max-height:50vh;overflow:auto">' + esc(text) + "</pre>", '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button>');
+        showModal("dws 登录状态", '<pre class="mono" style="white-space:pre-wrap;max-height:50vh;overflow:auto">' + esc(text) + "</pre>", '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button>');
       } else {
         toast(r.msg || r.message || "dws 检查失败", "err");
       }
@@ -5556,7 +6022,9 @@
   /* ---------- 插件市场 ---------- */
   function renderMarket() {
     var cont = $("#view-market");
-    cont.innerHTML = '<div class="page-head"><div><h2>插件市场</h2><p>发现、上架与分发包，已安装的插件在「插件」页统一管理</p></div><div class="spacer"></div><button class="btn btn-ghost" id="marketPublishers">信任发布者</button>' + (canManageCode() ? '<button class="btn btn-primary" id="newPlugin">上架插件</button>' : '<button class="btn btn-primary" id="newPlugin" disabled' + codeManageTitle() + '>上架插件</button>') + '</div>'
+    cont.innerHTML = '<div class="page-head"><div><h2>插件市场</h2><p>发现、上架与分发包，已安装的插件在「插件」页统一管理</p></div><div class="spacer"></div>'
+      + '<input class="input" id="marketSearch" type="search" placeholder="搜索插件" style="width:180px">'
+      + '<button class="btn btn-ghost" id="marketPublishers">信任发布者</button>' + (canManageCode() ? '<button class="btn btn-primary" id="newPlugin">上架插件</button>' : '<button class="btn btn-primary" id="newPlugin" disabled' + codeManageTitle() + '>上架插件</button>') + '</div>'
       + '<div class="panel"><div class="panel-body" id="marketList">' + loadingState() + '</div></div>'
       + '<div class="panel mt-16"><div class="panel-head"><h3>插件规范</h3></div><div class="panel-body"><div class="rl-cols">'
       + '<div><b>作用范围</b><p class="muted" style="margin:6px 0 0;font-size:13px">插件归属 <span class="mono">public</span> 或 <span class="mono">master</span>，安装时按应用或个人账号隔离。</p></div>'
@@ -5567,6 +6035,8 @@
     if (n) n.addEventListener("click", openPluginModal);
     var p = $("#marketPublishers");
     if (p) p.addEventListener("click", openPublisherModal);
+    var ms = $("#marketSearch");
+    if (ms) ms.addEventListener("input", paintMarketList);
     loadMarket();
   }
   function loadMarket() {
@@ -5574,19 +6044,51 @@
       var box = $("#marketList");
       if (!box) return;
       if (r.code !== 200) { errorState(box, "inbox", "插件市场加载失败", r.msg || r.message, loadMarket); return; }
-      var list = r.code === 200 && r.data ? r.data : [];
-      if (!list.length) { box.innerHTML = emptyState("inbox", "市场暂无插件", "上架插件后会在这里展示，供按应用或个人账号范围安装分发。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="marketEmptyAdd">上架插件</button>' : ''); bindMarketEmptyAdd(); return; }
-      box.innerHTML = '<div class="list">' + list.map(function (p) {
-        return '<div class="list-item"><div class="ico li-ico" data-ico="inbox">' + ico("inbox") + '</div>'
-          + '<div class="grow"><div class="name">' + esc(p.name) + ' <span class="muted">@' + esc(p.version) + '</span> '
-          + metaBadge(p.installed ? "已安装" : "未安装", p.installed ? "badge-ok" : "badge-off") + " "
-          + metaBadge(FEATURE_KIND[p.kind] || p.kind || "-") + " "
-          + metaBadge(FEATURE_SCOPE[p.scope] || p.scope, p.scope === "public" ? "badge-info" : "badge-off") + " "
-          + metaBadge(FEATURE_IDENTITY[p.identity] || p.identity, "badge-off") + "</div>"
-          + '<div class="desc">' + esc(p.description || "-") + "</div></div>"
-           + '<div class="actions">' + (canManageCode() ? '<button class="btn btn-ghost btn-sm" onclick="Relay.installPlugin(' + jsArg(p.name) + ')">' + (p.installed ? "重装" : "安装") + '</button><button class="btn btn-outline-danger btn-sm" onclick="Relay.delPlugin(' + jsArg(p.name) + ')">下架</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>安装</button><button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>下架</button>') + '</div></div>';
-      }).join("") + "</div>";
-      hydrateIcons();
+      state.marketList = r.code === 200 && r.data ? r.data : [];
+      paintMarketList();
+    });
+  }
+  function paintMarketList() {
+    var box = $("#marketList");
+    if (!box) return;
+    var all = state.marketList || [];
+    if (!all.length) {
+      box.innerHTML = emptyState("inbox", "市场暂无插件", "上架插件后会在这里展示，供按应用或个人账号范围安装分发。", canManageCode() ? '<button class="btn btn-primary btn-sm" id="marketEmptyAdd">上架插件</button>' : '');
+      bindMarketEmptyAdd();
+      return;
+    }
+    var kw = String(($("#marketSearch") || {}).value || "").trim().toLowerCase();
+    var list = all.filter(function (p) {
+      if (!kw) return true;
+      return [p.name, p.version, p.description, p.kind].some(function (v) { return String(v || "").toLowerCase().indexOf(kw) >= 0; });
+    });
+    if (!list.length) { box.innerHTML = emptyState("inbox", "没有匹配的插件", "换一个关键词试试。"); return; }
+    box.innerHTML = '<div class="list">' + list.map(function (p) {
+      var share = roleAllowed("ops") ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("exportPlugin", [p.name]) + '>导出</button>' : "";
+      return '<div class="list-item"><div class="ico li-ico" data-ico="inbox">' + ico("inbox") + '</div>'
+        + '<div class="grow"><div class="name">' + esc(p.name) + ' <span class="muted">@' + esc(p.version) + '</span> '
+        + metaBadge(p.installed ? "已安装" : "未安装", p.installed ? "badge-ok" : "badge-off") + " "
+        + metaBadge(FEATURE_KIND[p.kind] || p.kind || "-") + " "
+        + metaBadge(FEATURE_SCOPE[p.scope] || p.scope, p.scope === "public" ? "badge-info" : "badge-off") + " "
+        + metaBadge(FEATURE_IDENTITY[p.identity] || p.identity, "badge-off") + "</div>"
+        + '<div class="desc">' + esc(p.description || "-") + "</div></div>"
+        + '<div class="actions">' + share + (canManageCode() ? '<button class="btn btn-ghost btn-sm" ' + rlActAttr("installPlugin", [p.name]) + '>' + (p.installed ? "重装" : "安装") + '</button><button class="btn btn-outline-danger btn-sm" ' + rlActAttr("delPlugin", [p.name]) + '>下架</button>' : '<button class="btn btn-ghost btn-sm" disabled' + codeManageTitle() + '>安装</button><button class="btn btn-outline-danger btn-sm" disabled' + codeManageTitle() + '>下架</button>') + '</div></div>';
+    }).join("") + "</div>";
+    hydrateIcons();
+  }
+  function exportPlugin(name) {
+    api("/jiying/api/market/export?name=" + encodeURIComponent(name)).then(function (r) {
+      if (r.code !== 200 || !r.data) { toast(r.msg || "导出失败", "err"); return; }
+      var blob = new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = String(name || "plugin") + ".json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast("插件包已导出", "ok");
     });
   }
   function openPublisherModal() {
@@ -5601,7 +6103,7 @@
         + '<div class="field"><label>Ed25519 公钥（Base64）</label><input class="input mono" id="pub_key" placeholder="32 字节公钥"></div>'
         + '<div class="panel mt-16"><div class="panel-body"><div class="list">' + rows + "</div></div></div>"
         + '<p class="muted" style="font-size:12px">公钥登记后不可更换；删除后该发布者已上架插件将无法通过签名校验。</p>',
-        '<button class="btn btn-ghost" onclick="Relay.closeModal()">关闭</button><button class="btn btn-primary" id="pub_save">登记</button>');
+        '<button class="btn btn-ghost" data-rl-act="closeModal">关闭</button><button class="btn btn-primary" id="pub_save">登记</button>');
       $("#pub_save").addEventListener("click", function () {
         var name = $("#pub_name").value.trim(), key = $("#pub_key").value.trim();
         if (!name || !key) { toast("请填写名称与公钥", "err"); return; }
@@ -5637,7 +6139,7 @@
       + '<div class="grid grid-2"><div class="field"><label>范围</label><select class="select" id="pm_scope"><option value="public">public</option><option value="master">master</option></select></div>'
       + '<div class="field"><label>目标（http 地址 / 脚本文件名）</label><input class="input" id="pm_target" placeholder="demo.js"></div></div>'
       + '<div class="field"><label>脚本代码（http 插件可留空）</label><textarea class="input" id="pm_content" rows="8" placeholder="// 脚本代码"></textarea></div>',
-      '<button class="btn btn-ghost" onclick="Relay.closeModal()">取消</button><button class="btn btn-primary" id="pm_save">上架</button>');
+      '<button class="btn btn-ghost" data-rl-act="closeModal">取消</button><button class="btn btn-primary" id="pm_save">上架</button>');
     $("#pm_save").addEventListener("click", function () {
       var form = {
         name: $("#pm_name").value.trim(), version: $("#pm_ver").value.trim(),
@@ -5700,7 +6202,7 @@
       + '<button class="btn btn-ghost btn-sm" id="auditExportCsv" aria-label="导出 CSV">导出 CSV</button>'
       + '<button class="btn btn-ghost btn-sm" id="auditExportJson" aria-label="导出 JSON">导出 JSON</button>'
       + '</div>'
-      + '<button class="btn btn-ghost btn-sm" onclick="Relay.loadAudit()">刷新</button></div>'
+      + '<button class="btn btn-ghost btn-sm" data-rl-act="loadAudit">刷新</button></div>'
       + '<div class="panel"><div class="table-wrap"><table class="table align-middle"><thead><tr><th class="nowrap" style="width:150px">时间</th><th class="nowrap" style="width:110px">操作者</th><th class="nowrap" style="width:120px">应用</th><th class="nowrap" style="width:130px">动作</th><th style="width:150px">目标</th><th>详情</th><th class="nowrap" style="width:130px">结果</th></tr></thead><tbody id="auditList"><tr><td colspan="7">' + loadingState() + '</td></tr></tbody></table></div></div>'
       + '<div class="muted" id="auditMeta" style="margin-top:8px;font-size:12px"></div>';
     $("#auditFilter").addEventListener("input", paintAudit);
@@ -5750,7 +6252,7 @@
     var shown = filteredAudit(rows);
     box.innerHTML = shown.map(function (a) {
       var ok = auditOK(a.result);
-      return '<tr><td class="mono nowrap">' + esc(fmtTime(a.time)) + '</td><td class="nowrap">' + esc(a.actor) + '</td><td class="mono nowrap">' + esc(a.app_id || "-") + '</td><td class="mono nowrap">' + esc(a.action) + '</td><td class="mono clip" title="' + esc(a.target) + '">' + esc(a.target) + '</td><td>' + esc(a.detail) + '</td><td class="nowrap">' + (ok ? '<span class="badge badge-ok">成功</span>' : '<span class="badge badge-err">失败</span>') + ' <button class="btn btn-ghost btn-sm" title="在运行日志中查找" onclick="Relay.searchLogs(' + jsArg(a.action) + ')"><i class="bi bi-search"></i></button></td></tr>';
+      return '<tr><td class="mono nowrap">' + esc(fmtTime(a.time)) + '</td><td class="nowrap">' + esc(a.actor) + '</td><td class="mono nowrap">' + esc(a.app_id || "-") + '</td><td class="mono nowrap">' + esc(a.action) + '</td><td class="mono clip" title="' + esc(a.target) + '">' + esc(a.target) + '</td><td>' + esc(a.detail) + '</td><td class="nowrap">' + (ok ? '<span class="badge badge-ok">成功</span>' : '<span class="badge badge-err">失败</span>') + ' <button class="btn btn-ghost btn-sm" title="在运行日志中查找" ' + rlActAttr("searchLogs", [a.action]) + '><i class="bi bi-search"></i></button></td></tr>';
     }).join("") || '<tr><td colspan="7"><div class="empty">没有匹配「' + esc(kw) + '」的记录</div></td></tr>';
     setAuditMeta(shown.length, rows.length);
   }
@@ -5802,7 +6304,7 @@
   /* ---------- 运行观测 ---------- */
   function renderObserve() {
     var cont = $("#view-observe");
-    cont.innerHTML = '<div class="page-head"><div><h2>运行观测</h2><p>匿名探针与指标，不暴露任何凭据</p></div><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="Relay.loadObserve()">刷新</button></div>'
+    cont.innerHTML = '<div class="page-head"><div><h2>运行观测</h2><p>匿名探针与指标，不暴露任何凭据</p></div><div class="spacer"></div><button class="btn btn-ghost btn-sm" data-rl-act="loadObserve">刷新</button></div>'
       + '<div class="stat-strip cols-3" id="observeTiles">'
       + tile("健康探针", "…", "GET /healthz") + tile("运转时长", "…", "进程已运行")
       + tile("已收消息", "…", "累计接收") + tile("任务队列", "…", "执行中")
@@ -6142,11 +6644,11 @@
       var roleEntries = Object.keys(roles);
       if (roleBox) roleBox.innerHTML = roleEntries.length ? roleEntries.map(function (id) {
         var role = roles[id] || "";
-        return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">' + esc(roleNames[role] || role) + '</div></div><button class="btn btn-outline-danger btn-sm" onclick="Relay.deleteRole(' + jsArg(id) + ')">撤销</button></div>';
+        return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">' + esc(roleNames[role] || role) + '</div></div><button class="btn btn-outline-danger btn-sm" ' + rlActAttr("deleteRole", [id]) + '>撤销</button></div>';
       }).join("") : emptyState("users", "暂无显式角色", "运营和只读成员会显示在这里。");
       if (!masters.length) { box.innerHTML = emptyState("users", "尚未设置主人", "主人可以使用主控范围的功能和管理指令。"); return; }
       box.innerHTML = masters.map(function (id) {
-         return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">主控权限</div></div><button class="btn btn-outline-danger btn-sm" onclick="Relay.removeMaster(' + jsArg(id) + ')">移除</button></div>';
+         return '<div class="list-item"><div class="grow"><div class="name mono">' + esc(id) + '</div><div class="desc">主控权限</div></div><button class="btn btn-outline-danger btn-sm" ' + rlActAttr("removeMaster", [id]) + '>移除</button></div>';
       }).join("");
     });
   }
@@ -6781,7 +7283,9 @@
       + '<div class="dudu-bar"><span class="dudu-dot" aria-hidden="true"></span>'
       + '<button type="button" class="dudu-x" id="duduClose" title="' + esc(mascotT("关闭挂件", "Hide mascot")) + '" aria-label="' + esc(mascotT("关闭挂件", "Hide mascot")) + '">×</button></div>'
       + '</div>';
-    document.body.appendChild(wrap);
+    // 挂在侧栏底部而不是 fixed 浮层，避免遮挡消息发送按钮与表格右侧操作区。
+    var dock = document.querySelector(".sidebar-foot") || document.body;
+    dock.appendChild(wrap);
     var restore = document.createElement("button");
     restore.type = "button";
     restore.id = "duduRestore";
@@ -6790,7 +7294,7 @@
     restore.title = mascotT("叫回挂件", "Bring mascot back");
     restore.setAttribute("aria-label", mascotT("显示挂件", "Show mascot"));
     restore.innerHTML = '<img src="' + MASCOT_BASE + 'slices/front.webp" alt="">';
-    document.body.appendChild(restore);
+    dock.appendChild(restore);
     mascotState.ready = true;
     var stage = $("#duduStage");
     if (stage) {
@@ -6918,6 +7422,8 @@
     runScript: runScript,
     delScript: delScript,
     runSkill: runSkill,
+    viewSkill: viewSkill,
+    editSkill: editSkill,
     delSkill: delSkill,
     loadFeatures: loadFeatures,
     setFeature: setFeature,
@@ -6945,6 +7451,7 @@
     selectAccount: selectAccount,
     removeAccount: removeAccount,
     showAppMatrix: showAppMatrix,
+    showAppRolesModal: showAppRolesModal,
     renderDingTalk: renderDingTalk,
     removeMaster: removeMaster,
     deleteRole: deleteRole,
@@ -6954,6 +7461,7 @@
     defaultApp: defaultApp,
     loadMarket: loadMarket,
     installPlugin: installPlugin,
+    exportPlugin: exportPlugin,
     delPlugin: delPlugin,
     loadAudit: loadAudit,
     loadObserve: loadObserve,

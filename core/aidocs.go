@@ -68,6 +68,10 @@ var aiEndpoints = []apiDoc{
 	{"POST", "/jiying/api/send/markdown", "发送 Markdown", "ops", []string{"conversation_id", "content", "text", "reply_to", "identity", "app_id", "dry_run"}, "content 与 text 等价；身份/app_id/dry_run 规则同 send/unified"},
 	{"POST", "/jiying/api/send/link", "发送链接卡片", "ops", []string{"conversation_id", "url", "title", "reply_to", "identity", "app_id", "dry_run"}, "身份/app_id/dry_run 规则同 send/unified"},
 	{"POST", "/jiying/api/send/chart", "发送图表", "ops", []string{"conversation_id", "chart_type", "title", "description", "data", "reply_to", "identity", "app_id", "dry_run"}, "data 为 JSON 字符串；身份/app_id/dry_run 规则同 send/unified"},
+	{"GET", "/jiying/api/workspace/projects", "工作区列表（个人工作区 + 有权限的团队项目）", "readonly", nil, "需先在控制台登录即应账号；头像已解析为可访问地址；返回 personal_project 与 projects"},
+	{"GET", "/jiying/api/workspace/documents", "查看工作区目录与文档树", "readonly", []string{"workspace"}, "workspace 默认 personal；也可传团队项目名称或项目 ID；返回 project、project_url 与 documents（kind=folder/document、document_type=markdown/document、parent_id 等）"},
+	{"POST", "/jiying/api/workspace/documents/create", "在工作区新建目录并创建文档（可写入 Markdown 正文）", "ops", []string{"workspace", "title", "folder_path", "parent_id", "document_type", "content", "on_conflict", "dry_run"}, "workspace 默认 personal，也可传项目名称/ID；folder_path 如 周报/2026，缺失目录自动创建（parent_id 与 folder_path 二选一）；document_type 默认 markdown，document 不支持直接写正文；on_conflict=error|return；dry_run=true 只预演；仅新建文档支持写正文（最多 2 MB），返回 document/web_url/project_url/content_written"},
+	{"POST", "/jiying/api/workspace/folders/create", "在工作区新建目录", "ops", []string{"workspace", "title", "folder_path", "parent_id"}, "folder_path 是新目录的父级路径（缺失自动创建，如 周报）；parent_id 与 folder_path 二选一；workspace 规则同上"},
 	{"GET", "/jiying/api/logs", "读取运行日志", "ops", []string{"tail", "day"}, "tail 最大 2000；day 形如 20261017"},
 	{"GET", "/jiying/api/connect/status", "接入状态：应用列表、账号列表与资料、运行时就绪度", "readonly", nil, ""},
 	{"GET", "/jiying/api/connect/readiness", "接入就绪度检查", "readonly", nil, ""},
@@ -727,7 +731,17 @@ chat_id 可选，用于把结果发回指定会话。
 	b.WriteString("- runAgentTool 执行前再次校验主控权限、服务存在与启用；结果经脱敏与 12 KiB 截断，写 mcp.client.call 审计（不落密钥或原始敏感参数）；外部工具不会暴露到 Relay 自身 /mcp Server\n")
 	b.WriteString("- 出站协议使用 Streamable HTTP JSON 响应模式，initialize 默认 2025-03-26 并发送 notifications/initialized；tools/list 支持 nextCursor 分页，最多 20 页与 200 个工具；tools/call 的 arguments 必须是 JSON 对象，isError=true 返回 FAILED；单响应上限 2 MiB；所有请求经安全客户端防 SSRF/DNS 重绑定并拒绝重定向到非法目标\n")
 	b.WriteString(`
-十、安全边界
+十、工作区与周报文档（个人工作区 + 团队项目）
+- 先查看工作区：GET /jiying/api/workspace/projects（personal_project 是个人工作区，projects 是团队项目）
+- 查看目录与文档：GET /jiying/api/workspace/documents?workspace=personal（或传项目名称/ID）
+- 新建文档/周报：POST /jiying/api/workspace/documents/create，字段 form-urlencoded：workspace、title、folder_path、content、document_type=markdown、dry_run、on_conflict
+  示例：workspace=personal&folder_path=周报/2026&title=2026-W53 周报&content=...；缺失目录会自动创建，返回 data.document.id 与 data.web_url
+- 新建目录：POST /jiying/api/workspace/folders/create，字段 workspace、title、folder_path（父级路径）
+- 建议流程：先 GET 工作区，再 dry_run=true 预演；确认目录与标题无冲突后正式创建；默认 on_conflict=error 不会覆盖已有文档；返回的 web_url 可直接发给用户
+- 仅新建 Markdown 文档时支持写入正文；已有文档不会被本接口修改；富文本文档（document_type=document）仅创建空文档，正文需在即应客户端编辑
+`)
+	b.WriteString(`
+十一、安全边界
 - 不要尝试读取或转储密钥、密码、Cookie
 - 不要绕过权限；403 表示当前 scope 不足，或该写操作仅限浏览器会话
 `)

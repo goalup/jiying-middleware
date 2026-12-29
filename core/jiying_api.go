@@ -378,6 +378,7 @@ func registerJiyingAPI() {
 	g.POST("/send/link", requireRole(RoleOps), jiyingAPISendLink)
 	g.POST("/send/chart", requireRole(RoleOps), jiyingAPISendChart)
 	g.GET("/logs", requireRole(RoleOps), jiyingAPILogs)
+	registerJiyingWorkspaceAPI(g)
 	Server.GET("/jiying", func(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/")
 	})

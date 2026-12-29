@@ -6,6 +6,7 @@
     pool: renderPool,
     dingtalk: renderDingTalk,
     chat: renderChat,
+    workspace: renderWorkspace,
     scripts: renderScripts,
     features: renderFeatures,
     agent: renderAgent,

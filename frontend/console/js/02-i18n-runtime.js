@@ -202,6 +202,7 @@
   var NAV = [
     { id: "home", name: "nav.home", ik: "dashboard", group: "nav.group.overview" },
     { id: "chat", name: "nav.chat", ik: "message", group: "nav.group.access" },
+    { id: "workspace", name: "nav.workspace", ik: "folder", group: "nav.group.access" },
     { id: "connect", name: "nav.connect", ik: "link", group: "nav.group.access" },
     { id: "pool", name: "nav.pool", ik: "layers", group: "nav.group.access" },
     { id: "dingtalk", name: "nav.dingtalk", ik: "chat-dots", group: "nav.group.access", minRole: "ops" },

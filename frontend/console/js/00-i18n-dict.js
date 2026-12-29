@@ -12,6 +12,7 @@
     "nav.pinned": { zh: "置顶", en: "Pinned" },
     "nav.home": { zh: "工作台", en: "Dashboard" },
     "nav.chat": { zh: "消息收发", en: "Messages" },
+    "nav.workspace": { zh: "工作区文档", en: "Workspace docs" },
     "chat.app": { zh: "应用", en: "App" },
     "chat.user": { zh: "用户", en: "User" },
     "chat.allApps": { zh: "全部应用", en: "All apps" },

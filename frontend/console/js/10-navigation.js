@@ -265,7 +265,7 @@
   }
 
   var PAGE_CODE = {
-    home: "OVERVIEW / 01", connect: "ACCESS / 02", chat: "MESSAGES / 03", pool: "POOL / 04", dingtalk: "DINGTALK / 04B",
+    home: "OVERVIEW / 01", connect: "ACCESS / 02", chat: "MESSAGES / 03", workspace: "WORKSPACE / 03B", pool: "POOL / 04", dingtalk: "DINGTALK / 04B",
     roles: "ROLES / 05", scripts: "PLUGINS / 06", market: "MARKET / 07", features: "FEATURES / 08",
     agent: "AGENT / 09", cron: "SCHEDULE / 10", webhooks: "WEBHOOKS / 10B", executions: "RUNS / 11", tasks: "TASKS / 12",
     audit: "AUDIT / 13", observe: "METRICS / 14", logs: "LOGS / 15"

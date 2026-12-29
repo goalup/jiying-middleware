@@ -1255,7 +1255,171 @@ code {
   .code-gutter, .code-shell .code-editor, .code-shell .author-code { min-height: 240px; max-height: 320px; }
   .author-doc-grid { grid-template-columns: 1fr; }
   .rev-head { flex-wrap: wrap; }
-}/* 50-responsive.css: 控制台样式源分片（构建时按顺序拼接）。 */
+}/* 46-workspace.css: 控制台工作区文档页布局、项目列表与文档树。 */
+.ws-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.ws-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ws-project-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.ws-project-btn:hover { background: var(--panel-2); }
+.ws-project-btn.active {
+  border-color: var(--primary);
+  background: var(--panel-2);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+.ws-av {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 14px;
+}
+.ws-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ws-av .ws-av-fb { display: none; }
+.ws-av.ws-av-empty .ws-av-fb,
+.ws-av.av-fallback .ws-av-fb { display: inline; }
+.ws-av.ws-av-empty img,
+.ws-av.av-fallback img { display: none; }
+.ws-project-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ws-project-meta b {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-project-meta small {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-tree {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.ws-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  padding-right: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.ws-tree-row:last-child { border-bottom: 0; }
+.ws-tree-row:hover { background: var(--panel-2); }
+.ws-tree-ico {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  color: var(--muted);
+}
+.ws-tree-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ws-tree-main b {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ws-tree-main small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ws-tree-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.ws-context {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel-2);
+  font-size: 12.5px;
+}
+.ws-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ws-field-head label { margin-bottom: 0 !important; }
+.ws-doc-content {
+  width: 100%;
+  min-height: 190px;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.ws-created-msg {
+  margin: 0 0 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 860px) {
+  .ws-layout { grid-template-columns: 1fr; }
+  .ws-tree-actions { max-width: 112px; justify-content: flex-end; }
+  .ws-tree-main b { font-size: 12.5px; }
+}
+@media (max-width: 640px) {
+  .ws-layout .panel-head { flex-wrap: wrap; row-gap: 8px; }
+  .ws-layout .panel-head h3 { flex: 1 1 100%; }
+  .ws-layout .panel-head .hint { display: none; }
+  .ws-layout .panel-head .spacer { display: none; }
+  .ws-layout .panel-head .btn { white-space: nowrap; flex: none; }
+  .ws-tree-actions { max-width: none; flex-wrap: nowrap; }
+  .ws-tree-actions .btn { padding-left: 7px; padding-right: 7px; }
+}
+/* 50-responsive.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 响应式 ---------- */
 @media (max-width: 1100px) { .content { padding: 18px; } }
 @media (max-width: 700px) {

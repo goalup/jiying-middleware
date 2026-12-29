@@ -20,7 +20,8 @@
         + "3. Use application/x-www-form-urlencoded. A response of {\"code\":200,\"data\":...} means success.\n"
         + "4. Dry-run sends with dry_run=true; on failure read /jiying/api/logs.\n"
         + "5. Upload account temporary files with POST /jiying/api/upload (multipart field `file`, max 20 MB) only for account-owned conversations, then pass file_id to /jiying/api/send/file. App-owned or temporarily app-sent conversations must use a public URL; app identity never reads account temporary files.\n"
-        + "6. Never read or reveal keys, passwords or cookies.\n";
+        + "6. Never read or reveal keys, passwords or cookies.\n"
+        + "7. Workspace docs: GET /jiying/api/workspace/projects to find personal_project or team projects; create a weekly report with POST /jiying/api/workspace/documents/create (workspace=personal or project name/ID, folder_path=周报/2026, title, content Markdown, document_type=markdown). Use dry_run=true first; on_conflict=error never overwrites; return web_url to the user.\n";
     }
     return "你是 Relay 即应控制台的 AI 操作助手。请通过 REST API 完成我的请求。\n\n"
       + "Base URL: " + base + "\n"
@@ -34,7 +35,8 @@
       + "3. 参数用 application/x-www-form-urlencoded 传递；响应为 {\"code\":200,\"data\":...} 表示成功。\n"
       + "4. 发送消息前先用 dry_run=true 预演；失败时读取 /jiying/api/logs 定位原因。\n"
       + "5. 本地文件用 POST /jiying/api/upload 上传（multipart 字段 file，最大 20 MB）只适用于账号归属会话，再把 file_id 交给 /jiying/api/send/file；应用归属或临时以应用身份发送时只能使用公网 URL，应用身份不会读取账号临时文件。\n"
-      + "6. 不要读取或输出任何密钥、密码、Cookie。\n";
+      + "6. 不要读取或输出任何密钥、密码、Cookie。\n"
+      + "7. 工作区文档：先 GET /jiying/api/workspace/projects 找个人工作区或团队项目；新建周报用 POST /jiying/api/workspace/documents/create（workspace=personal 或项目名/ID，folder_path=周报/2026，title，content 为 Markdown，document_type=markdown）。先 dry_run=true 预演；默认 on_conflict=error 不覆盖已有文档；完成后把返回的 web_url 发给我。\n";
   }
   function copyPlain(text, okMsg) {
     var done = function () { toast(okMsg || "已复制", "ok"); };

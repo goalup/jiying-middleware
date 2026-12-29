@@ -18,6 +18,7 @@
         "js/21-messages-media.js",
         "js/22-plugins.js",
         "js/22-plugins-editor.js",
+        "js/23-workspace.js",
         "js/23-plugin-config.js",
         "js/24-skills.js",
         "js/25-features.js",
@@ -48,6 +49,7 @@
         "css/30-components.css",
         "css/40-dialogs-login.css",
         "css/45-authoring.css",
+        "css/46-workspace.css",
         "css/50-responsive.css",
         "css/60-account-ai.css",
         "css/70-security.css"

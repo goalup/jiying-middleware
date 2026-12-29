@@ -1,0 +1,22 @@
+name: w24-apply-bundle
+on:
+  push:
+    branches: [w24-apply-bundle]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 260924-fix-audit-hardening
+          fetch-depth: 0
+      - name: Apply bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://aka.doubaocdn.com/s/BvFUSxix5P" -o /tmp/w24.bundle
+          echo "9fdbfacbed261d1a9ba5b47fca5b189fa9502baeb36e3d8b780f16f619f6bf8b  /tmp/w24.bundle" | sha256sum -c -
+          git bundle verify /tmp/w24.bundle
+          git fetch /tmp/w24.bundle 260924-fix-audit-hardening:refs/heads/w24-target
+          git push origin refs/heads/w24-target:refs/heads/260924-fix-audit-hardening

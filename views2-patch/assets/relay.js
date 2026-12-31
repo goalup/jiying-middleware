@@ -2945,18 +2945,27 @@
   /* ---------- 消息收发 ---------- */
   function startChatTimer() {
     clearInterval(state.interval);
-    state.interval = setInterval(function () { if (state.conv) loadChat(); }, 8000);
+    state.chatTick = 0;
+    state.interval = setInterval(function () {
+      if (!state.conv) return;
+      loadChat();
+      // 当前聊天 8 秒刷新一次；会话列表每 3 个周期（24 秒）静默刷新，及时同步新消息摘要和未读。
+      state.chatTick = (state.chatTick || 0) + 1;
+      if (state.chatTick % 3 === 0) loadConvsQuiet();
+    }, 8000);
   }
   function renderChat() {
     // 进入消息页时保留上次选中的会话，状态轮询和切换页面不再把对话框清空。
     state.chatEpoch += 1;
     state.chatRequest += 1;
-    var keepID = state.chatConvID || (state.conv && state.conv.id) || "";
+    var keepID = state.chatConvID || (state.conv && state.conv.id) || convStoreGet(CONV_STORE_CONV) || "";
+    if (!state.convFilter) state.convFilter = convStoreGet(CONV_STORE_FILTER);
+    if (!state.convQuery) state.convQuery = convStoreGet(CONV_STORE_QUERY);
     state.convs = []; state.conv = null; state.msgs = [];
     var cont = $("#view-chat");
     cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">MESSAGES / 03</span><h2>消息收发</h2><p>选择会话查看消息并发送内容</p></div></div>'
       + '<div class="chat-grid">'
-      + '<div class="panel"><div class="panel-head"><h3>会话</h3><input class="input" id="convSearch" type="search" placeholder="' + esc(t("chat.search")) + '" aria-label="' + esc(t("chat.search")) + '" style="max-width:96px;margin-left:auto"><select class="select" id="convAppFilter" aria-label="' + esc(t("chat.filter.title")) + '" style="max-width:108px"></select></div><div class="panel-body" id="convList">' + loadingState() + '</div></div>'
+      + '<div class="panel"><div class="panel-head conv-head"><h3>会话</h3><div class="conv-tools"><input class="input conv-search" id="convSearch" type="search" placeholder="' + esc(t("chat.search")) + '" aria-label="' + esc(t("chat.search")) + '"><select class="select conv-filter" id="convAppFilter" aria-label="' + esc(t("chat.filter.title")) + '"></select><button type="button" class="btn btn-ghost btn-sm conv-refresh" id="convRefresh" title="刷新会话列表" aria-label="刷新会话列表">刷新</button></div></div><div class="panel-body" id="convList">' + loadingState() + '</div></div>'
       + '<div class="panel" style="display:flex;flex-direction:column"><div class="panel-head"><h3>消息</h3><span class="hint" id="chatTitle"></span><select class="select" id="chatAccountSelect" style="max-width:250px;margin-left:auto"><option>加载账号中…</option></select></div>'
       + '<div class="chat-peer" id="chatPeer" hidden></div>'
       + '<div class="panel-body" style="flex:1;display:flex;flex-direction:column"><div class="chat-stream" id="chatStream">' + emptyState("message", "选择一个会话", "从会话列表中选择，即可查看历史消息并发送内容。") + "</div>"
@@ -2973,6 +2982,8 @@
     $("#chatMedia").addEventListener("click", openChatMediaModal);
     $("#chatAppPick").addEventListener("change", function () { if (state.chatCaps) applyChatCapabilityButtons(state.chatCaps); });
     $("#chatInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendChat(false); });
+    var convRefresh = $("#convRefresh");
+    if (convRefresh) convRefresh.addEventListener("click", loadConvsQuiet);
   }
 
   function loadChatAccounts() {
@@ -3001,247 +3012,19 @@
         if (!select.value) return;
         select.disabled = true;
         api("/jiying/api/connections/account/select", { method: "POST", form: { email: select.value } }).then(function (result) {
-           if (result.code === 200) { toast("已切换账号", "ok"); state.chatEpoch += 1; state.chatConvID = ""; state.conv = null; state.msgs = []; loadConvs(); }
-          else toast(result.msg || "账号切换失败", "err");
+           if (result.code === 200) {
+            toast("已切换账号", "ok");
+            state.chatEpoch += 1; state.chatConvID = ""; state.conv = null; state.msgs = [];
+            state.convFilter = ""; state.convQuery = "";
+            convStoreSet(CONV_STORE_CONV, ""); convStoreSet(CONV_STORE_FILTER, ""); convStoreSet(CONV_STORE_QUERY, "");
+            var search = $("#convSearch"); if (search) search.value = "";
+            loadConvs();
+          } else toast(result.msg || "账号切换失败", "err");
         }).finally(function () { select.disabled = false; });
       });
     });
   }
 
-  // convAppMeta 把后端补充的 relay_* 归属字段解析成前端可直接展示的应用信息。
-  function convAppMeta(c) {
-    if (!c) return null;
-    var id = String(c.relay_app_id || "").trim();
-    if (!id) return null;
-    var known = state.apps.filter(function (a) { return String(a.app_id || "") === id; })[0] || {};
-    var cached = state.appNames[id] || {};
-    var name = c.relay_app_name || known.name || cached.name || shortID(id);
-    var avatar = known.avatar_url || cached.avatar || "";
-    return { id: id, name: name, avatar: avatar, online: c.relay_app_online !== false && known.online !== false, configured: c.relay_app_configured !== false };
-  }
-  function convAccount(c) {
-    return !!c && !convAppMeta(c) && (c.relay_channel === "account" || c.relay_account === true);
-  }
-  // convKindLabel 用会话类型与成员数区分同名会话，例如「群 · 12 人」「私聊」。
-  function convKindLabel(c) {
-    var kind = String(c && c.type || "").toLowerCase();
-    var n = Number(c && c.member_count || 0);
-    if (kind === "group" || kind === "topic") {
-      var base = kind === "topic" ? (LANG === "en" ? "Topic" : "话题") : t("chat.group");
-      return n > 0 ? base + " · " + n + (LANG === "en" ? "" : " 人") : base;
-    }
-    if (kind === "app" || kind === "direct" || kind === "dm") return t("chat.dm");
-    return "";
-  }
-  function convOwnLabel(c) {
-    var meta = convAppMeta(c);
-    if (meta) {
-      if (meta.configured === false) return meta.name + " · " + t("chat.appMissing");
-      return meta.name + (meta.online ? "" : " · " + t("chat.appOffline"));
-    }
-    return convAccount(c) ? t("chat.account") : t("chat.unassigned");
-  }
-  function convVisible(c) {
-    var f = state.convFilter;
-    if (!f) return true;
-    var meta = convAppMeta(c);
-    if (f === "__none__") return !meta && !convAccount(c);
-    if (f === "__account__") return !meta && convAccount(c);
-    return !!meta && meta.id === f;
-  }
-  function paintConvFilter() {
-    var sel = $("#convAppFilter");
-    if (!sel) return;
-    var counts = {};
-    var missing = {};
-    var unowned = 0;
-    var account = 0;
-    (state.convs || []).forEach(function (c) {
-      var meta = convAppMeta(c);
-      if (!meta) {
-        if (convAccount(c)) account += 1;
-        else unowned += 1;
-      } else {
-        counts[meta.id] = (counts[meta.id] || 0) + 1;
-        if (meta.configured === false) missing[meta.id] = meta.name;
-      }
-    });
-    var seen = {};
-    var html = '<option value="">' + esc(t("chat.allApps")) + "</option>";
-    (state.apps || []).forEach(function (a) {
-      var id = String(a.app_id || "");
-      if (!id || seen[id]) return;
-      // 离线且没有会话的应用不进入筛选，避免「全部应用」出现一串 (0)。
-      if (a.online === false && !counts[id]) return;
-      seen[id] = true;
-      var name = a.name || state.appNames[id] && state.appNames[id].name || shortID(id);
-      html += '<option value="' + esc(id) + '">' + esc(name) + " (" + (counts[id] || 0) + ")</option>";
-    });
-    Object.keys(counts).forEach(function (id) {
-      if (seen[id]) return;
-      var label = missing[id] ? missing[id] + " · " + t("chat.appMissing") : shortID(id);
-      html += '<option value="' + esc(id) + '">' + esc(label) + " (" + counts[id] + ")</option>";
-    });
-    if (account) html += '<option value="__account__">' + esc(t("chat.account")) + " (" + account + ")</option>";
-    html += '<option value="__none__">' + esc(t("chat.unassigned")) + " (" + unowned + ")</option>";
-    sel.innerHTML = html;
-    var want = state.convFilter;
-    if (want && want !== "__none__" && want !== "__account__" && !seen[want]) {
-      var extra = counts[want] ? want : "";
-      if (!extra) { state.convFilter = ""; want = ""; }
-    }
-    sel.value = want || "";
-    sel.onchange = function () {
-      state.convFilter = sel.value;
-      renderConvs();
-    };
-  }
-  function convMatches(c) {
-    var q = String(state.convQuery || "").trim().toLowerCase();
-    if (!q) return true;
-    var meta = convAppMeta(c);
-    var peer = c.peer || c.user || c.target || c.contact || {};
-    var parts = [c.name, c.title, c.id, pickDisplayName(peer, ""), peer.id, peer.email, meta && meta.name, meta && meta.id];
-    (c.members || []).forEach(function (m) {
-      if (!m) return;
-      parts.push(m.id, m.nickname, m.name, m.email);
-    });
-    return parts.join(" ").toLowerCase().indexOf(q) >= 0;
-  }
-  function renderConvs() {
-    var box = $("#convList");
-    if (!box) return;
-    paintConvFilter();
-    var list = state.convs || [];
-    if (!list.length) { box.innerHTML = emptyState("message", "暂无会话", "收到或发起会话后，会在这里列出。"); return; }
-    var visible = [];
-    list.forEach(function (c, i) {
-      if (convVisible(c) && convMatches(c)) visible.push(i);
-    });
-    if (!visible.length) { box.innerHTML = emptyState("message", state.convQuery ? t("chat.noMatch") : t("chat.filter.empty"), ""); return; }
-    var nameCounts = {};
-    visible.forEach(function (i) {
-      var c = list[i];
-      var peer = c.peer || c.user || c.target || c.contact || {};
-      var base = c.name || c.title || pickDisplayName(peer, "") || c.id;
-      nameCounts[base] = (nameCounts[base] || 0) + 1;
-    });
-    var limit = Math.max(Number(state.convLimit) || 60, 60);
-    var selectedAt = -1;
-    if (state.conv) {
-      for (var k = 0; k < visible.length; k++) {
-        if (list[visible[k]] && String(list[visible[k]].id) === String(state.conv.id)) { selectedAt = k; break; }
-      }
-      if (selectedAt >= limit) limit = selectedAt + 1;
-    }
-    var rows = [];
-    visible.slice(0, limit).forEach(function (i) {
-      var c = list[i];
-      var peer = c.peer || c.user || c.target || c.contact || {};
-      var name = c.name || c.title || pickDisplayName(peer, "") || c.id;
-      var baseName = name;
-      var meta = convAppMeta(c);
-      // 同名会话优先追加所属应用名，便于区分同一群在不同应用下的入口；
-      // 应用名相同或缺失时再追加短 ID。
-      if (nameCounts[name] > 1) {
-        var parts = [];
-        if (meta && meta.name && meta.name !== name) parts.push(meta.name);
-        var kind = convKindLabel(c);
-        if (kind) parts.push(kind);
-        parts.push(shortID(c.id));
-        name = name + " · " + parts.join(" · ");
-      }
-      var active = state.conv && state.conv.id === c.id;
-      // 会话头像不能回退到当前选中应用的图标：多应用混排时会把所有无头像会话
-      // 显示成同一个应用头像，看起来像随机错配。应用归属由下方 appLine 单独展示。
-      var av = pickConversationAvatar(c);
-      var own = convOwnLabel(c);
-      var sameName = !!meta && meta.configured !== false && String(meta.name || "").trim() === String(baseName || "").trim();
-      var appLine = "";
-      if (meta && meta.configured === false) {
-        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.appMissing")) + '">' + esc(own) + "</span>";
-      } else if (meta && !sameName) {
-        appLine = '<span class="conv-app-line" title="' + esc(t("chat.app") + "：" + own) + '">' + avatarHTML(meta.avatar, meta.name, "conv-app-av") + '<span class="conv-app-name">' + esc(own) + "</span></span>";
-      } else if (meta && !meta.online) {
-        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.appOffline")) + '">' + esc(t("chat.appOffline")) + "</span>";
-      } else if (!meta && convAccount(c)) {
-        appLine = '<span class="conv-app-line conv-app-account" title="' + esc(t("chat.account")) + '">' + esc(t("chat.account")) + "</span>";
-      } else if (!meta) {
-        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.noAssignment")) + '">' + esc(t("chat.unassigned")) + "</span>";
-      }
-      var tip = name + (own && own !== name && !sameName ? " · " + own : "");
-      rows.push('<button type="button" class="conv-item' + (active ? " active" : "") + '" data-conv-index="' + i + '" title="' + esc(tip) + '">' + avatarHTML(av, name, "conv-avatar") + '<span class="conv-main"><span class="cname">' + esc(name) + "</span>" + appLine + "</span></button>");
-    });
-    var more = "";
-    if (visible.length > limit) {
-      more = '<button type="button" class="btn btn-sm" id="convMore">' + esc(t("chat.loadMore")) + (visible.length - limit) + ')</button>';
-    }
-    box.innerHTML = rows.join("") + more;
-    $$("[data-conv-index]", box).forEach(function (item) {
-      item.addEventListener("click", function () { pickConv(Number(item.getAttribute("data-conv-index"))); });
-    });
-    var moreBtn = $("#convMore");
-    if (moreBtn) moreBtn.addEventListener("click", function () { state.convLimit = limit + 60; renderConvs(); });
-    hydrateIcons();
-  }
-  function bindConvSearch() {
-    var input = $("#convSearch");
-    if (!input) return;
-    input.value = state.convQuery || "";
-    input.oninput = function () {
-      state.convQuery = input.value;
-      state.convLimit = 60;
-      renderConvs();
-    };
-  }
-  function loadConvs(restoreID) {
-    bindConvSearch();
-    var epoch = state.chatEpoch;
-    api("/jiying/api/conversations").then(function (r) {
-      if (epoch !== state.chatEpoch) return;
-      if (r.code !== 200) { errorState($("#convList"), "message", r.code === 403 ? "权限不足" : "会话加载失败", r.msg || r.message, loadConvs); return; }
-      var loaded = r.data && r.data.conversations ? r.data.conversations : [];
-      var seenIDs = {};
-      state.convs = loaded.filter(function (c) {
-        var id = String(c && c.id || "");
-        if (!id || seenIDs[id]) return false;
-        seenIDs[id] = true;
-        return true;
-      });
-      var want = restoreID || state.chatConvID;
-      if (want) {
-        var hit = (state.convs || []).filter(function (c) { return String(c.id) === String(want); })[0];
-        if (hit && !convVisible(hit)) state.convFilter = "";
-      }
-      state.convLimit = 60;
-      renderConvs();
-      if (want) {
-        for (var k = 0; k < state.convs.length; k++) {
-          if (String(state.convs[k].id) === String(want)) { pickConv(k); break; }
-        }
-      }
-    }).catch(function () { errorState($("#convList"), "message", "会话列表加载失败", "网络异常，请检查服务状态。", loadConvs); });
-  }
-
-  function pickConv(i) {
-    var c = state.convs[i];
-    if (!c) return;
-    state.conv = c;
-    state.chatConvID = c.id;
-    state.msgs = [];
-    $$(".conv-item").forEach(function (item) {
-      item.classList.toggle("active", Number(item.getAttribute("data-conv-index")) === i);
-    });
-    var titleName = c.name || "会话";
-    var own = convOwnLabel(c);
-    $("#chatTitle").textContent = own && own !== titleName ? titleName + " · " + own : titleName;
-    state.chatProfile = null;
-    renderChatPeer();
-    loadChat();
-    loadChatCapabilities();
-    loadConvProfile(c);
-    startChatTimer();
-  }
   // capsReasonText 在英文模式下翻译后端返回的中文原因片段，应用名等用户数据保持原样。
   function capsReasonText(reason) {
     var raw = String(reason || "");
@@ -3502,7 +3285,439 @@
       }
     });
   }
-/* 21-messages-profile.js: 会话对方资料条、成员头像与发送身份解析。 */
+/* 21-messages-convs.js: 会话列表工具条、筛选搜索、排序、预览与列表渲染。 */
+  var CONV_STORE_CONV = "relay-chat-conv";
+  var CONV_STORE_FILTER = "relay-chat-filter";
+  var CONV_STORE_QUERY = "relay-chat-query";
+  function convStoreGet(key) {
+    try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
+  }
+  function convStoreSet(key, val) {
+    try {
+      if (val) localStorage.setItem(key, val);
+      else localStorage.removeItem(key);
+    } catch (e) { /* 隐私模式下忽略 */ }
+  }
+  // convAppMeta 把后端补充的 relay_* 归属字段解析成前端可直接展示的应用信息。
+  function convAppMeta(c) {
+    if (!c) return null;
+    var id = String(c.relay_app_id || "").trim();
+    if (!id) return null;
+    var known = state.apps.filter(function (a) { return String(a.app_id || "") === id; })[0] || {};
+    var cached = state.appNames[id] || {};
+    var name = c.relay_app_name || known.name || cached.name || shortID(id);
+    var avatar = known.avatar_url || cached.avatar || "";
+    return { id: id, name: name, avatar: avatar, online: c.relay_app_online !== false && known.online !== false, configured: c.relay_app_configured !== false };
+  }
+  function convAccount(c) {
+    return !!c && !convAppMeta(c) && (c.relay_channel === "account" || c.relay_account === true);
+  }
+  // convKindLabel 用会话类型与成员数区分同名会话，例如「群 · 12 人」「私聊」。
+  function convKindLabel(c) {
+    var kind = String(c && c.type || "").toLowerCase();
+    var n = Number(c && c.member_count || 0);
+    if (kind === "group" || kind === "topic") {
+      var base = kind === "topic" ? (LANG === "en" ? "Topic" : "话题") : t("chat.group");
+      return n > 0 ? base + " · " + n + (LANG === "en" ? "" : " 人") : base;
+    }
+    if (kind === "app" || kind === "direct" || kind === "dm") return t("chat.dm");
+    return "";
+  }
+  function convOwnLabel(c) {
+    var meta = convAppMeta(c);
+    if (meta) {
+      if (meta.configured === false) return meta.name + " · " + t("chat.appMissing");
+      return meta.name + (meta.online ? "" : " · " + t("chat.appOffline"));
+    }
+    return convAccount(c) ? t("chat.account") : t("chat.unassigned");
+  }
+  // convPeerOf 返回应用私聊里的对端用户；只有带上身份字段时才视为已补全资料。
+  function convPeerOf(c) {
+    if (!c) return null;
+    var peer = c.peer || c.user || c.target || c.contact || null;
+    return peer && (peer.id || peer.nickname || peer.name || peer.email || peer.avatar || peer.avatar_url) ? peer : null;
+  }
+  function convIsAppDirect(c) {
+    return !!convAppMeta(c) && String(c && c.type || "").toLowerCase() === "app";
+  }
+  // 控制台管理者会同时看到同一应用下的多个用户私聊；用对端昵称/头像区分，应用本身放到副标题。
+  function convDisplayName(c) {
+    var peer = convPeerOf(c);
+    if (convIsAppDirect(c) && peer) {
+      var pn = pickDisplayName(peer, "");
+      if (pn) return pn;
+    }
+    var base = c && (c.name || c.title);
+    if (base) return base;
+    var pname = pickDisplayName(peer, "");
+    if (pname) return pname;
+    return (c && c.id) || "会话";
+  }
+  function convRowAvatar(c) {
+    var peer = convPeerOf(c);
+    if (convIsAppDirect(c) && peer) {
+      var pav = pickAvatarURL(peer);
+      if (pav) return pav;
+    }
+    return pickConversationAvatar(c);
+  }
+  function convTitleText(c) {
+    var name = convDisplayName(c);
+    var own = convOwnLabel(c);
+    return own && own !== name ? name + " · " + own : name;
+  }
+  function convNeedsProfile(c) {
+    return convIsAppDirect(c) && !convPeerOf(c);
+  }
+  function convTimeValue(raw) {
+    if (!raw) return 0;
+    if (typeof raw === "number") return raw < 1e12 ? raw * 1000 : raw;
+    var t = Date.parse(String(raw));
+    return isNaN(t) ? 0 : t;
+  }
+  // convActivityMs 取最近活跃时间：账号会话优先 last_message_at，应用会话回退 last_active_at。
+  function convActivityMs(c) {
+    if (!c) return 0;
+    return convTimeValue(c.last_message_at) || convTimeValue(c.last_active_at) || convTimeValue(c.updated_at) || convTimeValue(c.created_at);
+  }
+  function convTimeLabel(c) {
+    var ms = convActivityMs(c);
+    if (!ms) return "";
+    var d = new Date(ms), now = new Date();
+    var pad = function (n) { return n < 10 ? "0" + n : String(n); };
+    var hm = pad(d.getHours()) + ":" + pad(d.getMinutes());
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return hm;
+    var y = new Date(now.getTime());
+    y.setHours(0, 0, 0, 0);
+    y.setDate(y.getDate() - 1);
+    var day = new Date(d.getTime());
+    day.setHours(0, 0, 0, 0);
+    if (day.getTime() === y.getTime()) return LANG === "en" ? "Yesterday" : "昨天";
+    if (d.getFullYear() === now.getFullYear()) return pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function convTimeTitle(c) {
+    var ms = convActivityMs(c);
+    if (!ms) return "";
+    try { return new Date(ms).toLocaleString(); } catch (e) { return ""; }
+  }
+  function convPreview(c) {
+    if (!c) return "";
+    var raw = c.last_message_summary || c.lastMessageSummary || c.last_message || c.summary || "";
+    if (raw && typeof raw === "object") raw = raw.text || raw.content || raw.summary || "";
+    var text = String(raw || "").replace(/\s+/g, " ").trim();
+    if (text.length > 72) text = text.slice(0, 72) + "…";
+    return text;
+  }
+  function convUnreadCount(c) {
+    var n = Number(c && c.unread_count || 0);
+    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  function convPinned(c) {
+    return !!(c && c.pinned === true);
+  }
+  function hydrateConvProfiles() {
+    if (!state.convProfileLoading) state.convProfileLoading = {};
+    var queue = (state.convs || []).filter(function (c) {
+      return c && c.id && convNeedsProfile(c) && !state.convProfileLoading[c.id];
+    }).slice(0, 24);
+    var inFlight = 0;
+    function loadOne(convID) {
+      state.convProfileLoading[convID] = true;
+      inFlight += 1;
+      api("/jiying/api/conversation/profile?conversation_id=" + encodeURIComponent(convID), { silent: true, timeout: 10000 }).then(function (r) {
+        if (!r || r.code !== 200 || !r.data) return;
+        var hit = (state.convs || []).filter(function (x) { return String(x.id) === convID; })[0];
+        if (!hit) return;
+        mergeConvProfile(hit, r.data);
+        if (state.conv && String(state.conv.id) === convID) {
+          state.chatProfile = r.data;
+          renderChatPeer();
+          var title = $("#chatTitle");
+          if (title) title.textContent = convTitleText(state.conv);
+        }
+        renderConvs();
+      }).catch(function () {}).finally(function () {
+        delete state.convProfileLoading[convID];
+        inFlight -= 1;
+        next();
+      });
+    }
+    function next() {
+      while (inFlight < 3 && queue.length) {
+        var c = queue.shift();
+        loadOne(String(c.id));
+      }
+    }
+    next();
+  }
+  function convVisible(c) {
+    var f = state.convFilter;
+    if (!f) return true;
+    var meta = convAppMeta(c);
+    if (f === "__none__") return !meta && !convAccount(c);
+    if (f === "__account__") return !meta && convAccount(c);
+    return !!meta && meta.id === f;
+  }
+  function paintConvFilter() {
+    var sel = $("#convAppFilter");
+    if (!sel) return;
+    var counts = {};
+    var missing = {};
+    var unowned = 0;
+    var account = 0;
+    (state.convs || []).forEach(function (c) {
+      var meta = convAppMeta(c);
+      if (!meta) {
+        if (convAccount(c)) account += 1;
+        else unowned += 1;
+      } else {
+        counts[meta.id] = (counts[meta.id] || 0) + 1;
+        if (meta.configured === false) missing[meta.id] = meta.name;
+      }
+    });
+    var seen = {};
+    var html = '<option value="">' + esc(t("chat.allApps")) + "</option>";
+    (state.apps || []).forEach(function (a) {
+      var id = String(a.app_id || "");
+      if (!id || seen[id]) return;
+      // 离线且没有会话的应用不进入筛选，避免「全部应用」出现一串 (0)。
+      if (a.online === false && !counts[id]) return;
+      seen[id] = true;
+      var name = a.name || state.appNames[id] && state.appNames[id].name || shortID(id);
+      html += '<option value="' + esc(id) + '">' + esc(name) + " (" + (counts[id] || 0) + ")</option>";
+    });
+    Object.keys(counts).forEach(function (id) {
+      if (seen[id]) return;
+      var label = missing[id] ? missing[id] + " · " + t("chat.appMissing") : shortID(id);
+      html += '<option value="' + esc(id) + '">' + esc(label) + " (" + counts[id] + ")</option>";
+    });
+    if (account) html += '<option value="__account__">' + esc(t("chat.account")) + " (" + account + ")</option>";
+    html += '<option value="__none__">' + esc(t("chat.unassigned")) + " (" + unowned + ")</option>";
+    sel.innerHTML = html;
+    var want = state.convFilter;
+    if (want && want !== "__none__" && want !== "__account__" && !seen[want]) {
+      var extra = counts[want] ? want : "";
+      if (!extra) { state.convFilter = ""; want = ""; }
+    }
+    sel.value = want || "";
+    sel.onchange = function () {
+      state.convFilter = sel.value;
+      convStoreSet(CONV_STORE_FILTER, state.convFilter);
+      renderConvs();
+    };
+  }
+  function convMatches(c) {
+    var q = String(state.convQuery || "").trim().toLowerCase();
+    if (!q) return true;
+    var meta = convAppMeta(c);
+    var peer = convPeerOf(c) || {};
+    var parts = [c.name, c.title, c.id, pickDisplayName(peer, ""), peer.id, peer.email, meta && meta.name, meta && meta.id, convPreview(c)];
+    (c.members || []).forEach(function (m) {
+      if (!m) return;
+      parts.push(m.id, m.nickname, m.name, m.email);
+    });
+    return parts.join(" ").toLowerCase().indexOf(q) >= 0;
+  }
+  function convSortIndexes(list, visible) {
+    var rows = visible.map(function (i, order) {
+      return { i: i, order: order, pinned: convPinned(list[i]) ? 1 : 0, at: convActivityMs(list[i]) };
+    });
+    rows.sort(function (a, b) {
+      if (a.pinned !== b.pinned) return b.pinned - a.pinned;
+      if (a.at !== b.at) return b.at - a.at;
+      return a.order - b.order;
+    });
+    return rows.map(function (x) { return x.i; });
+  }
+  function renderConvs() {
+    var box = $("#convList");
+    if (!box) return;
+    paintConvFilter();
+    var list = state.convs || [];
+    if (!list.length) { box.innerHTML = emptyState("message", "暂无会话", "收到或发起会话后，会在这里列出。"); return; }
+    var visible = [];
+    list.forEach(function (c, i) {
+      if (convVisible(c) && convMatches(c)) visible.push(i);
+    });
+    if (!visible.length) { box.innerHTML = emptyState("message", state.convQuery ? t("chat.noMatch") : t("chat.filter.empty"), ""); return; }
+    var ordered = convSortIndexes(list, visible);
+    var nameCounts = {};
+    ordered.forEach(function (i) {
+      var base = convDisplayName(list[i]);
+      nameCounts[base] = (nameCounts[base] || 0) + 1;
+    });
+    var limit = Math.max(Number(state.convLimit) || 60, 60);
+    var selectedAt = -1;
+    if (state.conv) {
+      for (var k = 0; k < ordered.length; k++) {
+        if (list[ordered[k]] && String(list[ordered[k]].id) === String(state.conv.id)) { selectedAt = k; break; }
+      }
+      if (selectedAt >= limit) limit = selectedAt + 1;
+    }
+    var rows = [];
+    ordered.slice(0, limit).forEach(function (i) {
+      var c = list[i];
+      var name = convDisplayName(c);
+      var baseName = name;
+      var meta = convAppMeta(c);
+      // 同名会话优先追加所属应用名，便于区分同一群在不同应用下的入口；
+      // 应用名相同或缺失时再追加短 ID。
+      if (nameCounts[baseName] > 1) {
+        var parts = [];
+        if (meta && meta.name && meta.name !== baseName) parts.push(meta.name);
+        var kind = convKindLabel(c);
+        if (kind) parts.push(kind);
+        parts.push(shortID(c.id));
+        name = baseName + " · " + parts.join(" · ");
+      }
+      var active = state.conv && String(state.conv.id) === String(c.id);
+      // 应用私聊优先展示对端用户头像；群聊保持自己的群头像。应用图标由下方 appLine 展示。
+      var av = convRowAvatar(c);
+      var own = convOwnLabel(c);
+      var sameName = !!meta && meta.configured !== false && String(meta.name || "").trim() === String(baseName || "").trim();
+      var appLine = "";
+      if (meta && meta.configured === false) {
+        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.appMissing")) + '">' + esc(own) + "</span>";
+      } else if (meta && !sameName) {
+        appLine = '<span class="conv-app-line" title="' + esc(t("chat.app") + "：" + own) + '">' + avatarHTML(meta.avatar, meta.name, "conv-app-av") + '<span class="conv-app-name">' + esc(own) + "</span></span>";
+      } else if (meta && !meta.online) {
+        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.appOffline")) + '">' + esc(t("chat.appOffline")) + "</span>";
+      } else if (!meta && convAccount(c)) {
+        appLine = '<span class="conv-app-line conv-app-account" title="' + esc(t("chat.account")) + '">' + esc(t("chat.account")) + "</span>";
+      } else if (!meta) {
+        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.noAssignment")) + '">' + esc(t("chat.unassigned")) + "</span>";
+      }
+      var preview = convPreview(c);
+      var timeLabel = convTimeLabel(c);
+      var timeTitle = convTimeTitle(c);
+      var unread = convUnreadCount(c);
+      var pinned = convPinned(c);
+      var badges = "";
+      if (pinned) badges += '<span class="conv-pin">' + (LANG === "en" ? "Pinned" : "置顶") + "</span>";
+      if (unread > 0) badges += '<span class="conv-unread">' + esc(unread > 99 ? "99+" : String(unread)) + "</span>";
+      var sub = appLine + badges;
+      var tip = name + (own && own !== name && !sameName ? " · " + own : "") + (preview ? " · " + preview : "");
+      rows.push('<button type="button" class="conv-item' + (active ? " active" : "") + (unread > 0 ? " unread" : "") + '" data-conv-index="' + i + '" title="' + esc(tip) + '">'
+        + avatarHTML(av, name, "conv-avatar")
+        + '<span class="conv-main">'
+        + '<span class="conv-top"><span class="cname">' + esc(name) + "</span>"
+        + (timeLabel ? '<span class="conv-time" title="' + esc(timeTitle) + '">' + esc(timeLabel) + "</span>" : "") + "</span>"
+        + (preview ? '<span class="conv-preview">' + esc(preview) + "</span>" : "")
+        + (sub ? '<span class="conv-sub">' + sub + "</span>" : "")
+        + "</span></button>");
+    });
+    var more = "";
+    if (ordered.length > limit) {
+      more = '<button type="button" class="btn btn-sm" id="convMore">' + esc(t("chat.loadMore")) + (ordered.length - limit) + ')</button>';
+    }
+    box.innerHTML = rows.join("") + more;
+    $$("[data-conv-index]", box).forEach(function (item) {
+      item.addEventListener("click", function () { pickConv(Number(item.getAttribute("data-conv-index"))); });
+    });
+    var moreBtn = $("#convMore");
+    if (moreBtn) moreBtn.addEventListener("click", function () { state.convLimit = limit + 60; renderConvs(); });
+    hydrateIcons();
+  }
+  function bindConvSearch() {
+    var input = $("#convSearch");
+    if (!input) return;
+    input.value = state.convQuery || "";
+    input.oninput = function () {
+      state.convQuery = input.value;
+      convStoreSet(CONV_STORE_QUERY, state.convQuery);
+      state.convLimit = 60;
+      renderConvs();
+    };
+  }
+  function convMergeRow(row, old) {
+    if (!row || !old) return row;
+    if (!row.peer && old.peer) row.peer = old.peer;
+    if ((!row.members || !row.members.length) && old.members && old.members.length) row.members = old.members;
+    if (!row.avatar && old.avatar) row.avatar = old.avatar;
+    if (!row.last_message_summary && old.last_message_summary) row.last_message_summary = old.last_message_summary;
+    if (!row.last_message_at && old.last_message_at) row.last_message_at = old.last_message_at;
+    if (row.unread_count == null && old.unread_count != null) row.unread_count = old.unread_count;
+    if (row.pinned == null && old.pinned != null) row.pinned = old.pinned;
+    return row;
+  }
+  function applyConversationList(loaded, restoreID, quiet) {
+    var oldByID = {};
+    (state.convs || []).forEach(function (c) {
+      if (c && c.id) oldByID[String(c.id)] = c;
+    });
+    var seen = {};
+    var next = [];
+    (loaded || []).forEach(function (c) {
+      if (!c || typeof c !== "object") return;
+      var id = String(c.id || "");
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      next.push(convMergeRow(c, oldByID[id]));
+    });
+    state.convs = next;
+    var want = restoreID || state.chatConvID || convStoreGet(CONV_STORE_CONV) || (state.conv && state.conv.id) || "";
+    var hit = null, idx = -1;
+    for (var k = 0; k < state.convs.length; k++) {
+      if (String(state.convs[k].id) === String(want)) { hit = state.convs[k]; idx = k; break; }
+    }
+    if (hit && !quiet && !convVisible(hit)) state.convFilter = "";
+    renderConvs();
+    hydrateConvProfiles();
+    if (hit) {
+      if (quiet && state.conv && String(state.conv.id) === String(hit.id)) {
+        state.conv = hit;
+        state.chatConvID = hit.id;
+        var title = $("#chatTitle");
+        if (title) title.textContent = convTitleText(hit);
+        renderChatPeer();
+      } else if (!quiet) {
+        pickConv(idx);
+      }
+    } else if (!quiet) {
+      convStoreSet(CONV_STORE_CONV, "");
+      if (!state.conv) state.chatConvID = "";
+    }
+  }
+  function loadConvs(restoreID, quiet) {
+    if (!quiet) bindConvSearch();
+    var epoch = state.chatEpoch;
+    if (quiet && state.convRefreshLoading) return;
+    if (quiet) state.convRefreshLoading = true;
+    api("/jiying/api/conversations", quiet ? { silent: true, timeout: 15000 } : undefined).then(function (r) {
+      if (epoch !== state.chatEpoch) return;
+      if (!r || r.code !== 200) {
+        if (!quiet) errorState($("#convList"), "message", r && r.code === 403 ? "权限不足" : "会话加载失败", (r && (r.msg || r.message)) || "", function () { loadConvs(restoreID); });
+        return;
+      }
+      var loaded = r.data && r.data.conversations ? r.data.conversations : [];
+      applyConversationList(loaded, restoreID, quiet);
+    }).catch(function () {
+      if (!quiet) errorState($("#convList"), "message", "会话列表加载失败", "网络异常，请检查服务状态。", function () { loadConvs(restoreID); });
+    }).finally(function () {
+      if (quiet) state.convRefreshLoading = false;
+    });
+  }
+  function loadConvsQuiet() { loadConvs("", true); }
+  function pickConv(i) {
+    var c = state.convs[i];
+    if (!c) return;
+    state.conv = c;
+    state.chatConvID = c.id;
+    convStoreSet(CONV_STORE_CONV, c.id);
+    state.msgs = [];
+    $$(".conv-item").forEach(function (item) {
+      item.classList.toggle("active", Number(item.getAttribute("data-conv-index")) === i);
+    });
+    var title = $("#chatTitle");
+    if (title) title.textContent = convTitleText(c);
+    state.chatProfile = null;
+    renderChatPeer();
+    loadChat();
+    loadChatCapabilities();
+    loadConvProfile(c);
+    startChatTimer();
+  }/* 21-messages-profile.js: 会话对方资料条、成员头像与发送身份解析。 */
   function chatMembers(c) {
     var profile = state.chatProfile && state.chatProfile.conversation_id === (c && c.id) ? state.chatProfile : null;
     var list = (profile && profile.members && profile.members.length ? profile.members : null) || (c && c.members) || [];
@@ -3538,8 +3753,8 @@
         break;
       }
     }
-    var avatar = (profile && profile.avatar) || pickConversationAvatar(c) || (peer && pickAvatarURL(peer)) || "";
-    var name = c.name || c.title || (peer && pickDisplayName(peer, "")) || c.id || "会话";
+    var avatar = (peer && pickAvatarURL(peer)) || (profile && profile.avatar) || pickConversationAvatar(c) || "";
+    var name = (convIsAppDirect(c) && peer && pickDisplayName(peer, "")) || convDisplayName(c);
     var isGroup = kind === "group" || kind === "topic" || (!peer && members.length > 1);
     return {
       kind: isGroup ? "group" : "peer", rawKind: kind, peer: peer, members: members,
@@ -3614,12 +3829,17 @@
   }
   function mergeConvProfile(c, profile) {
     if (!c || !profile) return false;
-    var before = pickConversationAvatar(c);
+    var beforeAv = convRowAvatar(c);
+    var beforePeer = convPeerOf(c);
+    var beforePeerID = beforePeer ? String(beforePeer.id || beforePeer.nickname || beforePeer.name || "") : "";
+    var beforeCount = (c.members || []).length;
     if (profile.members && profile.members.length) c.members = profile.members;
     if (profile.peer) c.peer = profile.peer;
     if (!c.avatar && profile.avatar) c.avatar = profile.avatar;
     if (!c.avatar && c.peer && pickAvatarURL(c.peer)) c.avatar = pickAvatarURL(c.peer);
-    return before !== pickConversationAvatar(c);
+    var afterPeer = convPeerOf(c);
+    var afterPeerID = afterPeer ? String(afterPeer.id || afterPeer.nickname || afterPeer.name || "") : "";
+    return beforeAv !== convRowAvatar(c) || beforePeerID !== afterPeerID || beforeCount !== (c.members || []).length;
   }
   function loadConvProfile(c) {
     if (!c || !convAppMeta(c)) { renderChatPeer(); return; }
@@ -3627,9 +3847,11 @@
     api("/jiying/api/conversation/profile?conversation_id=" + encodeURIComponent(convID)).then(function (r) {
       if (r.code !== 200 || !r.data || !state.conv || state.conv.id !== convID) return;
       state.chatProfile = r.data;
-      var changed = mergeConvProfile(state.conv, r.data);
+      mergeConvProfile(state.conv, r.data);
       renderChatPeer();
-      if (changed) renderConvs();
+      renderConvs();
+      var title = $("#chatTitle");
+      if (title) title.textContent = convTitleText(state.conv);
       renderMsgs();
     }).catch(function () { /* 资料补全失败不影响消息读取与发送 */ });
   }
@@ -4781,7 +5003,10 @@ var wsState = { personal: null, projects: [], activeId: "", active: null, docs: 
 function renderWorkspace() {
   var cont = $("#view-workspace");
   var canWrite = roleAllowed("ops");
-  cont.innerHTML = '<div class="page-head"><div><h2>工作区文档</h2><p>个人工作区与团队项目的目录、文档与周报归档；AI 可通过工作区接口自动写入 Markdown 文档。</p></div><div class="spacer"></div><button type="button" class="btn btn-ghost btn-sm" data-ws-act="refresh">刷新</button></div>'
+  cont.innerHTML = '<div class="page-head"><div><h2>工作区文档</h2><p>个人工作区与团队项目的目录、文档与周报归档；AI 可通过工作区接口自动写入 Markdown 文档。</p></div><div class="spacer"></div>'
+    + '<button type="button" class="btn btn-ghost btn-sm" data-ws-act="refresh">刷新</button>'
+    + (canWrite ? '<button type="button" class="btn btn-ghost btn-sm" data-ws-act="newWeekly">本周周报</button>' : '')
+    + '</div>'
     + '<div class="ws-layout">'
     + '<div class="panel"><div class="panel-head"><h3>工作区</h3><span class="hint">个人 + 团队</span></div><div class="panel-body" id="wsProjects">' + loadingState() + '</div></div>'
     + '<div class="panel"><div class="panel-head"><h3 id="wsCurrentTitle">文档</h3><span class="hint" id="wsCurrentHint">选择左侧工作区</span><div class="spacer"></div>'
@@ -4802,6 +5027,7 @@ function wsHandleClick(ev) {
   var act = el.getAttribute("data-ws-act");
   if (act === "refresh") wsLoadProjects();
   else if (act === "newDoc") wsOpenDocModal();
+  else if (act === "newWeekly") wsOpenDocModal({ weekly: true });
   else if (act === "newFolder") wsOpenFolderModal();
   else if (act === "retryDocs" && wsState.activeId) wsLoadDocs(wsState.activeId);
 }
@@ -4989,8 +5215,9 @@ function wsFolderOptions() {
   return out;
 }
 
-function wsParentSelectHTML(id) {
+function wsParentSelectHTML(id, weekly) {
   var opts = ['<option value="">项目根目录</option>'];
+  if (weekly) opts.push('<option value="__weekly__">自动归档：周报 / ' + new Date().getFullYear() + '（缺失目录自动创建）</option>');
   wsFolderOptions().forEach(function (f) {
     opts.push('<option value="' + esc(f.id) + '">' + esc(f.label) + '</option>');
   });
@@ -5036,41 +5263,67 @@ function wsSubmitFolder() {
   });
 }
 
-function wsWeeklyTemplate() {
-  var now = new Date();
-  var start = new Date(now.getTime() - 6 * 86400000);
+function wsWeekRange(base) {
+  var now = base ? new Date(base.getTime()) : new Date();
+  var diff = (now.getDay() + 6) % 7;
+  var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diff);
+  var sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
   function pad(n) { return n < 10 ? "0" + n : String(n); }
   function day(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
-  return "# 周报（" + day(start) + " ~ " + day(now) + "）\n\n## 本周完成\n- \n\n## 进行中\n- \n\n## 下周计划\n- \n\n## 风险与需要协调\n- \n";
+  return { monday: day(monday), sunday: day(sunday), year: String(monday.getFullYear()) };
+}
+function wsWeeklyTitle() {
+  var r = wsWeekRange();
+  return "周报（" + r.monday + " ~ " + r.sunday + "）";
+}
+function wsWeeklyTemplate() {
+  var r = wsWeekRange();
+  return "# 周报（" + r.monday + " ~ " + r.sunday + "）\n\n## 本周完成\n- \n\n## 进行中\n- \n\n## 下周计划\n- \n\n## 风险与需要协调\n- \n";
 }
 
-function wsOpenDocModal() {
+function wsOpenDocModal(opts) {
+  opts = opts || {};
+  var weekly = opts.weekly === true;
   if (!roleAllowed("ops")) { toast("当前角色只读，无法新建文档", "err"); return; }
   if (!wsState.activeId) { toast("请先选择工作区", "err"); return; }
   var body = '<div class="field"><label>所属工作区</label>' + wsContextHTML() + '</div>'
-    + '<div class="field"><label for="wsDocParent">上级目录</label>' + wsParentSelectHTML("wsDocParent") + '</div>'
+    + '<div class="field"><label for="wsDocParent">上级目录</label>' + wsParentSelectHTML("wsDocParent", true) + '</div>'
     + '<div class="field"><label for="wsDocTitle">文档标题</label><input class="input" id="wsDocTitle" maxlength="500" placeholder="例如 2026-W53 周报"></div>'
     + '<div class="field"><label for="wsDocType">文档类型</label><select class="select" id="wsDocType"><option value="markdown">Markdown 文档（可写入正文）</option><option value="document">富文本文档（空文档，正文到即应编辑）</option></select></div>'
     + '<div class="field" id="wsDocContentField"><div class="ws-field-head"><label for="wsDocContent">正文（Markdown）</label><button type="button" class="btn btn-ghost btn-sm" id="wsFillTemplate">填入周报模板</button></div><textarea class="input ws-doc-content" id="wsDocContent" rows="10" placeholder="支持 Markdown；留空则创建空文档"></textarea></div>'
     + '<p class="hint">创建后会写入正文（约需 3 秒保存）；已有同名文档不会覆盖。</p>';
-  showModal("新建文档", body, '<button type="button" class="btn btn-ghost" data-bs-dismiss="modal">取消</button><button type="button" class="btn btn-primary" id="wsDocSubmit">创建文档</button>');
+  showModal(weekly ? "新建本周周报" : "新建文档", body, '<button type="button" class="btn btn-ghost" data-bs-dismiss="modal">取消</button><button type="button" class="btn btn-primary" id="wsDocSubmit">' + (weekly ? "创建本周周报" : "创建文档") + '</button>');
   var typeSel = $("#wsDocType");
   if (typeSel) typeSel.addEventListener("change", function () {
     var field = $("#wsDocContentField");
     if (field) field.hidden = typeSel.value === "document";
   });
+  if (weekly) {
+    var titleInput = $("#wsDocTitle");
+    var parentSel = $("#wsDocParent");
+    var contentArea = $("#wsDocContent");
+    if (titleInput) titleInput.value = wsWeeklyTitle();
+    if (parentSel) parentSel.value = "__weekly__";
+    if (contentArea) contentArea.value = wsWeeklyTemplate();
+  }
   var fillBtn = $("#wsFillTemplate");
   if (fillBtn) fillBtn.addEventListener("click", function () {
     var area = $("#wsDocContent");
     if (!area) return;
     if (String(area.value || "").trim()) { toast("正文已有内容，未覆盖", "info"); return; }
     area.value = wsWeeklyTemplate();
+    var titleInput2 = $("#wsDocTitle");
+    if (titleInput2 && !String(titleInput2.value || "").trim()) titleInput2.value = wsWeeklyTitle();
+    var parentSel2 = $("#wsDocParent");
+    if (parentSel2 && parentSel2.value === "") parentSel2.value = "__weekly__";
     area.focus();
   });
   var btn = $("#wsDocSubmit");
   if (btn) btn.addEventListener("click", wsSubmitDoc);
-  var input = $("#wsDocTitle");
-  if (input) input.focus();
+  if (!weekly) {
+    var input = $("#wsDocTitle");
+    if (input) input.focus();
+  }
 }
 
 function wsSubmitDoc() {
@@ -5083,10 +5336,12 @@ function wsSubmitDoc() {
   if (!btn || btn.disabled) return;
   btn.disabled = true;
   btn.textContent = content ? "创建并写入中…" : "创建中…";
-  var parentId = ($("#wsDocParent") && $("#wsDocParent").value) || "";
+  var parentVal = ($("#wsDocParent") && $("#wsDocParent").value) || "";
+  var form = { workspace: wsState.activeId, title: title, document_type: docType, content: content };
+  if (parentVal === "__weekly__") form.folder_path = "周报/" + wsWeekRange().year;
+  else form.parent_id = parentVal;
   api("/jiying/api/workspace/documents/create", {
-    method: "POST", silent: true, timeout: 40000,
-    form: { workspace: wsState.activeId, title: title, parent_id: parentId, document_type: docType, content: content }
+    method: "POST", silent: true, timeout: 40000, form: form
   }).then(function (r) {
     btn.disabled = false;
     btn.textContent = "创建文档";

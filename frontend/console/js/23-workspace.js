@@ -4,7 +4,10 @@ var wsState = { personal: null, projects: [], activeId: "", active: null, docs: 
 function renderWorkspace() {
   var cont = $("#view-workspace");
   var canWrite = roleAllowed("ops");
-  cont.innerHTML = '<div class="page-head"><div><h2>工作区文档</h2><p>个人工作区与团队项目的目录、文档与周报归档；AI 可通过工作区接口自动写入 Markdown 文档。</p></div><div class="spacer"></div><button type="button" class="btn btn-ghost btn-sm" data-ws-act="refresh">刷新</button></div>'
+  cont.innerHTML = '<div class="page-head"><div><h2>工作区文档</h2><p>个人工作区与团队项目的目录、文档与周报归档；AI 可通过工作区接口自动写入 Markdown 文档。</p></div><div class="spacer"></div>'
+    + '<button type="button" class="btn btn-ghost btn-sm" data-ws-act="refresh">刷新</button>'
+    + (canWrite ? '<button type="button" class="btn btn-ghost btn-sm" data-ws-act="newWeekly">本周周报</button>' : '')
+    + '</div>'
     + '<div class="ws-layout">'
     + '<div class="panel"><div class="panel-head"><h3>工作区</h3><span class="hint">个人 + 团队</span></div><div class="panel-body" id="wsProjects">' + loadingState() + '</div></div>'
     + '<div class="panel"><div class="panel-head"><h3 id="wsCurrentTitle">文档</h3><span class="hint" id="wsCurrentHint">选择左侧工作区</span><div class="spacer"></div>'
@@ -25,6 +28,7 @@ function wsHandleClick(ev) {
   var act = el.getAttribute("data-ws-act");
   if (act === "refresh") wsLoadProjects();
   else if (act === "newDoc") wsOpenDocModal();
+  else if (act === "newWeekly") wsOpenDocModal({ weekly: true });
   else if (act === "newFolder") wsOpenFolderModal();
   else if (act === "retryDocs" && wsState.activeId) wsLoadDocs(wsState.activeId);
 }
@@ -212,8 +216,9 @@ function wsFolderOptions() {
   return out;
 }
 
-function wsParentSelectHTML(id) {
+function wsParentSelectHTML(id, weekly) {
   var opts = ['<option value="">项目根目录</option>'];
+  if (weekly) opts.push('<option value="__weekly__">自动归档：周报 / ' + new Date().getFullYear() + '（缺失目录自动创建）</option>');
   wsFolderOptions().forEach(function (f) {
     opts.push('<option value="' + esc(f.id) + '">' + esc(f.label) + '</option>');
   });
@@ -259,41 +264,67 @@ function wsSubmitFolder() {
   });
 }
 
-function wsWeeklyTemplate() {
-  var now = new Date();
-  var start = new Date(now.getTime() - 6 * 86400000);
+function wsWeekRange(base) {
+  var now = base ? new Date(base.getTime()) : new Date();
+  var diff = (now.getDay() + 6) % 7;
+  var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diff);
+  var sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
   function pad(n) { return n < 10 ? "0" + n : String(n); }
   function day(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
-  return "# 周报（" + day(start) + " ~ " + day(now) + "）\n\n## 本周完成\n- \n\n## 进行中\n- \n\n## 下周计划\n- \n\n## 风险与需要协调\n- \n";
+  return { monday: day(monday), sunday: day(sunday), year: String(monday.getFullYear()) };
+}
+function wsWeeklyTitle() {
+  var r = wsWeekRange();
+  return "周报（" + r.monday + " ~ " + r.sunday + "）";
+}
+function wsWeeklyTemplate() {
+  var r = wsWeekRange();
+  return "# 周报（" + r.monday + " ~ " + r.sunday + "）\n\n## 本周完成\n- \n\n## 进行中\n- \n\n## 下周计划\n- \n\n## 风险与需要协调\n- \n";
 }
 
-function wsOpenDocModal() {
+function wsOpenDocModal(opts) {
+  opts = opts || {};
+  var weekly = opts.weekly === true;
   if (!roleAllowed("ops")) { toast("当前角色只读，无法新建文档", "err"); return; }
   if (!wsState.activeId) { toast("请先选择工作区", "err"); return; }
   var body = '<div class="field"><label>所属工作区</label>' + wsContextHTML() + '</div>'
-    + '<div class="field"><label for="wsDocParent">上级目录</label>' + wsParentSelectHTML("wsDocParent") + '</div>'
+    + '<div class="field"><label for="wsDocParent">上级目录</label>' + wsParentSelectHTML("wsDocParent", true) + '</div>'
     + '<div class="field"><label for="wsDocTitle">文档标题</label><input class="input" id="wsDocTitle" maxlength="500" placeholder="例如 2026-W53 周报"></div>'
     + '<div class="field"><label for="wsDocType">文档类型</label><select class="select" id="wsDocType"><option value="markdown">Markdown 文档（可写入正文）</option><option value="document">富文本文档（空文档，正文到即应编辑）</option></select></div>'
     + '<div class="field" id="wsDocContentField"><div class="ws-field-head"><label for="wsDocContent">正文（Markdown）</label><button type="button" class="btn btn-ghost btn-sm" id="wsFillTemplate">填入周报模板</button></div><textarea class="input ws-doc-content" id="wsDocContent" rows="10" placeholder="支持 Markdown；留空则创建空文档"></textarea></div>'
     + '<p class="hint">创建后会写入正文（约需 3 秒保存）；已有同名文档不会覆盖。</p>';
-  showModal("新建文档", body, '<button type="button" class="btn btn-ghost" data-bs-dismiss="modal">取消</button><button type="button" class="btn btn-primary" id="wsDocSubmit">创建文档</button>');
+  showModal(weekly ? "新建本周周报" : "新建文档", body, '<button type="button" class="btn btn-ghost" data-bs-dismiss="modal">取消</button><button type="button" class="btn btn-primary" id="wsDocSubmit">' + (weekly ? "创建本周周报" : "创建文档") + '</button>');
   var typeSel = $("#wsDocType");
   if (typeSel) typeSel.addEventListener("change", function () {
     var field = $("#wsDocContentField");
     if (field) field.hidden = typeSel.value === "document";
   });
+  if (weekly) {
+    var titleInput = $("#wsDocTitle");
+    var parentSel = $("#wsDocParent");
+    var contentArea = $("#wsDocContent");
+    if (titleInput) titleInput.value = wsWeeklyTitle();
+    if (parentSel) parentSel.value = "__weekly__";
+    if (contentArea) contentArea.value = wsWeeklyTemplate();
+  }
   var fillBtn = $("#wsFillTemplate");
   if (fillBtn) fillBtn.addEventListener("click", function () {
     var area = $("#wsDocContent");
     if (!area) return;
     if (String(area.value || "").trim()) { toast("正文已有内容，未覆盖", "info"); return; }
     area.value = wsWeeklyTemplate();
+    var titleInput2 = $("#wsDocTitle");
+    if (titleInput2 && !String(titleInput2.value || "").trim()) titleInput2.value = wsWeeklyTitle();
+    var parentSel2 = $("#wsDocParent");
+    if (parentSel2 && parentSel2.value === "") parentSel2.value = "__weekly__";
     area.focus();
   });
   var btn = $("#wsDocSubmit");
   if (btn) btn.addEventListener("click", wsSubmitDoc);
-  var input = $("#wsDocTitle");
-  if (input) input.focus();
+  if (!weekly) {
+    var input = $("#wsDocTitle");
+    if (input) input.focus();
+  }
 }
 
 function wsSubmitDoc() {
@@ -306,10 +337,12 @@ function wsSubmitDoc() {
   if (!btn || btn.disabled) return;
   btn.disabled = true;
   btn.textContent = content ? "创建并写入中…" : "创建中…";
-  var parentId = ($("#wsDocParent") && $("#wsDocParent").value) || "";
+  var parentVal = ($("#wsDocParent") && $("#wsDocParent").value) || "";
+  var form = { workspace: wsState.activeId, title: title, document_type: docType, content: content };
+  if (parentVal === "__weekly__") form.folder_path = "周报/" + wsWeekRange().year;
+  else form.parent_id = parentVal;
   api("/jiying/api/workspace/documents/create", {
-    method: "POST", silent: true, timeout: 40000,
-    form: { workspace: wsState.activeId, title: title, parent_id: parentId, document_type: docType, content: content }
+    method: "POST", silent: true, timeout: 40000, form: form
   }).then(function (r) {
     btn.disabled = false;
     btn.textContent = "创建文档";

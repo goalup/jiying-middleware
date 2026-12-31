@@ -2,18 +2,27 @@
   /* ---------- 消息收发 ---------- */
   function startChatTimer() {
     clearInterval(state.interval);
-    state.interval = setInterval(function () { if (state.conv) loadChat(); }, 8000);
+    state.chatTick = 0;
+    state.interval = setInterval(function () {
+      if (!state.conv) return;
+      loadChat();
+      // 当前聊天 8 秒刷新一次；会话列表每 3 个周期（24 秒）静默刷新，及时同步新消息摘要和未读。
+      state.chatTick = (state.chatTick || 0) + 1;
+      if (state.chatTick % 3 === 0) loadConvsQuiet();
+    }, 8000);
   }
   function renderChat() {
     // 进入消息页时保留上次选中的会话，状态轮询和切换页面不再把对话框清空。
     state.chatEpoch += 1;
     state.chatRequest += 1;
-    var keepID = state.chatConvID || (state.conv && state.conv.id) || "";
+    var keepID = state.chatConvID || (state.conv && state.conv.id) || convStoreGet(CONV_STORE_CONV) || "";
+    if (!state.convFilter) state.convFilter = convStoreGet(CONV_STORE_FILTER);
+    if (!state.convQuery) state.convQuery = convStoreGet(CONV_STORE_QUERY);
     state.convs = []; state.conv = null; state.msgs = [];
     var cont = $("#view-chat");
     cont.innerHTML = '<div class="page-head"><div><span class="eyebrow">MESSAGES / 03</span><h2>消息收发</h2><p>选择会话查看消息并发送内容</p></div></div>'
       + '<div class="chat-grid">'
-      + '<div class="panel"><div class="panel-head"><h3>会话</h3><input class="input" id="convSearch" type="search" placeholder="' + esc(t("chat.search")) + '" aria-label="' + esc(t("chat.search")) + '" style="max-width:96px;margin-left:auto"><select class="select" id="convAppFilter" aria-label="' + esc(t("chat.filter.title")) + '" style="max-width:108px"></select></div><div class="panel-body" id="convList">' + loadingState() + '</div></div>'
+      + '<div class="panel"><div class="panel-head conv-head"><h3>会话</h3><div class="conv-tools"><input class="input conv-search" id="convSearch" type="search" placeholder="' + esc(t("chat.search")) + '" aria-label="' + esc(t("chat.search")) + '"><select class="select conv-filter" id="convAppFilter" aria-label="' + esc(t("chat.filter.title")) + '"></select><button type="button" class="btn btn-ghost btn-sm conv-refresh" id="convRefresh" title="刷新会话列表" aria-label="刷新会话列表">刷新</button></div></div><div class="panel-body" id="convList">' + loadingState() + '</div></div>'
       + '<div class="panel" style="display:flex;flex-direction:column"><div class="panel-head"><h3>消息</h3><span class="hint" id="chatTitle"></span><select class="select" id="chatAccountSelect" style="max-width:250px;margin-left:auto"><option>加载账号中…</option></select></div>'
       + '<div class="chat-peer" id="chatPeer" hidden></div>'
       + '<div class="panel-body" style="flex:1;display:flex;flex-direction:column"><div class="chat-stream" id="chatStream">' + emptyState("message", "选择一个会话", "从会话列表中选择，即可查看历史消息并发送内容。") + "</div>"
@@ -30,6 +39,8 @@
     $("#chatMedia").addEventListener("click", openChatMediaModal);
     $("#chatAppPick").addEventListener("change", function () { if (state.chatCaps) applyChatCapabilityButtons(state.chatCaps); });
     $("#chatInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendChat(false); });
+    var convRefresh = $("#convRefresh");
+    if (convRefresh) convRefresh.addEventListener("click", loadConvsQuiet);
   }
 
   function loadChatAccounts() {
@@ -58,247 +69,19 @@
         if (!select.value) return;
         select.disabled = true;
         api("/jiying/api/connections/account/select", { method: "POST", form: { email: select.value } }).then(function (result) {
-           if (result.code === 200) { toast("已切换账号", "ok"); state.chatEpoch += 1; state.chatConvID = ""; state.conv = null; state.msgs = []; loadConvs(); }
-          else toast(result.msg || "账号切换失败", "err");
+           if (result.code === 200) {
+            toast("已切换账号", "ok");
+            state.chatEpoch += 1; state.chatConvID = ""; state.conv = null; state.msgs = [];
+            state.convFilter = ""; state.convQuery = "";
+            convStoreSet(CONV_STORE_CONV, ""); convStoreSet(CONV_STORE_FILTER, ""); convStoreSet(CONV_STORE_QUERY, "");
+            var search = $("#convSearch"); if (search) search.value = "";
+            loadConvs();
+          } else toast(result.msg || "账号切换失败", "err");
         }).finally(function () { select.disabled = false; });
       });
     });
   }
 
-  // convAppMeta 把后端补充的 relay_* 归属字段解析成前端可直接展示的应用信息。
-  function convAppMeta(c) {
-    if (!c) return null;
-    var id = String(c.relay_app_id || "").trim();
-    if (!id) return null;
-    var known = state.apps.filter(function (a) { return String(a.app_id || "") === id; })[0] || {};
-    var cached = state.appNames[id] || {};
-    var name = c.relay_app_name || known.name || cached.name || shortID(id);
-    var avatar = known.avatar_url || cached.avatar || "";
-    return { id: id, name: name, avatar: avatar, online: c.relay_app_online !== false && known.online !== false, configured: c.relay_app_configured !== false };
-  }
-  function convAccount(c) {
-    return !!c && !convAppMeta(c) && (c.relay_channel === "account" || c.relay_account === true);
-  }
-  // convKindLabel 用会话类型与成员数区分同名会话，例如「群 · 12 人」「私聊」。
-  function convKindLabel(c) {
-    var kind = String(c && c.type || "").toLowerCase();
-    var n = Number(c && c.member_count || 0);
-    if (kind === "group" || kind === "topic") {
-      var base = kind === "topic" ? (LANG === "en" ? "Topic" : "话题") : t("chat.group");
-      return n > 0 ? base + " · " + n + (LANG === "en" ? "" : " 人") : base;
-    }
-    if (kind === "app" || kind === "direct" || kind === "dm") return t("chat.dm");
-    return "";
-  }
-  function convOwnLabel(c) {
-    var meta = convAppMeta(c);
-    if (meta) {
-      if (meta.configured === false) return meta.name + " · " + t("chat.appMissing");
-      return meta.name + (meta.online ? "" : " · " + t("chat.appOffline"));
-    }
-    return convAccount(c) ? t("chat.account") : t("chat.unassigned");
-  }
-  function convVisible(c) {
-    var f = state.convFilter;
-    if (!f) return true;
-    var meta = convAppMeta(c);
-    if (f === "__none__") return !meta && !convAccount(c);
-    if (f === "__account__") return !meta && convAccount(c);
-    return !!meta && meta.id === f;
-  }
-  function paintConvFilter() {
-    var sel = $("#convAppFilter");
-    if (!sel) return;
-    var counts = {};
-    var missing = {};
-    var unowned = 0;
-    var account = 0;
-    (state.convs || []).forEach(function (c) {
-      var meta = convAppMeta(c);
-      if (!meta) {
-        if (convAccount(c)) account += 1;
-        else unowned += 1;
-      } else {
-        counts[meta.id] = (counts[meta.id] || 0) + 1;
-        if (meta.configured === false) missing[meta.id] = meta.name;
-      }
-    });
-    var seen = {};
-    var html = '<option value="">' + esc(t("chat.allApps")) + "</option>";
-    (state.apps || []).forEach(function (a) {
-      var id = String(a.app_id || "");
-      if (!id || seen[id]) return;
-      // 离线且没有会话的应用不进入筛选，避免「全部应用」出现一串 (0)。
-      if (a.online === false && !counts[id]) return;
-      seen[id] = true;
-      var name = a.name || state.appNames[id] && state.appNames[id].name || shortID(id);
-      html += '<option value="' + esc(id) + '">' + esc(name) + " (" + (counts[id] || 0) + ")</option>";
-    });
-    Object.keys(counts).forEach(function (id) {
-      if (seen[id]) return;
-      var label = missing[id] ? missing[id] + " · " + t("chat.appMissing") : shortID(id);
-      html += '<option value="' + esc(id) + '">' + esc(label) + " (" + counts[id] + ")</option>";
-    });
-    if (account) html += '<option value="__account__">' + esc(t("chat.account")) + " (" + account + ")</option>";
-    html += '<option value="__none__">' + esc(t("chat.unassigned")) + " (" + unowned + ")</option>";
-    sel.innerHTML = html;
-    var want = state.convFilter;
-    if (want && want !== "__none__" && want !== "__account__" && !seen[want]) {
-      var extra = counts[want] ? want : "";
-      if (!extra) { state.convFilter = ""; want = ""; }
-    }
-    sel.value = want || "";
-    sel.onchange = function () {
-      state.convFilter = sel.value;
-      renderConvs();
-    };
-  }
-  function convMatches(c) {
-    var q = String(state.convQuery || "").trim().toLowerCase();
-    if (!q) return true;
-    var meta = convAppMeta(c);
-    var peer = c.peer || c.user || c.target || c.contact || {};
-    var parts = [c.name, c.title, c.id, pickDisplayName(peer, ""), peer.id, peer.email, meta && meta.name, meta && meta.id];
-    (c.members || []).forEach(function (m) {
-      if (!m) return;
-      parts.push(m.id, m.nickname, m.name, m.email);
-    });
-    return parts.join(" ").toLowerCase().indexOf(q) >= 0;
-  }
-  function renderConvs() {
-    var box = $("#convList");
-    if (!box) return;
-    paintConvFilter();
-    var list = state.convs || [];
-    if (!list.length) { box.innerHTML = emptyState("message", "暂无会话", "收到或发起会话后，会在这里列出。"); return; }
-    var visible = [];
-    list.forEach(function (c, i) {
-      if (convVisible(c) && convMatches(c)) visible.push(i);
-    });
-    if (!visible.length) { box.innerHTML = emptyState("message", state.convQuery ? t("chat.noMatch") : t("chat.filter.empty"), ""); return; }
-    var nameCounts = {};
-    visible.forEach(function (i) {
-      var c = list[i];
-      var peer = c.peer || c.user || c.target || c.contact || {};
-      var base = c.name || c.title || pickDisplayName(peer, "") || c.id;
-      nameCounts[base] = (nameCounts[base] || 0) + 1;
-    });
-    var limit = Math.max(Number(state.convLimit) || 60, 60);
-    var selectedAt = -1;
-    if (state.conv) {
-      for (var k = 0; k < visible.length; k++) {
-        if (list[visible[k]] && String(list[visible[k]].id) === String(state.conv.id)) { selectedAt = k; break; }
-      }
-      if (selectedAt >= limit) limit = selectedAt + 1;
-    }
-    var rows = [];
-    visible.slice(0, limit).forEach(function (i) {
-      var c = list[i];
-      var peer = c.peer || c.user || c.target || c.contact || {};
-      var name = c.name || c.title || pickDisplayName(peer, "") || c.id;
-      var baseName = name;
-      var meta = convAppMeta(c);
-      // 同名会话优先追加所属应用名，便于区分同一群在不同应用下的入口；
-      // 应用名相同或缺失时再追加短 ID。
-      if (nameCounts[name] > 1) {
-        var parts = [];
-        if (meta && meta.name && meta.name !== name) parts.push(meta.name);
-        var kind = convKindLabel(c);
-        if (kind) parts.push(kind);
-        parts.push(shortID(c.id));
-        name = name + " · " + parts.join(" · ");
-      }
-      var active = state.conv && state.conv.id === c.id;
-      // 会话头像不能回退到当前选中应用的图标：多应用混排时会把所有无头像会话
-      // 显示成同一个应用头像，看起来像随机错配。应用归属由下方 appLine 单独展示。
-      var av = pickConversationAvatar(c);
-      var own = convOwnLabel(c);
-      var sameName = !!meta && meta.configured !== false && String(meta.name || "").trim() === String(baseName || "").trim();
-      var appLine = "";
-      if (meta && meta.configured === false) {
-        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.appMissing")) + '">' + esc(own) + "</span>";
-      } else if (meta && !sameName) {
-        appLine = '<span class="conv-app-line" title="' + esc(t("chat.app") + "：" + own) + '">' + avatarHTML(meta.avatar, meta.name, "conv-app-av") + '<span class="conv-app-name">' + esc(own) + "</span></span>";
-      } else if (meta && !meta.online) {
-        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.appOffline")) + '">' + esc(t("chat.appOffline")) + "</span>";
-      } else if (!meta && convAccount(c)) {
-        appLine = '<span class="conv-app-line conv-app-account" title="' + esc(t("chat.account")) + '">' + esc(t("chat.account")) + "</span>";
-      } else if (!meta) {
-        appLine = '<span class="conv-app-line conv-app-none" title="' + esc(t("chat.noAssignment")) + '">' + esc(t("chat.unassigned")) + "</span>";
-      }
-      var tip = name + (own && own !== name && !sameName ? " · " + own : "");
-      rows.push('<button type="button" class="conv-item' + (active ? " active" : "") + '" data-conv-index="' + i + '" title="' + esc(tip) + '">' + avatarHTML(av, name, "conv-avatar") + '<span class="conv-main"><span class="cname">' + esc(name) + "</span>" + appLine + "</span></button>");
-    });
-    var more = "";
-    if (visible.length > limit) {
-      more = '<button type="button" class="btn btn-sm" id="convMore">' + esc(t("chat.loadMore")) + (visible.length - limit) + ')</button>';
-    }
-    box.innerHTML = rows.join("") + more;
-    $$("[data-conv-index]", box).forEach(function (item) {
-      item.addEventListener("click", function () { pickConv(Number(item.getAttribute("data-conv-index"))); });
-    });
-    var moreBtn = $("#convMore");
-    if (moreBtn) moreBtn.addEventListener("click", function () { state.convLimit = limit + 60; renderConvs(); });
-    hydrateIcons();
-  }
-  function bindConvSearch() {
-    var input = $("#convSearch");
-    if (!input) return;
-    input.value = state.convQuery || "";
-    input.oninput = function () {
-      state.convQuery = input.value;
-      state.convLimit = 60;
-      renderConvs();
-    };
-  }
-  function loadConvs(restoreID) {
-    bindConvSearch();
-    var epoch = state.chatEpoch;
-    api("/jiying/api/conversations").then(function (r) {
-      if (epoch !== state.chatEpoch) return;
-      if (r.code !== 200) { errorState($("#convList"), "message", r.code === 403 ? "权限不足" : "会话加载失败", r.msg || r.message, loadConvs); return; }
-      var loaded = r.data && r.data.conversations ? r.data.conversations : [];
-      var seenIDs = {};
-      state.convs = loaded.filter(function (c) {
-        var id = String(c && c.id || "");
-        if (!id || seenIDs[id]) return false;
-        seenIDs[id] = true;
-        return true;
-      });
-      var want = restoreID || state.chatConvID;
-      if (want) {
-        var hit = (state.convs || []).filter(function (c) { return String(c.id) === String(want); })[0];
-        if (hit && !convVisible(hit)) state.convFilter = "";
-      }
-      state.convLimit = 60;
-      renderConvs();
-      if (want) {
-        for (var k = 0; k < state.convs.length; k++) {
-          if (String(state.convs[k].id) === String(want)) { pickConv(k); break; }
-        }
-      }
-    }).catch(function () { errorState($("#convList"), "message", "会话列表加载失败", "网络异常，请检查服务状态。", loadConvs); });
-  }
-
-  function pickConv(i) {
-    var c = state.convs[i];
-    if (!c) return;
-    state.conv = c;
-    state.chatConvID = c.id;
-    state.msgs = [];
-    $$(".conv-item").forEach(function (item) {
-      item.classList.toggle("active", Number(item.getAttribute("data-conv-index")) === i);
-    });
-    var titleName = c.name || "会话";
-    var own = convOwnLabel(c);
-    $("#chatTitle").textContent = own && own !== titleName ? titleName + " · " + own : titleName;
-    state.chatProfile = null;
-    renderChatPeer();
-    loadChat();
-    loadChatCapabilities();
-    loadConvProfile(c);
-    startChatTimer();
-  }
   // capsReasonText 在英文模式下翻译后端返回的中文原因片段，应用名等用户数据保持原样。
   function capsReasonText(reason) {
     var raw = String(reason || "");

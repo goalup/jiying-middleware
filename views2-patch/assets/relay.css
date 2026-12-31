@@ -869,10 +869,10 @@ textarea.input { resize: vertical; min-height: 80px; font-family: var(--mono); f
 }
 .conv-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   width: 100%;
   gap: 9px;
-  padding: 7px 9px;
+  padding: 8px 9px;
   border-radius: 2px;
   cursor: pointer;
   border: 1px solid transparent;
@@ -886,6 +886,9 @@ textarea.input { resize: vertical; min-height: 80px; font-family: var(--mono); f
 }
 .conv-item:hover { background: var(--panel-2); }
 .conv-item.active { background: var(--panel-2); border-color: var(--line); border-left-color: var(--primary); }
+.conv-item.unread { background: color-mix(in oklab, var(--primary) 5%, transparent); }
+.conv-item.unread .cname { font-weight: 600; }
+.conv-item > .conv-avatar { flex: 0 0 auto; margin-top: 1px; }
 .conv-item .conv-ico {
   width: 24px;
   height: 24px;
@@ -901,12 +904,23 @@ textarea.input { resize: vertical; min-height: 80px; font-family: var(--mono); f
 }
 .conv-item.active .conv-ico { color: var(--primary); border-color: color-mix(in oklab, var(--primary) 40%, var(--line)); }
 .conv-item .cname { font-weight: 500; font-size: 12.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-item .conv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.conv-item .conv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.conv-item .conv-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.conv-item .conv-time { flex: 0 0 auto; color: var(--muted); font-size: 10px; font-family: var(--mono); white-space: nowrap; }
+.conv-item .conv-preview { min-width: 0; color: var(--muted); font-size: 11px; line-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-item .conv-sub { display: flex; align-items: center; gap: 5px; min-width: 0; min-height: 14px; }
 .conv-item .conv-app-line { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); font-size: 10.5px; line-height: 14px; }
 .conv-item .conv-app-line .conv-app-av { width: 14px; height: 14px; font-size: 8px; border-radius: 50%; flex: 0 0 auto; }
 .conv-item .conv-app-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-item .conv-app-none { font-family: var(--mono); letter-spacing: .02em; }
-.chat-grid { display: grid; gap: 14px; grid-template-columns: 290px 1fr; align-items: start; }
+.conv-item .conv-pin { flex: 0 0 auto; padding: 0 5px; line-height: 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 9px; }
+.conv-item .conv-unread { flex: 0 0 auto; margin-left: auto; min-width: 16px; padding: 0 5px; line-height: 16px; text-align: center; border-radius: 999px; background: var(--primary); color: #fff; font-size: 9.5px; font-family: var(--mono); font-weight: 600; }
+.conv-head { flex-wrap: wrap; row-gap: 6px; }
+.conv-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: 1 1 190px; min-width: 0; }
+.conv-search { flex: 1 1 80px; min-width: 0; }
+.conv-filter { flex: 0 1 124px; min-width: 0; }
+.conv-refresh { flex: 0 0 auto; padding-left: 7px; padding-right: 7px; }
+.chat-grid { display: grid; gap: 14px; grid-template-columns: 320px minmax(0, 1fr); align-items: start; }
 @media (max-width: 860px) { .chat-grid { grid-template-columns: 1fr; } }
 /* 40-dialogs-login.css: 控制台样式源分片（构建时按顺序拼接）。 */
 /* ---------- 提示条 ---------- */
@@ -2090,8 +2104,8 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 
 @media (max-width: 860px) {
   .chat-grid > .panel { height: auto; min-height: 0; }
-  .chat-grid > .panel:first-child { max-height: 230px; }
-  .chat-grid > .panel:first-child > .panel-body { max-height: 188px; overflow-y: auto; }
+  .chat-grid > .panel:first-child { max-height: 300px; }
+  .chat-grid > .panel:first-child > .panel-body { max-height: 248px; overflow-y: auto; }
   .chat-grid > .panel:last-child { height: calc(100vh - 190px); min-height: 460px; }
   .chat-grid > .panel:last-child > .panel-head { flex-wrap: wrap; row-gap: 6px; }
   .chat-grid > .panel:last-child > .panel-head #chatTitle { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; }

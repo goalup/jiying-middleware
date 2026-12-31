@@ -413,8 +413,8 @@ a:hover { color: var(--primary-hover); text-decoration: none; }
 
 @media (max-width: 860px) {
   .chat-grid > .panel { height: auto; min-height: 0; }
-  .chat-grid > .panel:first-child { max-height: 230px; }
-  .chat-grid > .panel:first-child > .panel-body { max-height: 188px; overflow-y: auto; }
+  .chat-grid > .panel:first-child { max-height: 300px; }
+  .chat-grid > .panel:first-child > .panel-body { max-height: 248px; overflow-y: auto; }
   .chat-grid > .panel:last-child { height: calc(100vh - 190px); min-height: 460px; }
   .chat-grid > .panel:last-child > .panel-head { flex-wrap: wrap; row-gap: 6px; }
   .chat-grid > .panel:last-child > .panel-head #chatTitle { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; }

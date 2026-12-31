@@ -34,8 +34,8 @@
         break;
       }
     }
-    var avatar = (profile && profile.avatar) || pickConversationAvatar(c) || (peer && pickAvatarURL(peer)) || "";
-    var name = c.name || c.title || (peer && pickDisplayName(peer, "")) || c.id || "会话";
+    var avatar = (peer && pickAvatarURL(peer)) || (profile && profile.avatar) || pickConversationAvatar(c) || "";
+    var name = (convIsAppDirect(c) && peer && pickDisplayName(peer, "")) || convDisplayName(c);
     var isGroup = kind === "group" || kind === "topic" || (!peer && members.length > 1);
     return {
       kind: isGroup ? "group" : "peer", rawKind: kind, peer: peer, members: members,
@@ -110,12 +110,17 @@
   }
   function mergeConvProfile(c, profile) {
     if (!c || !profile) return false;
-    var before = pickConversationAvatar(c);
+    var beforeAv = convRowAvatar(c);
+    var beforePeer = convPeerOf(c);
+    var beforePeerID = beforePeer ? String(beforePeer.id || beforePeer.nickname || beforePeer.name || "") : "";
+    var beforeCount = (c.members || []).length;
     if (profile.members && profile.members.length) c.members = profile.members;
     if (profile.peer) c.peer = profile.peer;
     if (!c.avatar && profile.avatar) c.avatar = profile.avatar;
     if (!c.avatar && c.peer && pickAvatarURL(c.peer)) c.avatar = pickAvatarURL(c.peer);
-    return before !== pickConversationAvatar(c);
+    var afterPeer = convPeerOf(c);
+    var afterPeerID = afterPeer ? String(afterPeer.id || afterPeer.nickname || afterPeer.name || "") : "";
+    return beforeAv !== convRowAvatar(c) || beforePeerID !== afterPeerID || beforeCount !== (c.members || []).length;
   }
   function loadConvProfile(c) {
     if (!c || !convAppMeta(c)) { renderChatPeer(); return; }
@@ -123,9 +128,11 @@
     api("/jiying/api/conversation/profile?conversation_id=" + encodeURIComponent(convID)).then(function (r) {
       if (r.code !== 200 || !r.data || !state.conv || state.conv.id !== convID) return;
       state.chatProfile = r.data;
-      var changed = mergeConvProfile(state.conv, r.data);
+      mergeConvProfile(state.conv, r.data);
       renderChatPeer();
-      if (changed) renderConvs();
+      renderConvs();
+      var title = $("#chatTitle");
+      if (title) title.textContent = convTitleText(state.conv);
       renderMsgs();
     }).catch(function () { /* 资料补全失败不影响消息读取与发送 */ });
   }

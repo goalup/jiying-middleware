@@ -176,3 +176,35 @@ func TestDingTalkTopicModeDefaultsOn(t *testing.T) {
 		t.Fatal("显式关闭后应保持关闭")
 	}
 }
+
+func TestDingTalkTopicReplyDisablesAITag(t *testing.T) {
+	rec := dingTalkTopic{Kind: "dm", ConversationID: "cid-dm", OpenDingTalkID: "peer-open-id"}
+	args := dingTalkTopicReplyArgs(rec, "hi", "msg-1")
+	if !containsString(args, "--ai-tag=false") {
+		t.Fatalf("话题回复应关闭 AI 发送角标: %v", args)
+	}
+	if !containsString(args, "peer-open-id") {
+		t.Fatalf("私聊应发送到对方 open id: %v", args)
+	}
+	groupArgs := dingTalkTopicReplyArgs(dingTalkTopic{Kind: "group", ConversationID: "cid-group"}, "hi", "msg-2")
+	if !containsString(groupArgs, "--group") || !containsString(groupArgs, "--ai-tag=false") {
+		t.Fatalf("群聊回复参数错误: %v", groupArgs)
+	}
+}
+
+func TestDingTalkToolSendDisablesAITag(t *testing.T) {
+	args, err := dingTalkToolArgs("send_message", map[string]any{"text": "hi", "conversation_id": "cid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsString(args, "--ai-tag=false") {
+		t.Fatalf("发送工具应关闭 AI 发送角标: %v", args)
+	}
+	replyArgs, err := dingTalkToolArgs("reply_message", map[string]any{"text": "hi", "message_id": "msg-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsString(replyArgs, "--ai-tag=false") {
+		t.Fatalf("回复工具应关闭 AI 发送角标: %v", replyArgs)
+	}
+}

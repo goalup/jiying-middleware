@@ -65,7 +65,14 @@ type dingTalkConnector struct {
 	events      []DingTalkEvent
 	seen        map[string]time.Time
 	stderrLine  string
+	// selfName / selfOpenID 用于识别 DWS 上报的自己发出的消息，避免回显回即应话题。
+	selfName    string
+	selfOpenID  string
+	selfTriedAt time.Time
 }
+
+// dingTalkSelfIdentityLoader 可在测试中替换，默认读取当前 DWS 登录账号。
+var dingTalkSelfIdentityLoader = loadDingTalkSelfIdentity
 
 var dingTalk = &dingTalkConnector{seen: map[string]time.Time{}}
 
@@ -450,7 +457,133 @@ func strAny(obj map[string]any, key string) string {
 	return ""
 }
 
+func (d *dingTalkConnector) selfIdentity() (string, string) {
+	d.mu.Lock()
+	name, openID, tried := d.selfName, d.selfOpenID, d.selfTriedAt
+	d.mu.Unlock()
+	if name != "" || (!tried.IsZero() && time.Since(tried) < 30*time.Second) {
+		return name, openID
+	}
+	loadedName, loadedOpenID := dingTalkSelfIdentityLoader()
+	d.mu.Lock()
+	d.selfTriedAt = time.Now()
+	if loadedName != "" {
+		d.selfName = loadedName
+	}
+	if loadedOpenID != "" {
+		d.selfOpenID = loadedOpenID
+	}
+	name, openID = d.selfName, d.selfOpenID
+	d.mu.Unlock()
+	return name, openID
+}
+
+func (d *dingTalkConnector) isSelfEvent(ev DingTalkEvent) bool {
+	sender := strings.TrimSpace(ev.Sender)
+	senderOpenID := strings.TrimSpace(ev.SenderOpenID)
+	name, openID := d.selfIdentity()
+	if openID != "" && senderOpenID != "" && strings.EqualFold(senderOpenID, openID) {
+		return true
+	}
+	if name != "" && sender != "" && strings.EqualFold(sender, name) {
+		if senderOpenID != "" {
+			d.mu.Lock()
+			if d.selfOpenID == "" {
+				d.selfOpenID = senderOpenID
+			}
+			d.mu.Unlock()
+		}
+		return true
+	}
+	return false
+}
+
+func loadDingTalkSelfIdentity() (string, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if out, err := runDwsCommand(ctx, "profile", "list"); err == nil {
+		if name, openID := parseDingTalkSelfProfile(out); name != "" || openID != "" {
+			return name, openID
+		}
+	}
+	if out, err := runDwsCommand(ctx, "contact", "+me"); err == nil {
+		if name := parseDingTalkSelfName(out); name != "" {
+			return name, ""
+		}
+	}
+	return "", ""
+}
+
+func parseDingTalkSelfProfile(raw string) (string, string) {
+	var payload struct {
+		CurrentProfile string `json:"currentProfile"`
+		Profiles       []struct {
+			Profile         string `json:"profile"`
+			UserName        string `json:"userName"`
+			OpenDingTalkID  string `json:"openDingTalkId"`
+			OpenDingTalkID2 string `json:"openDingTalkID"`
+			IsCurrent       bool   `json:"isCurrent"`
+			IsOrgCurrent    bool   `json:"isOrgCurrent"`
+		} `json:"profiles"`
+	}
+	if json.Unmarshal([]byte(raw), &payload) != nil {
+		return "", ""
+	}
+	pick := func(match func(i int) bool) (string, string) {
+		for i, p := range payload.Profiles {
+			if !match(i) {
+				continue
+			}
+			openID := strings.TrimSpace(p.OpenDingTalkID)
+			if openID == "" {
+				openID = strings.TrimSpace(p.OpenDingTalkID2)
+			}
+			return strings.TrimSpace(p.UserName), openID
+		}
+		return "", ""
+	}
+	if name, openID := pick(func(i int) bool { return payload.Profiles[i].IsCurrent }); name != "" || openID != "" {
+		return name, openID
+	}
+	if payload.CurrentProfile != "" {
+		if name, openID := pick(func(i int) bool { return payload.Profiles[i].Profile == payload.CurrentProfile }); name != "" || openID != "" {
+			return name, openID
+		}
+	}
+	if name, openID := pick(func(i int) bool { return payload.Profiles[i].IsOrgCurrent }); name != "" || openID != "" {
+		return name, openID
+	}
+	if name, openID := pick(func(i int) bool { return true }); name != "" || openID != "" {
+		return name, openID
+	}
+	return "", ""
+}
+
+func parseDingTalkSelfName(raw string) string {
+	var payload map[string]any
+	if json.Unmarshal([]byte(raw), &payload) != nil {
+		return ""
+	}
+	for _, source := range []any{payload["data"], payload["result"], payload["user"], payload} {
+		m, ok := source.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"name", "userName", "nickname"} {
+			if v, ok := m[key].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+	}
+	return ""
+}
+
 func (d *dingTalkConnector) ingestEvent(ev DingTalkEvent) {
+	// DWS 的 receive 事件流也会上报当前登录账号自己发出的消息（含话题回复经 dws 发出的消息）。
+	// 这类事件不是对方来信，不能入库或再次推回即应话题。
+	if d.isSelfEvent(ev) {
+		return
+	}
 	key := ev.Type + "|" + ev.ID + "|" + ev.ConversationID
 	if ev.ID == "" {
 		// 无服务端事件 ID 时，秒级时间戳不足以区分同一秒的多条消息；

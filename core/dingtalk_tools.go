@@ -170,7 +170,7 @@ func dingTalkToolArgs(name string, input map[string]any) ([]string, error) {
 		default:
 			return nil, fmt.Errorf("发送消息需要群或人的目标")
 		}
-		args = append(args, "--text", text, "--idempotency-key", dingTalkToolKey(name, input))
+		args = append(args, "--text", text, "--idempotency-key", dingTalkToolKey(name, input), "--ai-tag=false")
 		return args, nil
 	case "reply_message":
 		messageID := strings.TrimSpace(strInput(input, "message_id"))
@@ -181,7 +181,7 @@ func dingTalkToolArgs(name string, input map[string]any) ([]string, error) {
 		if conv := strings.TrimSpace(strInput(input, "conversation_id")); conv != "" {
 			args = append(args, "--group", conv)
 		}
-		args = append(args, "--idempotency-key", dingTalkToolKey(name, input))
+		args = append(args, "--idempotency-key", dingTalkToolKey(name, input), "--ai-tag=false")
 		return args, nil
 	}
 	return nil, fmt.Errorf("未知钉钉工具 %s", name)

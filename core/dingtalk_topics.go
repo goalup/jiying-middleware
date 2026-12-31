@@ -373,17 +373,11 @@ func relayDingTalkTopicReply(s Sender) bool {
 		js.Reply("这条消息没有可转发的文字。")
 		return true
 	}
-	args := []string{"chat", "+messages-send", "--as", "user"}
-	if rec.Kind == "dm" {
-		if strings.TrimSpace(rec.OpenDingTalkID) == "" {
-			js.Reply("缺少对方的钉钉 ID，无法转发。")
-			return true
-		}
-		args = append(args, "--open-dingtalk-id", rec.OpenDingTalkID)
-	} else {
-		args = append(args, "--group", rec.ConversationID)
+	if rec.Kind == "dm" && strings.TrimSpace(rec.OpenDingTalkID) == "" {
+		js.Reply("缺少对方的钉钉 ID，无法转发。")
+		return true
 	}
-	args = append(args, "--text", text, "--idempotency-key", dingTalkReplyKey(js.MsgID, text))
+	args := dingTalkTopicReplyArgs(rec, text, js.MsgID)
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	if _, err := runDwsCommand(ctx, args...); err != nil {
@@ -393,6 +387,18 @@ func relayDingTalkTopicReply(s Sender) bool {
 	}
 	RecordAuditApp(rec.AppID, js.UserID, "dingtalk.topic_reply", rec.Name, text, "成功")
 	return true
+}
+
+func dingTalkTopicReplyArgs(rec dingTalkTopic, text, messageID string) []string {
+	args := []string{"chat", "+messages-send", "--as", "user"}
+	if rec.Kind == "dm" {
+		args = append(args, "--open-dingtalk-id", rec.OpenDingTalkID)
+	} else {
+		args = append(args, "--group", rec.ConversationID)
+	}
+	// 以普通用户身份发送，不附加“通过 AI 发送”角标。
+	args = append(args, "--text", text, "--idempotency-key", dingTalkReplyKey(messageID, text), "--ai-tag=false")
+	return args
 }
 
 func dingTalkReplyKey(messageID, text string) string {
